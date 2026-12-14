@@ -17,6 +17,13 @@ pub(crate) const TEST_ADAPTER: &str = "netmorph-test";
 /// in parallel do not disable it under each other.
 static IN_USE: Mutex<()> = Mutex::new(());
 
+/// The lock on the test adapter, also for a test that only reads all
+/// adapters and expects their state to stay put meanwhile.
+pub(crate) fn hold() -> MutexGuard<'static, ()> {
+    // A test that failed while holding the lock leaves the adapter usable.
+    IN_USE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The test adapter and the lock on it, if the test may change it.
 /// Otherwise the test is reported as skipped on stderr.
 pub(crate) fn find(test: &str) -> Option<(AdapterId, MutexGuard<'static, ()>)> {
@@ -24,8 +31,7 @@ pub(crate) fn find(test: &str) -> Option<(AdapterId, MutexGuard<'static, ()>)> {
         eprintln!("{test}: skipped, needs administrator rights");
         return None;
     }
-    // A test that failed while holding the lock leaves the adapter usable.
-    let lock = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+    let lock = hold();
     let adapter = crate::adapters::list()
         .unwrap()
         .into_iter()
