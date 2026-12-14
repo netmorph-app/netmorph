@@ -28,6 +28,7 @@ Technology, license and crates: [architecture.md](architecture.md#technology).
 | `installer/` | Setup script and license notice ([installer.md](installer.md)) |
 | `scripts/` | PowerShell scripts: test adapter, setup, icons |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | [CI](#ci) |
+| [.github/dependabot.yml](../.github/dependabot.yml) | [Dependency updates](#dependency-updates) |
 
 Versions of external dependencies are kept only in `[workspace.dependencies]`; the crates write `name.workspace = true` and add features at most. `Cargo.lock` is checked in, the CI builds with `--locked`.
 
@@ -136,3 +137,22 @@ Until publication (R-48), the repository is private on the free plan, without br
 
 - Branch protection on `main` (Settings → Branches or Rules), required checks: all five jobs. Auto-merge allowed; a job with `needs` counts as pending until it finishes.
 - If a job is added or renamed, adjust the list in the same pull request. A required check that no job reports any more blocks every merge.
+
+## Dependency updates
+
+[.github/dependabot.yml](../.github/dependabot.yml) checks crates and GitHub Actions on the first of each month. A change to `Cargo.lock` runs the Windows jobs without cache ([run times](#run-times)), so updates come bundled.
+
+| Pull request | Content |
+|---|---|
+| Group `compatible` | Minor and patch versions of all crates, transitive ones in `Cargo.lock` included. `Cargo.toml` changes only if its requirement excludes the new version |
+| Group `gpui` | `gpui-kit` with gpui-component and `gpui-pre`, procedure in [GPUI](architecture.md#gpui) |
+| One per crate | New major versions |
+| Group `security` | Crates with a vulnerability from the GitHub Advisory Database, at once, without cooldown |
+| Group `actions` | All actions in the workflows |
+
+- A new release waits 7 days (`cooldown`); security updates do not.
+- The pull requests carry the label `dependencies`, not `rust`.
+- Cargo treats a new minor version below 1.0 as incompatible, Dependabot groups it as minor. If the group `compatible` fails, the change is adapted on its branch, or the crate leaves the group with `@dependabot ignore <crate> minor version`.
+- Dependabot pull requests are merged like any other, once all five jobs are green ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.
+- Dependabot alerts and security updates are enabled under Settings → Code security.
+- Not covered, raised by hand: the Rust version (three places at once, [CI](#ci)), the container `rust` of the Linux jobs, `cargo-deny` with its checksum and `reuse` in [ci.yml](../.github/workflows/ci.yml).

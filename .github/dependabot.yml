@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Dependency updates. Details: docs/development.md#dependency-updates
+#
+# Every change to Cargo.lock runs the Windows jobs without cache, so updates
+# come once a month and bundled. Security updates are not bound to the
+# schedule or the cooldown.
+
+version: 2
+
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+      time: "05:00"
+      timezone: Europe/Berlin
+    # New releases wait 7 days, so that yanked or compromised versions are
+    # noticed before they arrive.
+    cooldown:
+      default-days: 7
+    # Also the transitive crates in Cargo.lock.
+    allow:
+      - dependency-type: all
+    # Cargo.toml changes only when the requirement excludes the new version.
+    versioning-strategy: increase-if-necessary
+    # Without the default label `rust`, which marks the work packages.
+    labels: [dependencies]
+    groups:
+      # gpui-kit pins gpui-component and the GPUI snapshot with `=`: one pull
+      # request with a test by hand, see docs/architecture.md#gpui.
+      gpui:
+        patterns: ["gpui*"]
+      compatible:
+        update-types: [minor, patch]
+        exclude-patterns: ["gpui*"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "05:00"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 7
+    labels: [dependencies]
+    groups:
+      actions:
+        patterns: ["*"]
