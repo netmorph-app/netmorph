@@ -24,6 +24,7 @@ mod printer;
 mod profiles;
 mod proxy;
 mod run;
+mod scanner;
 mod settings;
 mod wifi;
 mod wifi_connection;
@@ -57,6 +58,7 @@ use super::adapter_details::DetailsResult;
 use super::adapters::AdapterResult;
 use super::capture::{self, Captured};
 use super::console::ConsoleWorker;
+use super::scanner::{ScannerWorker, VendorJob};
 use super::service::{Job, Reply};
 
 /// Channels to the threads that do the work of the window.
@@ -75,6 +77,8 @@ pub struct Workers {
     pub wifi_profiles: async_channel::Sender<netmorph_ui::WifiRequest>,
     /// Programs of the console to run, and the way to stop them.
     pub console: ConsoleWorker,
+    /// Scans and the vendor list of the network scanner.
+    pub scanner: ScannerWorker,
 }
 
 /// A text field of the tab shown.
@@ -176,6 +180,8 @@ pub struct MainView {
     console_inputs: console::ConsoleInputs,
     /// Scroll position of the output of the console.
     console_scroll: UniformListScrollHandle,
+    /// Fields of the form of the network scanner.
+    scanner_inputs: scanner::ScannerInputs,
     /// The area of the last flush, to notice when an area is entered.
     shown_area: Area,
     _subscriptions: Vec<Subscription>,
@@ -317,6 +323,8 @@ impl MainView {
         ];
         let (console_inputs, console_subscriptions) = console::inputs(window, cx);
         subscriptions.extend(console_subscriptions);
+        let (scanner_inputs, scanner_subscriptions) = scanner::inputs(window, cx);
+        subscriptions.extend(scanner_subscriptions);
         let preferences_path = netmorph_platform::preferences_path()
             .inspect_err(|error| eprintln!("netmorph-app: no preferences file: {error}"))
             .ok();
@@ -336,6 +344,7 @@ impl MainView {
             .and_then(SortOrder::from_name)
             .unwrap_or_default();
         let collapsed = preferences.collapsed_groups.clone();
+        let favorites = preferences.scanner_favorites.clone();
         let notes_path = netmorph_platform::wifi::notes_path()
             .inspect_err(|error| eprintln!("netmorph-app: no notes file: {error}"))
             .ok();
@@ -346,7 +355,8 @@ impl MainView {
         )
         .with_wifi_notes(notes)
         .with_close_on_success(close_on_success)
-        .with_tree_view(sort, collapsed);
+        .with_tree_view(sort, collapsed)
+        .with_scanner_favorites(favorites);
         Self {
             state,
             adapter_requests: workers.adapters.clone(),
@@ -386,6 +396,7 @@ impl MainView {
             wifi_form_filled: None,
             console_inputs,
             console_scroll: UniformListScrollHandle::new(),
+            scanner_inputs,
             shown_area: Area::default(),
             _subscriptions: subscriptions,
         }
@@ -613,6 +624,13 @@ impl MainView {
                 Area::WiFi => {
                     self.scan_wifi(cx);
                     self.load_wifi_profiles(cx);
+                }
+                // The scanner reads the vendor list the first time it shows.
+                Area::Tools
+                    if self.state.tools_tab() == netmorph_ui::ToolsTab::Scanner
+                        && self.state.scanner_mut().take_vendor_read() =>
+                {
+                    let _ = self.workers.scanner.vendors.try_send(VendorJob::Read);
                 }
                 _ => {}
             }
@@ -888,7 +906,7 @@ impl Render for MainView {
             Area::WiFi => self.render_wifi(cx),
             Area::Adapters => self.render_adapters(cx),
             Area::Automation => self.render_automation_overview(cx),
-            Area::Tools => self.render_console(cx),
+            Area::Tools => self.render_tools(cx),
             Area::Settings => self.render_settings(cx),
         };
         let theme = cx.theme();

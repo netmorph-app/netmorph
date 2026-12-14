@@ -24,6 +24,7 @@ mod info_window;
 mod main_view;
 mod menu_theme;
 mod placement;
+mod scanner;
 mod service;
 mod shell;
 mod single_instance;
@@ -151,6 +152,7 @@ pub fn run(tray_only: bool) -> ExitCode {
             let (watch_requests, watch_results) = wifi_watch::spawn();
             let (condition_requests, condition_results) = conditions_watch::spawn();
             let (console_worker, console_replies) = console::spawn();
+            let (scanner_worker, scanner_replies) = scanner::spawn();
             let workers = Workers {
                 service: service_jobs,
                 adapters: adapter_requests,
@@ -159,6 +161,7 @@ pub fn run(tray_only: bool) -> ExitCode {
                 wifi: wifi_requests,
                 wifi_profiles: wifi_profile_requests,
                 console: console_worker,
+                scanner: scanner_worker,
             };
             let (window, view) = match open_main_window(cx, workers, !tray_only) {
                 Ok(opened) => opened,
@@ -184,6 +187,7 @@ pub fn run(tray_only: bool) -> ExitCode {
             forward(cx, &view, wifi_results, MainView::set_wifi);
             forward(cx, &view, wifi_profile_results, MainView::set_wifi_profiles);
             forward(cx, &view, console_replies, MainView::console_reply);
+            forward(cx, &view, scanner_replies, MainView::scanner_reply);
 
             let shell = cx.new(|cx| {
                 Shell::new(

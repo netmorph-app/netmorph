@@ -523,6 +523,51 @@ pub(crate) mod conditions {
     }
 }
 
+pub(crate) mod scanner {
+    use std::io;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use std::time::Duration;
+
+    use netmorph_core::adapter::MacAddress;
+    use netmorph_core::scanner::Arp;
+
+    pub(crate) fn arp(_address: Ipv4Addr) -> Arp {
+        Arp::NotLocal
+    }
+
+    pub(crate) fn ping(_target: SocketAddr, _timeout: Duration) -> io::Result<Option<u32>> {
+        Err(super::unsupported("a ping is not implemented"))
+    }
+
+    pub(crate) fn neighbors() -> io::Result<Vec<(IpAddr, MacAddress)>> {
+        Err(super::unsupported(
+            "reading the neighbor cache is not implemented",
+        ))
+    }
+
+    pub(crate) fn name(_address: IpAddr) -> Option<String> {
+        None
+    }
+
+    pub(crate) fn shares(_address: IpAddr) -> io::Result<Vec<String>> {
+        Err(super::unsupported("reading shares is not implemented"))
+    }
+}
+
+pub(crate) mod http {
+    use std::io;
+    use std::time::Duration;
+
+    pub(crate) fn get(
+        _host: &str,
+        _path: &str,
+        _timeout: Duration,
+        _limit: usize,
+    ) -> io::Result<Vec<u8>> {
+        Err(super::unsupported("downloads are not implemented"))
+    }
+}
+
 pub(crate) mod sessions {
     use std::io;
 

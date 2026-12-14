@@ -59,12 +59,13 @@ netmorph keeps the network settings of each place in a profile: IP addresses, DN
 
 - **Adapter details:** IDs, addresses, leases, driver, driver properties and bindings of every adapter.
 - **Console** for `ping`, `tracert`, `nslookup`, `netstat` and `ipconfig`, with a form for the options and live output.
+- **Network scanner** for an address range or the neighbor cache: name, MAC address, vendor, response time and shares, with filter, favorites, Wake-on-LAN, export and the free addresses of a subnet.
 
 ### Safe by design
 
 - **Two processes:** the app runs without administrator rights; a service makes the system changes and accepts only its own messages over a named pipe with an ACL.
 - **Hands off the rest:** routes, hosts entries, drives and radios that netmorph did not create stay untouched.
-- **Private:** no account, no telemetry, no connection to the internet. Passwords never leave the Credential Manager, not even in an export.
+- **Private:** no account, no telemetry, no connection to the internet except loading the vendor list of the network scanner on request. Passwords never leave the Credential Manager, not even in an export.
 
 ## Requirements
 

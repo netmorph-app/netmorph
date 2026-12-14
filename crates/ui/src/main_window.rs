@@ -15,8 +15,10 @@ use std::collections::{BTreeSet, HashMap};
 use netmorph_core::adapter::AdapterReference;
 use netmorph_core::capture::{CaptureEntry, CaptureStatus, SettingCapture};
 use netmorph_core::clipboard::{self, ClipboardContent, ClipboardError};
+use netmorph_core::console::Tool;
 use netmorph_core::exchange::{self, Decision};
 use netmorph_core::profile::{ItemId, Profile, ProfileDocument};
+use netmorph_core::scanner::Favorite;
 use netmorph_core::setting::Setting;
 use netmorph_core::wifi::Notes;
 use netmorph_protocol::message::{ActivationReport, Event, LogEntry, StepStatus};
@@ -25,7 +27,7 @@ use crate::activation::{ActivationDialog, report_text};
 use crate::adapter_form::DriverInfo;
 use crate::adapter_list::AdapterList;
 use crate::automation_overview::AutomationPage;
-use crate::console::Console;
+use crate::console::{Console, ConsoleField};
 use crate::editor::{Panel, PerAdapterOutcome, Problem, ProfileEditor};
 use crate::import::ImportDialog;
 use crate::log_view::LogView;
@@ -33,6 +35,7 @@ use crate::profile_list::{
     DropTarget, NEW_GROUP_NAME, NEW_PROFILE_NAME, OverviewRow, ProfileData, ProfileList,
     SelectMode, SortOrder,
 };
+use crate::scanner::Scanner;
 use crate::service_status::{ServiceAction, ServiceHint, ServiceStatus};
 use crate::wifi_list::WifiList;
 use crate::wifi_profiles::WifiProfiles;
@@ -97,8 +100,7 @@ pub enum Area {
     Adapters,
     /// Profiles with conditions and what the automatic activation does.
     Automation,
-    /// The console for diagnostic commands; scanner and monitor follow
-    /// (R-39 to R-41).
+    /// Console and network scanner; the monitor follows (R-40, R-41).
     Tools,
     /// Program settings (R-11, R-42, R-45).
     Settings,
@@ -123,6 +125,29 @@ impl Area {
             Self::Automation => "Automation",
             Self::Tools => "Tools",
             Self::Settings => "Settings",
+        }
+    }
+}
+
+/// A tab of the area "Tools".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToolsTab {
+    /// The console.
+    #[default]
+    Console,
+    /// The network scanner.
+    Scanner,
+}
+
+impl ToolsTab {
+    /// The tabs in order.
+    pub const ALL: [Self; 2] = [Self::Console, Self::Scanner];
+
+    /// Name of the tab.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Console => "Console",
+            Self::Scanner => "Network scanner",
         }
     }
 }
@@ -410,6 +435,8 @@ pub struct MainWindowState {
     wifi_profiles: WifiProfiles,
     automation: AutomationPage,
     console: Console,
+    scanner: Scanner,
+    tools_tab: ToolsTab,
     service: ServiceStatus,
     log: LogView,
     status: Option<Status>,
@@ -462,6 +489,8 @@ impl MainWindowState {
             wifi_profiles: WifiProfiles::default(),
             automation: AutomationPage::new(log.utc_offset_minutes()),
             console: Console::default(),
+            scanner: Scanner::default(),
+            tools_tab: ToolsTab::default(),
             service: ServiceStatus::Checking,
             log,
             status: None,
@@ -676,6 +705,42 @@ impl MainWindowState {
     /// The console, to change its form and hand it the output.
     pub fn console_mut(&mut self) -> &mut Console {
         &mut self.console
+    }
+
+    /// The network scanner in the area "Tools".
+    pub fn scanner(&self) -> &Scanner {
+        &self.scanner
+    }
+
+    /// The network scanner, to change its form and hand it the results.
+    pub fn scanner_mut(&mut self) -> &mut Scanner {
+        &mut self.scanner
+    }
+
+    /// The tab shown in the area "Tools".
+    pub fn tools_tab(&self) -> ToolsTab {
+        self.tools_tab
+    }
+
+    /// Shows a tab of the area "Tools".
+    pub fn set_tools_tab(&mut self, tab: ToolsTab) {
+        self.tools_tab = tab;
+    }
+
+    /// Takes an address of the scanner into the console: chooses the
+    /// program, puts the address into its target and shows the console.
+    pub fn open_in_console(&mut self, tool: Tool, target: &str) {
+        self.console.set_tool(tool);
+        self.console.set_value(ConsoleField::Target, target);
+        self.tools_tab = ToolsTab::Console;
+        self.area = Area::Tools;
+    }
+
+    /// Uses the favorites of the network scanner from the preferences.
+    #[must_use]
+    pub fn with_scanner_favorites(mut self, favorites: Vec<Favorite>) -> Self {
+        self.scanner = Scanner::with_favorites(favorites);
+        self
     }
 
     /// The user clicked a profile in another area: the area "Profiles"
@@ -2921,6 +2986,18 @@ mod tests {
         assert!(Area::TOP.contains(&Area::Tools));
         assert!(!Area::Settings.label().is_empty());
         assert!(Area::TOP.iter().all(|area| !area.label().is_empty()));
+    }
+
+    #[test]
+    fn an_address_of_the_scanner_opens_in_the_console() {
+        let (mut state, _, _) = editing();
+        state.request_area(Area::Tools);
+        state.set_tools_tab(ToolsTab::Scanner);
+        state.open_in_console(Tool::Tracert, "192.168.0.1");
+        assert_eq!(state.area(), Area::Tools);
+        assert_eq!(state.tools_tab(), ToolsTab::Console);
+        assert_eq!(state.console().tool(), Tool::Tracert);
+        assert_eq!(state.console().value(ConsoleField::Target), "192.168.0.1");
     }
 
     #[test]
