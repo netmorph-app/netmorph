@@ -23,7 +23,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_MULTI_SZ, RegGetValueW};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::PCWSTR;
+use windows::Win32::System::Wmi::IWbemClassObject;
+use windows::core::{Interface as _, PCWSTR};
 use wmi::{IWbemClassWrapper, Variant};
 
 use super::cim::{STANDARD_CIMV2, cim_error, connect, context};
@@ -260,5 +261,26 @@ fn put_string(object: &IWbemClassWrapper, name: &str, value: &str) -> io::Result
     let name = wide(name);
     // SAFETY: name is NUL-terminated and value a valid VARIANT, both live
     // for the call. Type 0 lets WMI use the type of the property.
-    unsafe { object.inner.Put(PCWSTR(name.as_ptr()), 0, &value, 0) }.map_err(super::util::io_error)
+    unsafe { class_object(object).Put(PCWSTR(name.as_ptr()), 0, &value, 0) }
+        .map_err(super::util::io_error)
+}
+
+/// The COM object of `object` as a type of the `windows` version of this
+/// crate. `wmi` accepts several versions of `windows`, so the type of its
+/// field `inner` may come from another one.
+fn class_object(object: &IWbemClassWrapper) -> IWbemClassObject {
+    // A COM interface is a single pointer in every version of `windows`.
+    assert_eq!(
+        size_of_val(&object.inner),
+        size_of::<*mut std::ffi::c_void>()
+    );
+    // SAFETY: inner is an IWbemClassObject, a non-null COM pointer of the
+    // size checked above. The copy does not own a reference; clone adds one
+    // before the borrow ends.
+    unsafe {
+        let raw: *mut std::ffi::c_void = std::mem::transmute_copy(&object.inner);
+        IWbemClassObject::from_raw_borrowed(&raw)
+            .expect("the COM object of wmi is not null")
+            .clone()
+    }
 }
