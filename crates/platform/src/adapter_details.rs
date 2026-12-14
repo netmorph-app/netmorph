@@ -40,6 +40,9 @@ mod tests {
     fn every_adapter_of_the_list_has_details() {
         use netmorph_core::adapter::AdapterStatus;
 
+        // Other tests restart the test adapter; caught in between, it is
+        // connected without an IP interface.
+        let _lock = crate::test_adapter::hold();
         let adapters = crate::adapters::list().unwrap();
         let details = read().unwrap();
         // An adapter may come or go between the two readings; the test
