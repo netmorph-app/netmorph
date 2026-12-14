@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::adapter::AdapterId;
 use crate::profile::ItemId;
+use crate::scanner::Favorite;
 use crate::wifi_options::WifiOptions;
 
 /// Name of the property with the hidden adapters.
@@ -55,6 +56,9 @@ const AUTOMATION: &str = "automation";
 /// Name of the property with what the user is told about an automatic
 /// activation.
 const AUTOMATION_NOTICE: &str = "automationNotice";
+
+/// Name of the property with the favorites of the network scanner.
+const SCANNER_FAVORITES: &str = "scannerFavorites";
 
 /// What a click or double click on the tray icon does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -157,6 +161,8 @@ pub struct UserPreferences {
     /// What the user is told about an automatic activation. Default: a
     /// notification with the result.
     pub automation_notice: AutomationNotice,
+    /// Hosts the user marked in the network scanner, in the order marked.
+    pub scanner_favorites: Vec<Favorite>,
     /// Properties this program does not know, kept for a newer one.
     other: Map<String, Value>,
 }
@@ -174,6 +180,7 @@ impl Default for UserPreferences {
             wifi: WifiOptions::default(),
             automation: false,
             automation_notice: AutomationNotice::default(),
+            scanner_favorites: Vec::new(),
             other: Map::new(),
         }
     }
@@ -202,6 +209,10 @@ impl UserPreferences {
                 .filter_map(|id| id.parse().ok())
                 .collect(),
             _ => BTreeSet::new(),
+        };
+        let scanner_favorites = match other.remove(SCANNER_FAVORITES) {
+            Some(Value::Array(items)) => items.iter().filter_map(read_favorite).collect(),
+            _ => Vec::new(),
         };
         let profile_sort = match other.remove(PROFILE_SORT) {
             Some(Value::String(name)) => Some(name),
@@ -266,6 +277,7 @@ impl UserPreferences {
             wifi,
             automation,
             automation_notice,
+            scanner_favorites,
             other,
         }
     }
@@ -329,6 +341,12 @@ impl UserPreferences {
                     .collect(),
             );
         }
+        if !self.scanner_favorites.is_empty() {
+            root.insert(
+                SCANNER_FAVORITES.to_owned(),
+                self.scanner_favorites.iter().map(write_favorite).collect(),
+            );
+        }
         let mut text = serde_json::to_string_pretty(&Value::Object(root))
             .expect("a JSON tree can always be written");
         text.push('\n');
@@ -365,6 +383,32 @@ impl UserPreferences {
             self.hidden_adapters.remove(&id)
         }
     }
+}
+
+/// A favorite of the network scanner: `address`, optionally `mac` and
+/// `name`. One without a valid address is skipped.
+fn read_favorite(value: &Value) -> Option<Favorite> {
+    let text = |name: &str| value.get(name).and_then(Value::as_str);
+    Some(Favorite {
+        address: text("address")?.parse().ok()?,
+        mac: text("mac").and_then(|mac| mac.parse().ok()),
+        name: text("name").map(str::to_owned),
+    })
+}
+
+fn write_favorite(favorite: &Favorite) -> Value {
+    let mut object = Map::new();
+    object.insert(
+        "address".to_owned(),
+        Value::String(favorite.address.to_string()),
+    );
+    if let Some(mac) = favorite.mac {
+        object.insert("mac".to_owned(), Value::String(mac.to_string()));
+    }
+    if let Some(name) = &favorite.name {
+        object.insert("name".to_owned(), Value::String(name.clone()));
+    }
+    Value::Object(object)
 }
 
 #[cfg(test)]
@@ -551,6 +595,41 @@ mod tests {
             assert_eq!(TrayAction::from_name(action.name()), Some(action));
         }
         assert_eq!(TrayAction::from_name("NetworkInfo"), None);
+    }
+
+    #[test]
+    fn scanner_favorites_round_trip_and_invalid_ones_are_skipped() {
+        let preferences = UserPreferences::from_json(
+            r#"{"scannerFavorites": [
+                {"address": "192.168.0.20", "mac": "00-11-22-33-44-55", "name": "nas"},
+                {"address": "fd00::1"},
+                {"address": "no address"},
+                {"mac": "00-11-22-33-44-66"},
+                "text"
+            ]}"#,
+        );
+        assert_eq!(
+            preferences.scanner_favorites,
+            [
+                Favorite {
+                    address: "192.168.0.20".parse().unwrap(),
+                    mac: Some("00-11-22-33-44-55".parse().unwrap()),
+                    name: Some("nas".to_owned()),
+                },
+                Favorite {
+                    address: "fd00::1".parse().unwrap(),
+                    mac: None,
+                    name: None,
+                },
+            ]
+        );
+        let json = preferences.to_json();
+        assert_eq!(UserPreferences::from_json(&json), preferences);
+        assert!(
+            !UserPreferences::default()
+                .to_json()
+                .contains(SCANNER_FAVORITES)
+        );
     }
 
     #[test]

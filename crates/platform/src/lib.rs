@@ -58,6 +58,7 @@ pub mod network_drives;
 pub mod programs;
 pub mod proxy;
 pub mod routes;
+pub mod scanner;
 pub mod script;
 pub mod sessions;
 #[cfg(all(test, windows))]

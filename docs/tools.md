@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # Tools
 
-Diagnosis without a profile: details of the network adapters and a console for the diagnostic programs of Windows. Both run in the user process without admin rights and without the service.
+Diagnosis without a profile: details of the network adapters, a console for the diagnostic programs of Windows and a network scanner. All run in the user process without admin rights and without the service.
 
 ## Adapter details
 
@@ -56,7 +56,7 @@ Diagnosis without a profile: details of the network adapters and a console for t
 
 ## Console
 
-The area "Tools" shows the console for `ping`, `tracert`, `nslookup`, `netstat` and `ipconfig`: form, command line, output. State and texts in `netmorph-ui::Console`, view in `main_view/console.rs`.
+The tab "Console" in the area "Tools" shows the console for `ping`, `tracert`, `nslookup`, `netstat` and `ipconfig`: form, command line, output. State and texts in `netmorph-ui::Console`, view in `main_view/console.rs`.
 
 ### Commands
 
@@ -104,7 +104,7 @@ A button next to the target opens a menu: at the top the targets of this run of 
 
 The addresses are read on opening (`netmorph_platform::addresses::read` via `GetAdaptersAddresses`, about 1 ms, instead of the [adapter details](#adapter-details) with CIM and about one second). Disconnected adapters and interfaces outside the adapter list are missing; they lead nowhere (APIPA addresses of virtual Wi-Fi adapters). The placeholders `fec0:0:0:ffff::1` to `::3` and link-local IPv6 addresses are dropped; the latter would need the zone of the adapter.
 
-The network scanner (R-39) is to set `ConsoleField::Target` and show the console; until then the area "Tools" has no tabs.
+The [network scanner](#network-scanner) sets the target and shows the console for a host it found.
 
 ### Limits
 
@@ -112,13 +112,86 @@ The network scanner (R-39) is to set `ConsoleField::Target` and show the console
 - No selecting with the mouse, no saving to a file, remembered targets and form only for the run of the app. Texts only in English (R-45).
 - `ipconfig /release`, `/renew` and `netstat -b` need admin rights, which the app does not have; via "Further options" the program reports this itself.
 
+## Network scanner
+
+The tab "Network scanner" in the area "Tools" finds the hosts of an IPv4 range or those in the neighbor cache, with name, MAC address, vendor, response time and optionally shares; besides, favorites, Wake-on-LAN and the free addresses of a range. Everything runs in the user process without admin rights and without the service. State in `netmorph-ui::Scanner`, view in `main_view/scanner.rs`.
+
+The area "Tools" has the tabs "Console" and "Network scanner" (`ToolsTab`); it starts with the console.
+
+### Form
+
+| Row | Content |
+|---|---|
+| Scan | "Address range" or "Neighbor cache" (`ScanMethod`) |
+| Range | only for "Address range": the range as typed, a menu with the subnets of the adapters |
+| Options | timeout of the echo request in ms (1–10000, default 1000), "Look up names" (on), "Read shares" (off) |
+
+- Ranges (`ScanRange::parse`): one address, `192.168.0.1-192.168.1.20`, `192.168.0.20-99` (only the last byte of the end), `192.168.0.0/24`. A subnet without its network and broadcast address, `/31` and `/32` whole; any address of the subnet may stand for it. At most 65536 addresses (`MAX_SCAN_ADDRESSES`), IPv4 only.
+- The menu beside the range offers per connected, not hidden adapter its IPv4 subnets with a prefix of at least 16, without loopback and link-local addresses (`scanner::subnets`), e.g. `192.168.0.0/24  Ethernet, 254 addresses`.
+- A wrong range or timeout gives a red border and disables "Scan"; the line below the form shows the first problem, during the scan the progress (`120 of 254 addresses asked, 3 hosts`), after it the result or the error. Enter in the range or the timeout starts the scan. While a scan runs, "Stop" stands there.
+
+### Course of a scan
+
+`netmorph-core::scanner::run` asks 256 addresses at the same time (`PARALLEL_PROBES`, threads `netmorph-scan` with 256 KiB of stack) against the trait `Prober`, which `netmorph_platform::scanner::SystemProber` implements:
+
+1. **ARP** for an address in a subnet of an interface: `GetBestRoute2` gives the interface; without a gateway as next hop `ResolveIpNetEntry2` asks the address. It drops a cached entry first, so a host that is gone does not count. Without an answer (`ERROR_BAD_NET_NAME`, about four seconds) the address is free; the echo request would need ARP as well and is not sent. An own address answers with the MAC address of its adapter (`GetAdaptersAddresses`); own addresses without one (loopback, VPN) and interfaces without ARP count as not local.
+2. **Echo request** (`IcmpSendEcho`, `windows/icmp.rs`) to a host that answered ARP, for the response time, and to every address that is not local. A host behind a router counts only if it answers it.
+3. The host appears as soon as it answered (`ScanEvent::Host`), again with name and shares once they are read (`scanner::merge` keeps what was known).
+4. **Name** with "Look up names": `GetNameInfoW` with `NI_NAMEREQD`, the name resolution of Windows.
+5. **Shares** with "Read shares": only from hosts that accept a TCP connection to port 445 within 800 ms, then `NetShareEnum` (level 1) with the credentials of the user; shares for files and printers without the special ones (`C$`, `IPC$`). An error, e.g. "Access is denied", stands in the column instead.
+
+- **Neighbor cache:** `GetIpNetTable2` for IPv4 and IPv6, entries that answered (reachable, stale, delay, probe, permanent) with a unicast MAC address, each address once; without loopback, multicast and link-local IPv6 addresses, which would need the zone. Each gets an echo request for the response time and is listed even without an answer. Shares only for IPv4.
+- **Stop** lets no further address start; the running ones end within the timeout or the time of ARP. "Stopped after 120 of 254 addresses".
+- The app runs scans on the thread `netmorph-scanner` (`gui/scanner.rs`) and passes the events in batches at most every 100 ms; only the last progress of a batch counts.
+- A `/24` with few hosts takes about six seconds: one round of ARP without an answer.
+
+### List
+
+Columns: favorite (★), address, name, MAC address, vendor, ping (`2 ms`, `–` without an answer to the echo request, `Offline` for a favorite that did not answer), shares (names, `None`, or the error). By address; up to 65536 rows, only the visible ones are drawn (`uniform_list`).
+
+- **Filter** while typing, without case, in address, name, MAC address, vendor and shares.
+- **Favorites:** "Favorites" shows only the favorites, also those that did not answer in the last scan, with what is known of them. A favorite is found by its MAC address where both have one, otherwise by its address (`Favorite::is`); found under another address or with a new name, it is updated and saved. In `preferences.json` under `scannerFavorites` as `address`, `mac` and `name` ([user-interface.md](user-interface.md#user-preferences)).
+- **Copy** copies the rows shown as text separated by tabs, for a spreadsheet; **Export…** saves them as CSV after RFC 4180 with comma and CRLF, header line `Address,Name,MAC address,Vendor,Response (ms),Shares,Favorite` (`scanner::hosts_text`). The status line reports the file.
+- A click on a row selects it, a second click takes the selection away. Below the list a bar with the actions of the selected host:
+
+| Action | Effect |
+|---|---|
+| Ping, Trace route, Look up | Shows the console with `ping`, `tracert` or `nslookup` and the address as target (`MainWindowState::open_in_console`) |
+| Wake up | Wake-on-LAN to its MAC address; disabled without one |
+| Mark as favorite, Remove favorite | Marks the host or takes the mark away |
+| Copy (icon) | Copies the address |
+
+**Wake-on-LAN:** UDP to port 9 with the packet of six bytes `FF` and sixteen times the MAC address (`scanner::magic_packet`), sent to the broadcast address of every IPv4 subnet of the interfaces with a prefix up to 30 and to `255.255.255.255`, which Windows sends through one interface only (`scanner::wake_targets`). The bar reports to how many addresses it went, or the error.
+
+### Free addresses
+
+"Free addresses" instead of "Hosts" shows the addresses of the range scanned last from which nobody answered, joined into ranges with their number (`scanner::free_ranges`), e.g. `192.168.0.2-192.168.0.99  98 addresses`. "Copy" copies them one range per line.
+
+- Only after a scan of a range; the neighbor cache has none. While the scan runs: complete at its end. After a stop: addresses not asked count as free.
+- A device that is off or answers neither ARP nor ping may still use a free address, as may the pool of a DHCP server.
+
+### Vendors
+
+The vendor comes from the first three bytes of the MAC address (OUI) in the public list of the IEEE registration authority, blocks of the type MA-L (`netmorph-core::oui::Vendors`). A locally administered address (second bit of the first byte), such as the random one of a phone, shows "Locally administered".
+
+- The list is not shipped. The line at the bottom of the tab says whether it is there; "Load vendor list" or "Update vendor list" downloads `https://standards-oui.ieee.org/oui/oui.csv` (about 4 MiB, 40000 entries) through WinHTTP with the proxy settings of Windows (`windows/http.rs`, `netmorph_platform::scanner::download_vendors`), on the thread `netmorph-vendors`. This is the only connection of netmorph to the internet, and only on this click.
+- Kept compactly in `%LocalAppData%\netmorph\vendors.txt`: six hex digits, a tab and the name per line, about 1.2 MiB, read in about 50 ms the first time the tab shows. A download replaces the file only with a list that could be read (CSV with the header of the IEEE, at least 1000 entries, at most 32 MiB, status 200, 60 s timeout).
+
+### Limits
+
+- IPv4 ranges only; IPv6 hosts only from the neighbor cache. Hosts behind a router without an answer to the echo request are not found, nor are their MAC addresses.
+- ARP waits about four seconds per address without an answer; the timeout of the form applies to the echo request only. A `/16` takes about 17 minutes.
+- Names only as far as the name resolution of Windows answers a reverse lookup; no own NetBIOS or mDNS queries. No port scan besides port 445, no SNMP.
+- Only the MA-L blocks of the IEEE list; devices of the smaller blocks (MA-M, MA-S) show the vendor of the large block if there is one, otherwise none.
+- Favorites keep address, MAC address and name; no own label. The list and the free addresses are kept only until the next scan; nothing of a scan is saved. Texts only in English (R-45).
+
 ## Tests
 
 No environment variable needed; parts "under Windows" run only there.
 
-| Crate | Adapter details | Console |
-|---|---|---|
-| `netmorph-core` | sections and order, rows, lease in local time, origin of IPv6 addresses, missing IP configuration, failed and empty parts, speed, text | arguments per program, number ranges, "Don't fragment" with IPv6, targets with characters of the command processor or as an option, further options before the target, targets of the adapters |
-| `netmorph-platform` | fields of `IP_ADAPTER_INFO`, lease only with DHCP and server, CIM rows, assignment; under Windows every adapter has an index and a LUID, every connected one an address and bindings | lines from pieces (incomplete lines, multiple carriage returns, OEM characters with code page 850); under Windows `ipconfig` with exit code 0, `ping` to the loopback address, unknown name with exit code 1 (also on stop after the end), stop of `ping -t` |
-| `netmorph-ui` | selection and panel, messages, hidden or removed adapter, text | command line, marked fields, course of a run, replaced lines, stop, failed start, line limit, remembered targets |
-| `netmorph-cli` | `--details`, names and hidden adapters | – |
+| Crate | Adapter details | Console | Network scanner |
+|---|---|---|---|
+| `netmorph-core` | sections and order, rows, lease in local time, origin of IPv6 addresses, missing IP configuration, failed and empty parts, speed, text | arguments per program, number ranges, "Don't fragment" with IPv6, targets with characters of the command processor or as an option, further options before the target, targets of the adapters | forms of ranges and errors, scan against a fake network (ARP, echo request, neighbor cache, name after the host, many at once, stop), free ranges, subnets of the adapters, targets and packet of Wake-on-LAN, favorites, CSV and tabs, merging; vendor list from the CSV of the IEEE, compact form, locally administered addresses; favorites in the preferences |
+| `netmorph-platform` | fields of `IP_ADAPTER_INFO`, lease only with DHCP and server, CIM rows, assignment; under Windows every adapter has an index and a LUID, every connected one an address and bindings | lines from pieces (incomplete lines, multiple carriage returns, OEM characters with code page 850); under Windows `ipconfig` with exit code 0, `ping` to the loopback address, unknown name with exit code 1 (also on stop after the end), stop of `ping -t` | packet of Wake-on-LAN to the loopback address (skipped if port 9 is taken), no targets; under Windows echo request to the loopback address, unicast neighbors, a gateway answers ARP (skipped without one) |
+| `netmorph-ui` | selection and panel, messages, hidden or removed adapter, text | command line, marked fields, course of a run, replaced lines, stop, failed start, line limit, remembered targets | marked fields, course of a scan, filter, favorites without an answer and under another address, selection, free addresses, export, vendor list read once and downloaded; address into the console |
+| `netmorph-cli` | `--details`, names and hidden adapters | – | – |

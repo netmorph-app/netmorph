@@ -27,6 +27,7 @@ mod main_window;
 mod network_info;
 mod profile_list;
 mod run_form;
+mod scanner;
 mod service_status;
 mod settings;
 mod tcpip_form;
@@ -78,7 +79,7 @@ pub use ip_form::{
 pub use log_view::{LastActivation, LogRow, LogView, log_query};
 pub use main_window::{
     Answer, Area, CURRENT_PROFILE_NAME, CloseAction, Detail, Effect, MainWindowState, Notice,
-    PasteTarget, Question, Status, StatusKind, TreeChange,
+    PasteTarget, Question, Status, StatusKind, ToolsTab, TreeChange,
 };
 pub use network_info::{InfoAdapter, InfoLine, NetworkInfo, TOOLTIP_MAX_UNITS, tooltip_text};
 pub use profile_list::{
@@ -86,6 +87,7 @@ pub use profile_list::{
     OverviewRow, ProfileData, ProfileList, RowKind, SelectMode, SortOrder, TreeRow,
 };
 pub use run_form::{RunField, RunForm, RunSetting, StartRow, StopRow};
+pub use scanner::{ScanMethod, Scanner, ScannerField, ScannerRow, ScannerView, VendorList};
 pub use service_status::{HintKind, ServiceAction, ServiceHint, ServiceStatus};
 pub use settings::{
     AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, BeforeSignIn, action_label,

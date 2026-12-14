@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Christopher Anders
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Area "Tools": the console with a form for `ping`, `tracert`, `nslookup`,
+//! Area "Tools", tab "Console": the console with a form for `ping`, `tracert`, `nslookup`,
 //! `netstat` and `ipconfig`, the command the form makes and the output of
 //! the programs. Design: `docs/tools.md#console`.
 
@@ -115,7 +115,7 @@ impl MainView {
     }
 
     /// Puts a text into a field of the form, e.g. a chosen target.
-    fn set_console_value(
+    pub(super) fn set_console_value(
         &mut self,
         field: ConsoleField,
         text: &str,
@@ -190,7 +190,6 @@ impl MainView {
             .items_center()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Console"))
             .child(tools);
 
         let switches: Vec<AnyElement> = ConsoleSwitch::of(tool)

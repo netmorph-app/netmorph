@@ -16,7 +16,7 @@ netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …)
 
 ## Status
 
-R-01 to R-25 and R-29 to R-38 are done. Open work is in the issues, details in the reference of the topic.
+R-01 to R-25 and R-29 to R-39 are done. Open work is in the issues, details in the reference of the topic.
 
 ## Documentation
 

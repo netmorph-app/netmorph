@@ -17,7 +17,7 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 | Wi-Fi | Network list and Wi-Fi profiles ([wifi.md](wifi.md)) |
 | Network adapters | Adapter list with detail bar ([network.md](network.md), [tools.md](tools.md)) |
 | Automation | Overview of the automatic activation ([automation.md](automation.md)) |
-| Tools | Console, without tabs as long as it is the only tool ([tools.md](tools.md)) |
+| Tools | Tabs "Console" and "Network scanner" ([tools.md](tools.md)) |
 | Settings | [Settings area](#settings-area) |
 
 - **Status line:** service connected or not, last message or status of the activation, "Active: <profile>, <time>" or "Last activation <status>: <profile>", "Log" on the right.
@@ -274,6 +274,7 @@ Task Manager and Settings disable an entry without deleting it: the first byte o
 | `keepNetworkInfoOpen` | info window stays open | off |
 | `profileSort` | sorting of the profile tree | order of the file |
 | `collapsedGroups` | collapsed groups | none |
+| `scannerFavorites` | favorites of the network scanner, each with `address`, optionally `mac` and `name` ([tools.md](tools.md#list)) | none |
 
 Further values: [network.md](network.md), [wifi.md](wifi.md), [automation.md](automation.md).
 
