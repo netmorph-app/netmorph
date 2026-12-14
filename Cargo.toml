@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-2.0-or-later"
+authors = ["Christopher Anders"]
+publish = false
+
+# Versions of all external dependencies are kept here; member crates refer to
+# them with `workspace = true`.
+[workspace.dependencies]
+async-channel = "2.5"
+clap = { version = "4.6", features = ["derive"] }
+# Build script that embeds the application manifest (asInvoker) into the
+# Windows programs.
+embed-manifest = "1.5"
+# Build script that embeds the icons from assets/ into the Windows programs.
+# GPUI uses it already; it calls the resource compiler of the Windows SDK.
+embed-resource = "3.0"
+
+# GPUI with gpui-component through GPUI Kit (netmorph-app, Windows only).
+# The exact version pins gpui-component and the GPUI snapshot `gpui-pre`, which
+# gpui-kit requires with `=`. Cargo.lock pins everything else. An update is a
+# pull request of its own, see docs/architecture.md#gpui.
+gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+raw-window-handle = "0.6"
+# Reads the XML of Windows WLAN profiles (netmorph-core). Read-only tree
+# without dependencies; changes are spliced into the original text.
+roxmltree = "0.21"
+# preserve_order keeps the order of properties in the profile file when a
+# migration rewrites the JSON tree.
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+tempfile = "3"
+# Asynchronous runtime of the IPC between service and clients. Members enable
+# the features they need.
+tokio = { version = "1.54", default-features = false }
+tray-icon = { version = "0.28", default-features = false }
+# Same major version as GPUI uses, so that only one copy is built.
+uuid = { version = "1", features = ["v4", "serde"] }
+windows = "0.62"
+# Service control manager and service dispatcher (netmorph-platform and
+# netmorph-service, Windows only).
+windows-service = "0.8"
+# CIM classes of root/StandardCimv2 such as MSFT_NetAdapter (netmorph-platform,
+# Windows only). Without default features, which pull in chrono.
+wmi = { version = "0.18", default-features = false }
+
+netmorph-core = { path = "crates/core" }
+netmorph-platform = { path = "crates/platform" }
+netmorph-protocol = { path = "crates/protocol" }
+netmorph-ui = { path = "crates/ui" }
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

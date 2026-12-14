@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Checks of all dependencies with cargo-deny: `cargo deny check`.
+# Rules and reasons: docs/architecture.md#technology, section Lizenz.
+
+[graph]
+# Check the dependencies of every platform the code is meant to build on,
+# not only of the host that runs the check.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+all-features = true
+
+[advisories]
+# Known vulnerabilities and unmaintained crates from the RustSec database.
+yanked = "deny"
+
+[licenses]
+# Licenses that may be combined with GPL-2.0-or-later. Apache-2.0 is
+# compatible with GPLv3 only, so binaries that contain Apache-2.0-only crates
+# (GPUI) are distributed under GPLv3. Extend this list only after checking
+# compatibility with GPL-2.0-or-later.
+#
+# - 0BSD and CC0-1.0: permissive without conditions, compatible with every GPL
+#   version (FSF license list).
+# - MPL-2.0: weak copyleft per file. MPL-2.0 names GPL-2.0-or-later as a
+#   Secondary License, so it may be combined with this project unless a file
+#   is marked "Incompatible With Secondary Licenses" (checked for the crates in
+#   use: dwrote, option-ext). The MPL files stay under MPL-2.0.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "GPL-2.0-or-later",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# The list is a policy, not an inventory: licenses not in use yet stay allowed.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Crates of this workspace have no version requirement on each other.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Everything comes from crates.io, GPUI included (gpui-pre snapshots, see
+# docs/architecture.md#gpui).
+allow-git = []

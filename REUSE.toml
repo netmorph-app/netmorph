@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Licensing of files that cannot carry a comment header.
+# Check with `reuse lint`, see docs/development.md.
+version = 1
+
+[[annotations]]
+path = ["Cargo.lock", "installer/license-notice.txt", "assets/*.ico", "assets/wizard/*.png"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Christopher Anders"
+SPDX-License-Identifier = "GPL-2.0-or-later"

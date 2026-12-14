@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!--
+  SPDX-FileCopyrightText: 2026 Christopher Anders
+  SPDX-License-Identifier: GPL-2.0-or-later
+
+  Tray icon for a problem, 32 pixels and more: netmorph.svg with a red dot
+  in place of the lower right node, cut free from the mark.
+  -->
+  <defs>
+    <linearGradient id="tone" gradientUnits="userSpaceOnUse" x1="46" y1="0" x2="210" y2="0">
+      <stop offset="0" stop-color="#1F7AD1"/>
+      <stop offset="1" stop-color="#00D2FF"/>
+    </linearGradient>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#FFF"/>
+      <circle cx="200" cy="200" r="68" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="url(#tone)" stroke="url(#tone)" stroke-width="30" mask="url(#cut)">
+    <path d="M46 46V210M210 46V210M46 46L210 210" fill="none"/>
+    <path d="M210 46L149.2 106.8M46 210L106.8 149.2" fill="none"/>
+    <circle cx="46" cy="46" r="38" stroke="none"/>
+    <circle cx="210" cy="46" r="38" stroke="none"/>
+    <circle cx="46" cy="210" r="38" stroke="none"/>
+  </g>
+  <circle cx="200" cy="200" r="54" fill="#E81123"/>
+</svg>

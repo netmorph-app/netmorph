@@ -1,0 +1,118 @@
+<!--
+SPDX-FileCopyrightText: 2026 Christopher Anders
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+
+# Setup
+
+## Overview
+
+| Property | Value |
+|---|---|
+| Setup | `netmorph-<version>-setup.exe`, Inno Setup 7 from [installer/netmorph.iss](../installer/netmorph.iss), no MSI, not signed, about 10 MiB, German or English depending on the Windows language |
+| Requirement | Windows 11 from 24H2 (build 26100, `MinVersion`), x64, administrator rights |
+| Installation folder | `%ProgramFiles%\netmorph`, without a folder page. Another target (for example `/DIR=`) aborts before copying. The folder is in the system `PATH`. |
+| Programs | `netmorph-app.exe` (shortcut in the Start menu), `netmorph.exe`, `netmorph-service.exe`, with static C runtime ([development.md](development.md#layout)) |
+| Service | `netmorph`, installed and started by Setup ([service.md](service.md)) |
+| Uninstaller | `unins000.exe` in the installation folder, entry "netmorph" under Settings → Apps |
+
+Every version ships the same four files (three programs, `LICENSE.txt`); Setup deletes nothing before copying. Setups of the same version overwrite each other; for a release, `version` in `[workspace.package]` must increase.
+
+## Installing
+
+After the info page with the [license notice](#license-notice), Setup offers on the first installation:
+
+| Task | Name for `/TASKS` | Default |
+|---|---|---|
+| Start netmorph when I sign in to Windows | `autostart` | on |
+| Desktop shortcut | `desktopicon` | off |
+
+- The autostart applies to the account that runs Setup and is the same value as "Start with Windows" in the app. It is not offered on an update; the previous setting stays.
+- After copying, Setup installs the service with `netmorph-service install`. If that fails, the programs stay installed, Setup shows the message (in silent mode only in the log) and ends with exit code 100. The service creates the data folder on its first start.
+- At the end Setup can start the app without administrator rights.
+
+### Silent
+
+With administrator rights:
+
+```text
+netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/MERGETASKS="!autostart"] [/LOG="C:\Temp\netmorph-setup.log"]
+```
+
+`/SILENT` instead of `/VERYSILENT` shows the progress, `/MERGETASKS="desktopicon"` creates the desktop shortcut. Further parameters: [Setup Command Line Parameters](https://jrsoftware.org/ishelp/index.php?topic=setupcmdline).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | success |
+| 1 to 8 | failed or cancelled ([Setup Exit Codes](https://jrsoftware.org/ishelp/index.php?topic=setupexitcodes)); 7 also for a target outside `%ProgramFiles%` |
+| 100 | programs installed, service not installed; message in the log |
+
+## Updating
+
+The new Setup is installed over the installed version. Setup stops the service with `netmorph-service stop`, closes a running app (interactively after a prompt, silently without one; unsaved changes in the editor are lost), replaces the programs, installs the service again and starts it. Data is kept. If Setup aborts before copying, it starts the previous service again. It does not restart the app. A service installed by hand from another folder is moved to `%ProgramFiles%`.
+
+### Running app
+
+- Setup closes the app through the Restart Manager (`CloseApplications=force`) and checks only `netmorph-app.exe` (`CloseApplicationsFilter`). Shortly after an installation, system services (Cryptographic Services, Application Identity) still hold the new programs open; without the filter a silent update would abort with exit code 5.
+- GPUI handles `WM_ENDSESSION` in its hidden window and ends the app without a prompt, at the end of the session as well as through the Restart Manager. The app removes its tray icon in doing so (`on_app_quit` in `Shell`); otherwise it would remain until the next mouse movement.
+
+## Uninstalling
+
+Through Settings → Apps → netmorph, or silently with administrator rights:
+
+```text
+"%ProgramFiles%\netmorph\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/REMOVEDATA]
+```
+
+Uninstalling ends running instances of the app without a prompt (`taskkill /F`) and removes the service, programs, license text, shortcuts and the `PATH` entry, and for the uninstalling account also the autostart and the notification registration (`HKCU\Software\Classes\AppUserModelId\netmorph.app`). In other accounts these entries remain; an orphaned autostart has no effect.
+
+`%ProgramData%\netmorph` remains, and a later installation takes it over. `/REMOVEDATA` deletes it and `%LOCALAPPDATA%\netmorph` of the uninstalling account. There is no page to choose this, because uninstalling through the Windows settings runs without own pages.
+
+## License notice
+
+- `LICENSE.txt` is in the installation folder and appears in Setup as an info page (`InfoBeforeFile`), not as a license page with consent, because the GPL does not require consent to use the program.
+- The build script assembles it from [installer/license-notice.txt](../installer/license-notice.txt) and the text of GPL-2.0. The notice names the version, the copyright, the conditions in short form, that bundled libraries of other authors are under GPL-3.0-compatible licenses, the location of the source code and the commit of the build.
+- The address of the source code comes from `NETMORPH_SOURCE_URL` ([CI](development.md#ci)); without it, the notice offers the source code from the author on request.
+
+## Building the setup
+
+In PowerShell 7 in the repository root: `.\scripts\Build-Installer.ps1`. The script
+
+1. on the first call downloads Inno Setup in version `$InnoVersion` (currently 7.1.1) from the releases on GitHub as a portable copy to `.tools/innosetup-<version>` and checks SHA-256 and signature,
+2. builds the three programs with `cargo build --release --locked`,
+3. copies them to `artifacts/installer/staging` and assembles `LICENSE.txt` there,
+4. compiles [installer/netmorph.iss](../installer/netmorph.iss) to `artifacts/installer/netmorph-<version>-setup.exe`.
+
+| Parameter | Environment variable | Effect |
+|---|---|---|
+| `-SourceUrl <URL>` | `NETMORPH_SOURCE_URL` | address of the source code in the license notice |
+| `-ToolsDir <folder>` | `NETMORPH_TOOLS_DIR` | folder for Inno Setup instead of `.tools` |
+| `-InnoSetupDir <folder>` | – | use an existing Inno Setup |
+| `-SkipBuild` | – | programs from the last release build, without `cargo build` |
+
+Version from `[workspace.package]` of the root `Cargo.toml`, commit from `GITHUB_SHA` or `git rev-parse HEAD` (with "with local changes" if the working tree has changes), build folder from cargo (also `CARGO_TARGET_DIR`). A new version of Inno Setup goes into the script with version number and SHA-256.
+
+### Smoke test
+
+`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license text, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Logs of Setup and uninstaller in `artifacts/installer/logs`.
+
+The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` exists, because it deletes the data folder. On development computers, the data folder must therefore be backed up and the own service removed first. In the CI both scripts run in the job `windows-build` ([development.md](development.md#ci)).
+
+## Inno Setup license
+
+[Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan; the [license](https://github.com/jrsoftware/issrc/blob/main/license.txt) permits any use, including distributing a product, and asks for a mention in the documentation. Inno Setup is not in the repository.
+
+## Limits
+
+- The license texts of the bundled libraries (MIT, Apache-2.0 and others) are missing from Setup, as is a public address of the source code as default in the build script (R-48).
+- Not signed: SmartScreen warns when a downloaded setup file is started.
+- Silently only `/TASKS` and `/MERGETASKS` can be set; Setup does not ship preconfigured profiles (R-44). The administrator cannot lock the autostart (R-42).
+- No update through the service (R-46).
+
+## Not chosen
+
+| Approach | Reason |
+|---|---|
+| MSI with WiX | From WiX 6 the binary packages fall under the EULA "Open Source Maintenance Fee" with fees for companies; WiX 5 has received no security updates since February 2026 |
+| Source code as an archive in Setup | Incomplete without the source code of the dependencies, with it a multiple of the Setup size |
+| Own message window for `WM_ENDSESSION` | GPUI already handles the message |

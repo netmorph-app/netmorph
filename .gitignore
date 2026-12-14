@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Build output
+/target/
+/artifacts/
+
+# Build tools downloaded by scripts
+/.tools/
+
+# Editors
+.vs/
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# Local settings and secrets
+.claude/settings.local.json
+*.pfx
+.env
+
+# OS
+Thumbs.db
+desktop.ini
+

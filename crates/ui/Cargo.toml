@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+[package]
+name = "netmorph-ui"
+description = "State and logic of the netmorph user interface, without GPUI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+netmorph-core.workspace = true
+netmorph-protocol.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

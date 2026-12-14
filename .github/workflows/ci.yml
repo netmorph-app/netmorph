@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# CI for netmorph on GitHub Actions. Details: docs/development.md#ci
+#
+# Linux jobs run in containers on GitHub-hosted Ubuntu runners: formatting,
+# Clippy and tests of the code that builds on Linux, the licenses of all
+# dependencies (cargo-deny) and the license headers (REUSE). Windows jobs run
+# on GitHub-hosted Windows Server 2025 runners (build 26100, same kernel as
+# Windows 11 24H2): Clippy and tests with the Windows code paths, the release
+# binaries, the user interface included, and the setup with its smoke test.
+
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["*"]
+  workflow_dispatch:
+
+# A newer run for the same ref cancels the running one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # --- Linux ---------------------------------------------------------------
+
+  linux-check:
+    runs-on: ubuntu-latest
+    # Same version as rust-toolchain.toml.
+    container: rust:1.100.1-trixie
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: rustc --version && cargo --version
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  linux-deny:
+    runs-on: ubuntu-latest
+    container: rust:1.100.1-trixie
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
+      CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install cargo-deny
+        run: |
+          curl -fsSL -o cargo-deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_DENY_SHA256}  cargo-deny.tar.gz" | sha256sum -c -
+          tar xzf cargo-deny.tar.gz --strip-components=1 -C /usr/local/bin "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+          rm cargo-deny.tar.gz
+          cargo deny --version
+      - run: cargo deny check
+
+  # Not in the fsfe/reuse image: it lacks CA certificates, so the checkout
+  # over HTTPS fails. pipx is part of the Ubuntu image.
+  linux-reuse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run reuse==6.3.0 --version
+      - run: pipx run reuse==6.3.0 lint
+
+  # --- Windows -------------------------------------------------------------
+  # Each job gets a fresh VM. The runner account has administrator rights, so
+  # tests that need them run. rustup is part of the image and installs the
+  # toolchain from rust-toolchain.toml; rust-cache keeps the build output of
+  # the dependencies between runs.
+
+  windows-check:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: rustc --version; cargo --version
+      # Without the adapter the tests of the IP settings report themselves
+      # as skipped.
+      - name: Install test adapter
+        continue-on-error: true
+        run: ./scripts/Install-TestAdapter.ps1
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  windows-build:
+    needs: windows-check
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      # Build time and program sizes appear in the log, see
+      # docs/architecture.md#gpui.
+      - name: Build release
+        run: |
+          $time = Measure-Command { cargo build --workspace --release --locked | Out-Host }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Release build: {0:n0} s" -f $time.TotalSeconds
+      - name: Collect binaries
+        run: |
+          New-Item -ItemType Directory -Force artifacts/bin | Out-Null
+          foreach ($name in "netmorph.exe", "netmorph-service.exe", "netmorph-app.exe") {
+            $file = Get-Item "target\release\$name"
+            "{0}: {1:n1} MiB" -f $name, ($file.Length / 1MB)
+            Copy-Item $file artifacts/bin/
+          }
+      # The repository variable NETMORPH_SOURCE_URL names the source code in
+      # the license notice of the setup, see docs/installer.md.
+      - name: Build setup
+        env:
+          NETMORPH_TOOLS_DIR: ${{ runner.temp }}\tools
+          NETMORPH_SOURCE_URL: ${{ vars.NETMORPH_SOURCE_URL }}
+        run: ./scripts/Build-Installer.ps1 -SkipBuild
+      # Installs, reinstalls and uninstalls the setup on the fresh VM.
+      - name: Test setup
+        run: ./scripts/Test-Installer.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: netmorph-${{ github.sha }}
+          path: artifacts/bin/
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: netmorph-setup-${{ github.sha }}
+          path: artifacts/installer/netmorph-*-setup.exe
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: netmorph-setup-logs-${{ github.sha }}
+          path: artifacts/installer/logs/
+          retention-days: 14

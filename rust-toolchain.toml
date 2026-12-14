@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Pinned so that local builds and both CI runners use the same compiler.
+# Raise it deliberately together with `rust-version` in Cargo.toml and the
+# container tags in .github/workflows/ci.yml.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

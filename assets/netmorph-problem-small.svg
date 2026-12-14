@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!--
+  SPDX-FileCopyrightText: 2026 Christopher Anders
+  SPDX-License-Identifier: GPL-2.0-or-later
+
+  Tray icon for a problem, 16 to 24 pixels: netmorph-small.svg with a red
+  dot in place of the lower right node, cut free from the mark.
+  -->
+  <defs>
+    <linearGradient id="tone" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="12" y2="0">
+      <stop offset="0" stop-color="#1F7AD1"/>
+      <stop offset="1" stop-color="#00D2FF"/>
+    </linearGradient>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16">
+      <rect width="16" height="16" fill="#FFF"/>
+      <circle cx="12" cy="12" r="4.5" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="url(#tone)" stroke="url(#tone)" stroke-width="2" mask="url(#cut)">
+    <path d="M4 4V12M12 4V12M4 4L12 12" fill="none"/>
+    <circle cx="4" cy="4" r="2.5" stroke="none"/>
+    <circle cx="12" cy="4" r="2.5" stroke="none"/>
+    <circle cx="4" cy="12" r="2.5" stroke="none"/>
+  </g>
+  <circle cx="12" cy="12" r="3.5" fill="#E81123"/>
+</svg>

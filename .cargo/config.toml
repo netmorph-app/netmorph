@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Christopher Anders
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Link the C runtime statically, so that the programs run on machines without
+# the Visual C++ Redistributable, also offline.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

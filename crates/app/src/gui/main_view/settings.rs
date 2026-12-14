@@ -1,0 +1,384 @@
+// SPDX-FileCopyrightText: 2026 Christopher Anders
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! Area "Settings": what clicks on the tray icon do, the start with
+//! Windows, the main switch of the automatic activation with what it tells
+//! the user, the switch for the automatic activation before sign-in, which
+//! the service keeps, and the options for the Wi-Fi adapters. Every change
+//! is saved at once.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_kit::{
+    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use netmorph_core::preferences::{AutomationNotice, TrayAction};
+use netmorph_core::wifi_options::WifiOptions;
+use netmorph_ui::{
+    AUTOMATION_LABEL, AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, action_label,
+    notice_hint, notice_label,
+};
+
+use super::{MainView, MainViewEvent};
+use crate::gui::service::Job;
+
+/// Arguments of the program when Windows starts it at logon.
+const AUTOSTART_ARGUMENTS: &str = "--tray";
+
+/// An option for the Wi-Fi adapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WifiOption {
+    OffWithLan,
+    RoamToStrongest,
+    Log,
+}
+
+impl WifiOption {
+    const ALL: [Self; 3] = [Self::OffWithLan, Self::RoamToStrongest, Self::Log];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::OffWithLan => "wifi-off-with-lan",
+            Self::RoamToStrongest => "wifi-roam",
+            Self::Log => "wifi-log",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::OffWithLan => "Off with LAN",
+            Self::RoamToStrongest => "Strongest access point",
+            Self::Log => "Log",
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Self::OffWithLan => {
+                "Switches Wi-Fi off while a LAN adapter is connected and on again without \
+                 one. Hidden adapters do not count."
+            }
+            Self::RoamToStrongest => {
+                "Scans every minute and moves to a clearly stronger access point of the \
+                 connected network."
+            }
+            Self::Log => {
+                "Writes connections, access points and switching of the Wi-Fi adapters to a \
+                 log. Show it with \"netmorph wifi log\"."
+            }
+        }
+    }
+
+    fn get(self, options: WifiOptions) -> bool {
+        match self {
+            Self::OffWithLan => options.off_with_lan,
+            Self::RoamToStrongest => options.roam_to_strongest,
+            Self::Log => options.log,
+        }
+    }
+
+    fn set(self, options: &mut WifiOptions, on: bool) {
+        match self {
+            Self::OffWithLan => options.off_with_lan = on,
+            Self::RoamToStrongest => options.roam_to_strongest = on,
+            Self::Log => options.log = on,
+        }
+    }
+}
+
+/// Which of the two tray actions a dropdown changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    Click,
+    DoubleClick,
+}
+
+impl MainView {
+    /// Command line the start with Windows runs, `None` if the path of the
+    /// program is unknown.
+    pub(super) fn autostart_command() -> Option<String> {
+        std::env::current_exe()
+            .ok()
+            .map(|path| netmorph_platform::autostart::command_line(&path, AUTOSTART_ARGUMENTS))
+    }
+
+    /// Reads the start with Windows again; it can also change in Windows.
+    pub(super) fn read_autostart(&mut self) {
+        let Some(expected) = &self.autostart_command else {
+            self.autostart = AutostartState::Failed("the path of the program is unknown".into());
+            return;
+        };
+        self.autostart = match netmorph_platform::autostart::read() {
+            Ok(entry) => AutostartState::from_entry(
+                entry
+                    .as_ref()
+                    .map(|entry| (entry.command.as_str(), entry.disabled_in_windows)),
+                expected,
+            ),
+            Err(error) => AutostartState::Failed(error.to_string()),
+        };
+    }
+
+    fn set_autostart(&mut self, on: bool, cx: &mut Context<Self>) {
+        let result = match (&self.autostart_command, on) {
+            (Some(command), true) => netmorph_platform::autostart::enable(command),
+            (_, false) => netmorph_platform::autostart::disable(),
+            (None, true) => Ok(()),
+        };
+        self.read_autostart();
+        if let Err(error) = result {
+            self.autostart = AutostartState::Failed(error.to_string());
+        }
+        cx.notify();
+    }
+
+    fn set_wifi_option(&mut self, option: WifiOption, on: bool, cx: &mut Context<Self>) {
+        option.set(&mut self.wifi_options, on);
+        let options = self.wifi_options;
+        self.settings_error = self
+            .change_preferences(|preferences| preferences.wifi = options)
+            .err()
+            .map(|error| format!("The setting was not saved: {error}"));
+        // The option works for this run of the app even if it is not saved.
+        cx.emit(MainViewEvent::WifiOptions(options));
+        cx.notify();
+    }
+
+    fn set_tray_action(&mut self, trigger: Trigger, action: TrayAction, cx: &mut Context<Self>) {
+        match trigger {
+            Trigger::Click => self.tray_click = action,
+            Trigger::DoubleClick => self.tray_double_click = action,
+        }
+        if let Err(error) = self.change_preferences(|preferences| match trigger {
+            Trigger::Click => preferences.tray_click = action,
+            Trigger::DoubleClick => preferences.tray_double_click = action,
+        }) {
+            self.settings_error = Some(format!("The setting was not saved: {error}"));
+        } else {
+            self.settings_error = None;
+        }
+        cx.emit(MainViewEvent::TrayActions {
+            click: self.tray_click,
+            double_click: self.tray_double_click,
+        });
+        cx.notify();
+    }
+
+    /// Asks the service to activate profiles before sign-in or not. The
+    /// switch shows the new value at once and goes back if the service
+    /// refuses.
+    fn set_before_sign_in(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.before_sign_in.switch(on) {
+            let _ = self.workers.service.try_send(Job::SaveBeforeSignIn(on));
+        }
+        cx.notify();
+    }
+
+    fn set_automation_notice(&mut self, notice: AutomationNotice, cx: &mut Context<Self>) {
+        self.automation_notice = notice;
+        self.settings_error = self
+            .change_preferences(|preferences| preferences.automation_notice = notice)
+            .err()
+            .map(|error| format!("The setting was not saved: {error}"));
+        // The choice works for this run of the app even if it is not saved.
+        cx.emit(MainViewEvent::AutomationNotice(notice));
+        cx.notify();
+    }
+
+    fn notice_choice(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = self.automation_notice;
+        let entity = cx.entity();
+        Button::new("automation-notice")
+            .outline()
+            .label(notice_label(current))
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |menu, _, _| {
+                AutomationNotice::ALL.iter().fold(menu, |menu, &notice| {
+                    let entity = entity.clone();
+                    menu.item(
+                        PopupMenuItem::new(notice_label(notice))
+                            .checked(notice == current)
+                            .on_click(move |_, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    this.set_automation_notice(notice, cx);
+                                });
+                            }),
+                    )
+                })
+            })
+    }
+
+    fn action_choice(&self, trigger: Trigger, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = match trigger {
+            Trigger::Click => self.tray_click,
+            Trigger::DoubleClick => self.tray_double_click,
+        };
+        let entity = cx.entity();
+        let id = match trigger {
+            Trigger::Click => "tray-click",
+            Trigger::DoubleClick => "tray-double-click",
+        };
+        Button::new(id)
+            .outline()
+            .label(action_label(current))
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |menu, _, _| {
+                TrayAction::ALL.iter().fold(menu, |menu, &action| {
+                    let entity = entity.clone();
+                    menu.item(
+                        PopupMenuItem::new(action_label(action))
+                            .checked(action == current)
+                            .on_click(move |_, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    this.set_tray_action(trigger, action, cx);
+                                });
+                            }),
+                    )
+                })
+            })
+    }
+
+    pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let row = |label: &'static str, control: AnyElement| {
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(div().w(px(160.)).child(label))
+                .child(control)
+        };
+        let heading =
+            |text: &'static str| div().pt_2().font_weight(FontWeight::SEMIBOLD).child(text);
+        let autostart_on = self.autostart.is_on();
+        v_flex()
+            .id("settings")
+            .flex_1()
+            .size_full()
+            .min_w_0()
+            .p_5()
+            .gap_3()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Settings"),
+            )
+            .child(heading("Tray icon"))
+            .child(row(
+                "Click",
+                self.action_choice(Trigger::Click, cx).into_any_element(),
+            ))
+            .child(row(
+                "Double click",
+                self.action_choice(Trigger::DoubleClick, cx)
+                    .into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child("A right click always opens the profile menu."),
+            )
+            .child(heading("Start"))
+            .child(row(
+                "Start with Windows",
+                Switch::new("autostart")
+                    .checked(autostart_on)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_autostart(*checked, cx);
+                    }))
+                    .into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child("Starts netmorph with the tray icon only when you log on."),
+            )
+            .children(self.autostart.note().map(|note| {
+                let color = match self.autostart {
+                    AutostartState::Failed(_) => theme.danger,
+                    _ => theme.warning,
+                };
+                div().text_sm().text_color(color).child(note)
+            }))
+            .child(heading("Automation"))
+            .child(row(
+                AUTOMATION_LABEL,
+                Switch::new("automation")
+                    .checked(self.automation_on)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_automation(*checked, cx);
+                    }))
+                    .into_any_element(),
+            ))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(
+                "Activates the first profile whose conditions are met while netmorph \
+                         runs. The conditions are set per profile under \"Automation\". The \
+                         area \"Automation\" shows the profiles, their conditions and the log.",
+            ))
+            .child(row(
+                "Announcement",
+                self.notice_choice(cx).into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(notice_hint(self.automation_notice)),
+            )
+            .child(row(
+                BEFORE_SIGN_IN_LABEL,
+                Switch::new("before-sign-in")
+                    .checked(self.before_sign_in.is_on())
+                    .disabled(!self.before_sign_in.is_ready())
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_before_sign_in(*checked, cx);
+                    }))
+                    .into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(BEFORE_SIGN_IN_HINT),
+            )
+            .children(self.before_sign_in.note().map(|note| {
+                div()
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(note.to_owned())
+            }))
+            .child(heading("Wi-Fi"))
+            .children(WifiOption::ALL.into_iter().flat_map(|option| {
+                [
+                    row(
+                        option.label(),
+                        Switch::new(option.id())
+                            .checked(option.get(self.wifi_options))
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                this.set_wifi_option(option, *checked, cx);
+                            }))
+                            .into_any_element(),
+                    )
+                    .into_any_element(),
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(option.hint())
+                        .into_any_element(),
+                ]
+            }))
+            .children(
+                self.settings_error
+                    .clone()
+                    .map(|error| div().text_sm().text_color(theme.danger).child(error)),
+            )
+            .into_any_element()
+    }
+}

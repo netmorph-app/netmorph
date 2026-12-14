@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!--
+  SPDX-FileCopyrightText: 2026 Christopher Anders
+  SPDX-License-Identifier: GPL-2.0-or-later
+
+  netmorph logo mark for 16 to 24 pixels: the N without the broken
+  counter-diagonal, lines on whole pixels.
+  -->
+  <defs>
+    <linearGradient id="tone" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="12" y2="0">
+      <stop offset="0" stop-color="#1F7AD1"/>
+      <stop offset="1" stop-color="#00D2FF"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#tone)" stroke="url(#tone)" stroke-width="2">
+    <path d="M4 4V12M12 4V12M4 4L12 12" fill="none"/>
+    <circle cx="4" cy="4" r="2.5" stroke="none"/>
+    <circle cx="12" cy="4" r="2.5" stroke="none"/>
+    <circle cx="4" cy="12" r="2.5" stroke="none"/>
+    <circle cx="12" cy="12" r="2.5" stroke="none"/>
+  </g>
+</svg>
