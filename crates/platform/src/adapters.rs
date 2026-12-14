@@ -98,60 +98,71 @@ fn settle(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
     const SETTLE: Duration = Duration::from_millis(100);
-    const FOLLOW_UP: Duration = Duration::from_millis(400);
+    // Long enough that a busy test computer sends a notice within it.
+    const FOLLOW_UP: Duration = Duration::from_millis(1000);
+    // Upper bound for a report that is due, only to end a failed test.
+    const TIMEOUT: Duration = Duration::from_secs(10);
 
-    /// Runs `settle` while `send` feeds it, returns the times of the reports
-    /// relative to the start.
-    fn reports(send: impl FnOnce(&mpsc::Sender<()>)) -> Vec<Duration> {
+    /// Runs `settle` while `send` feeds it. `send` waits for the reports
+    /// with [`next`], so the test does not depend on how fast the thread of
+    /// `settle` runs. Returns the times of all reports relative to the start.
+    fn reports(send: impl FnOnce(&mpsc::Sender<()>, &Receiver<Duration>)) -> Vec<Duration> {
         let (sender, receiver) = mpsc::channel();
-        let reports = Arc::new(Mutex::new(Vec::new()));
+        let (report, reported) = mpsc::channel();
         let start = Instant::now();
-        let thread = std::thread::spawn({
-            let reports = Arc::clone(&reports);
-            move || {
-                settle(&receiver, SETTLE, FOLLOW_UP, || {
-                    reports.lock().unwrap().push(start.elapsed());
-                });
-            }
+        let thread = std::thread::spawn(move || {
+            let mut reports = Vec::new();
+            settle(&receiver, SETTLE, FOLLOW_UP, || {
+                reports.push(start.elapsed());
+                // The test may have stopped listening already.
+                let _ = report.send(start.elapsed());
+            });
+            reports
         });
-        send(&sender);
+        send(&sender, &reported);
         drop(sender);
-        thread.join().unwrap();
-        reports.lock().unwrap().clone()
+        thread.join().unwrap()
+    }
+
+    /// Waits for the next report.
+    fn next(reported: &Receiver<Duration>) -> Duration {
+        reported.recv_timeout(TIMEOUT).expect("report is due")
     }
 
     #[test]
     fn notifications_in_quick_succession_are_reported_once_and_followed_up() {
-        let reports = reports(|sender| {
+        let reports = reports(|sender, reported| {
             for _ in 0..5 {
                 sender.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(20));
             }
-            // Report and follow-up are surely out after this, then a second
-            // change follows.
-            std::thread::sleep(Duration::from_millis(1000));
+            next(reported);
+            next(reported);
+            // A second change after the follow-up.
             sender.send(()).unwrap();
-            std::thread::sleep(Duration::from_millis(1000));
+            next(reported);
+            next(reported);
         });
         assert_eq!(reports.len(), 4, "{reports:?}");
-        assert!(reports[0] >= Duration::from_millis(180), "{reports:?}");
+        assert!(reports[0] >= SETTLE, "{reports:?}");
         assert!(reports[1] - reports[0] >= FOLLOW_UP, "{reports:?}");
+        assert!(reports[3] - reports[2] >= FOLLOW_UP, "{reports:?}");
     }
 
     #[test]
     fn notice_during_follow_up_starts_over() {
-        let reports = reports(|sender| {
+        let reports = reports(|sender, reported| {
             sender.send(()).unwrap();
+            next(reported);
             // Within the follow-up time of the first report.
-            std::thread::sleep(Duration::from_millis(250));
             sender.send(()).unwrap();
-            std::thread::sleep(Duration::from_millis(1000));
+            next(reported);
+            next(reported);
         });
         assert_eq!(reports.len(), 3, "{reports:?}");
+        assert!(reports[1] - reports[0] < FOLLOW_UP, "{reports:?}");
         assert!(reports[2] - reports[1] >= FOLLOW_UP, "{reports:?}");
     }
 
