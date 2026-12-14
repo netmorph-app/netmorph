@@ -144,13 +144,14 @@ Until publication (R-48), the repository is private on the free plan, without br
 
 | Pull request | Content |
 |---|---|
-| Group `compatible` | Minor and patch versions of all crates, transitive ones in `Cargo.lock` included. `Cargo.toml` changes only if its requirement excludes the new version |
+| Group `compatible` | Minor and patch versions of all crates, transitive ones in `Cargo.lock` included. |
 | Group `gpui` | `gpui-kit` with gpui-component and `gpui-pre`, procedure in [GPUI](architecture.md#gpui) |
 | One per crate | New major versions |
 | Group `security` | Crates with a vulnerability from the GitHub Advisory Database, at once, without cooldown |
 | Group `actions` | All actions in the workflows |
 
 - A new release waits 7 days (`cooldown`); security updates do not.
+- Versioning strategy `auto`, the only alternative for `cargo` is `lockfile-only`, which leaves out new major versions. Whether a pull request raises the requirement in `Cargo.toml` or changes only `Cargo.lock` is decided by Dependabot.
 - The pull requests carry the label `dependencies`, not `rust`.
 - Cargo treats a new minor version below 1.0 as incompatible, Dependabot groups it as minor. If the group `compatible` fails, the change is adapted on its branch, or the crate leaves the group with `@dependabot ignore <crate> minor version`.
 - Dependabot pull requests are merged like any other, once all five jobs are green ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.

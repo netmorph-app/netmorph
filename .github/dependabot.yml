@@ -23,8 +23,6 @@ updates:
     # Also the transitive crates in Cargo.lock.
     allow:
       - dependency-type: all
-    # Cargo.toml changes only when the requirement excludes the new version.
-    versioning-strategy: increase-if-necessary
     # Without the default label `rust`, which marks the work packages.
     labels: [dependencies]
     groups:
