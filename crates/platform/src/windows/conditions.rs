@@ -166,7 +166,7 @@ pub(crate) fn user_name() -> io::Result<String> {
             &raw mut length,
         )
     };
-    if !ok {
+    if ok == 0 {
         let error = io::Error::last_os_error();
         return Err(
             if error.raw_os_error() == Some(ERROR_MORE_DATA.0.cast_signed()) {

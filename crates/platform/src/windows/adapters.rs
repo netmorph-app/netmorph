@@ -120,7 +120,7 @@ pub(crate) fn subscribe(sender: Sender<()>) -> io::Result<Subscription> {
             AF_UNSPEC,
             Some(interface_changed),
             Some(sender.cast_const().cast::<c_void>()),
-            false,
+            0,
             &mut handle,
         )
     };
