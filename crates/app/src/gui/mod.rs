@@ -39,7 +39,7 @@ use std::process::ExitCode;
 use gpui_kit::component::Theme;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, QuitMode, Size,
-    SystemNotification, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+    SystemNotification, Task, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 use netmorph_ui::{AppCommand, CloseAction, Notice, TrayEvent};
 
@@ -163,60 +163,69 @@ pub fn run(tray_only: bool) -> ExitCode {
                 console: console_worker,
                 scanner: scanner_worker,
             };
-            let (window, view) = match open_main_window(cx, workers, !tray_only) {
-                Ok(opened) => opened,
-                Err(error) => {
-                    eprintln!("netmorph-app: cannot open the main window: {error}");
-                    cx.quit();
-                    return;
-                }
-            };
-            let tray = match tray::Tray::create(sender.clone()) {
-                Ok(tray) => Some(tray),
-                Err(error) => {
-                    eprintln!("netmorph-app: cannot create the tray icon: {error}");
-                    None
-                }
-            };
-            activation.forward_to(sender);
-
-            forward(cx, &view, service_replies, MainView::service_reply);
-            forward(cx, &view, adapter_results, MainView::set_adapters);
-            forward(cx, &view, detail_results, MainView::set_adapter_details);
-            forward(cx, &view, capture_results, MainView::captured);
-            forward(cx, &view, wifi_results, MainView::set_wifi);
-            forward(cx, &view, wifi_profile_results, MainView::set_wifi_profiles);
-            forward(cx, &view, console_replies, MainView::console_reply);
-            forward(cx, &view, scanner_replies, MainView::scanner_reply);
-
-            let shell = cx.new(|cx| {
-                Shell::new(
-                    window,
-                    view,
-                    tray,
-                    address_requests,
-                    watch_requests,
-                    condition_requests,
-                    cx,
-                )
-            });
-            forward(cx, &shell, address_results, Shell::set_addresses);
-            forward(cx, &shell, watch_results, Shell::wifi_reply);
-            forward(cx, &shell, condition_results, Shell::conditions_report);
-
+            // GPUI opens the window after this function; the rest follows once
+            // it is open.
+            let main_window = open_main_window(cx, workers, !tray_only);
             cx.spawn(async move |cx| {
-                while let Ok(input) = receiver.recv().await {
-                    let (open_menu, tray) = cx.update(|cx| {
-                        shell.update(cx, |shell, cx| {
-                            (shell.handle(input, cx), shell.tray_handle())
-                        })
+                let opened = main_window.await;
+                cx.update(|cx| {
+                    let (window, view) = match opened {
+                        Ok(opened) => opened,
+                        Err(error) => {
+                            eprintln!("netmorph-app: cannot open the main window: {error}");
+                            cx.quit();
+                            return;
+                        }
+                    };
+                    let tray = match tray::Tray::create(sender.clone()) {
+                        Ok(tray) => Some(tray),
+                        Err(error) => {
+                            eprintln!("netmorph-app: cannot create the tray icon: {error}");
+                            None
+                        }
+                    };
+                    activation.forward_to(sender);
+
+                    forward(cx, &view, service_replies, MainView::service_reply);
+                    forward(cx, &view, adapter_results, MainView::set_adapters);
+                    forward(cx, &view, detail_results, MainView::set_adapter_details);
+                    forward(cx, &view, capture_results, MainView::captured);
+                    forward(cx, &view, wifi_results, MainView::set_wifi);
+                    forward(cx, &view, wifi_profile_results, MainView::set_wifi_profiles);
+                    forward(cx, &view, console_replies, MainView::console_reply);
+                    forward(cx, &view, scanner_replies, MainView::scanner_reply);
+
+                    let shell = cx.new(|cx| {
+                        Shell::new(
+                            window,
+                            view,
+                            tray,
+                            address_requests,
+                            watch_requests,
+                            condition_requests,
+                            cx,
+                        )
                     });
-                    // The menu runs a message loop of its own until it
-                    // closes, so it opens outside of the update.
-                    if open_menu && let Some(tray) = tray {
-                        tray.show_menu();
-                    }
-                }
+                    forward(cx, &shell, address_results, Shell::set_addresses);
+                    forward(cx, &shell, watch_results, Shell::wifi_reply);
+                    forward(cx, &shell, condition_results, Shell::conditions_report);
+
+                    cx.spawn(async move |cx| {
+                        while let Ok(input) = receiver.recv().await {
+                            let (open_menu, tray) = cx.update(|cx| {
+                                shell.update(cx, |shell, cx| {
+                                    (shell.handle(input, cx), shell.tray_handle())
+                                })
+                            });
+                            // The menu runs a message loop of its own until it
+                            // closes, so it opens outside of the update.
+                            if open_menu && let Some(tray) = tray {
+                                tray.show_menu();
+                            }
+                        }
+                    })
+                    .detach();
+                });
             })
             .detach();
         });
@@ -243,7 +252,7 @@ fn open_main_window(
     cx: &mut App,
     workers: Workers,
     show: bool,
-) -> gpui_kit::Result<(AnyWindowHandle, Entity<MainView>)> {
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<MainView>)>> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(initial_bounds(cx))),
         show,
@@ -255,7 +264,7 @@ fn open_main_window(
         }),
         ..Default::default()
     };
-    gpui_kit::open_window(options, cx, |window, cx| {
+    gpui_kit::open_window(options, cx, move |window, cx| {
         let view = cx.new(|cx| MainView::new(window, cx, workers));
         // Light or dark like Windows, also when the user switches.
         window

@@ -29,7 +29,7 @@ embed-resource = "3.0"
 # The exact version pins gpui-component and the GPUI snapshot `gpui-pre`, which
 # gpui-kit requires with `=`. Cargo.lock pins everything else. An update is a
 # pull request of its own, see docs/architecture.md#gpui.
-gpui-kit = { version = "=0.12.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
 raw-window-handle = "0.6"
 # Reads the XML of Windows WLAN profiles (netmorph-core). Read-only tree
 # without dependencies; changes are spliced into the original text.
