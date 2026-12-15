@@ -20,3 +20,7 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - Setup with service, app and command line.
 - Title bar with the netmorph wordmark, light or dark like Windows.
 - The main window shows profiles changed on the command line or by another user as soon as it is opened or comes to the front. Unsaved changes stay.
+
+### Fixed
+
+- With several profiles after `--activate`, the window of the previous profile closes before the next one opens.

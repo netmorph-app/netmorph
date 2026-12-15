@@ -279,9 +279,13 @@ impl Runner {
         cx.defer(move |cx| open_window(&runner, position, cx));
     }
 
+    /// The click on "Close" is handled within an update of the window. GPUI
+    /// does not find the window until that ends, so it is removed afterwards.
     fn close_window(&mut self, cx: &mut App) {
         if let Some((Some(handle), _)) = self.window.take() {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
         }
     }
 }
