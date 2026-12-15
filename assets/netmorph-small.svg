@@ -3,8 +3,8 @@
   SPDX-FileCopyrightText: 2026 Christopher Anders
   SPDX-License-Identifier: GPL-2.0-or-later
 
-  netmorph logo mark for 16 to 24 pixels: the N without the broken
-  counter-diagonal, lines on whole pixels.
+  netmorph logo mark for 16 to 24 pixels: the same N with lines
+  on whole pixels.
   -->
   <defs>
     <linearGradient id="tone" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="12" y2="0">

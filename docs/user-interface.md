@@ -286,9 +286,11 @@ With Windows (`--tray`) only the tray icon, otherwise also the main window ([com
 
 ## Icon
 
-Four nodes form an "N": two vertical lines and the diagonal from the top left, the counter-diagonal interrupted at it. Gradient from blue `#1F7AD1` to cyan `#00D2FF`, visible on light (`#F3F3F3`) and dark (`#202020`) taskbar backgrounds, blue on dark about 3.6 : 1.
+Four nodes form an "N": two vertical lines and the diagonal from the top left. Gradient from blue `#1F7AD1` to cyan `#00D2FF`, visible on light (`#F3F3F3`) and dark (`#202020`) taskbar backgrounds, blue on dark about 3.6 : 1.
 
-Sources under `assets/`: `netmorph.svg` (256 × 256, from 32 pixels) and `netmorph-small.svg` (16 × 16, without counter-diagonal, lines on whole pixels, for 16 to 24 pixels, because the gaps would otherwise vanish), plus a `-problem` variant of each with a red dot `#E81123` instead of the bottom right node, separated by a gap. SPDX data of the SVG in the XML comment, ICO and PNG in `REUSE.toml`.
+Sources under `assets/`: `netmorph.svg` (256 × 256, from 32 pixels) and `netmorph-small.svg` (16 × 16, lines on whole pixels, for 16 to 24 pixels), plus a `-problem` variant of each with a red dot `#E81123` instead of the bottom right node, separated by a gap. SPDX data of the SVG in the XML comment, ICO and PNG in `REUSE.toml`.
+
+**Wordmark:** `netmorph-wordmark.svg` for light and `netmorph-wordmark-dark.svg` for dark backgrounds, at the top of the README. The mark is the N, the other letters are lines of the same width, so no font is needed. It is not part of the icon files.
 
 `scripts/Build-Icons.ps1` renders with resvg ([development.md](development.md)). The results are checked in; build and CI do not need resvg.
 

@@ -3,11 +3,12 @@ SPDX-FileCopyrightText: 2026 Christopher Anders
 SPDX-License-Identifier: GPL-2.0-or-later
 -->
 
-<p align="center">
-  <img src="assets/netmorph.svg" alt="netmorph" width="128">
-</p>
-
-<h1 align="center">netmorph</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/netmorph-wordmark-dark.svg">
+    <img src="assets/netmorph-wordmark.svg" alt="netmorph" width="480">
+  </picture>
+</h1>
 
 <h3 align="center">Network profiles switched in one click</h3>
 
