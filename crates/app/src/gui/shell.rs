@@ -24,11 +24,12 @@ use netmorph_core::condition::{Needs, Observed};
 use netmorph_core::log::{self, Level, LogEntry, LogQuery, Logger};
 use netmorph_core::preferences::{TrayAction, UserPreferences};
 use netmorph_core::wifi_options::lan_connected;
+use netmorph_core::windows_pages::WindowsPage;
 use netmorph_protocol::message::ActivationReport;
 use netmorph_ui::{
     AppCommand, Area, AutomationInputs, AutomationRunner, AutomationStep, ClickResult,
-    InfoWindowState, MAX_LOG_ROWS, MainWindowState, NetworkInfo, Notice, TrayClicks, WifiMenu,
-    WifiTarget, with_automation, with_wifi,
+    InfoWindowState, MAX_LOG_ROWS, MainWindowState, NetworkInfo, Notice, TrayClicks,
+    WINDOWS_PAGES_LABEL, WifiMenu, WifiTarget, with_automation, with_wifi,
 };
 use tray_icon::TrayIcon;
 
@@ -303,6 +304,7 @@ impl Shell {
                     self.close_info(cx);
                 }
             }
+            AppCommand::OpenWindowsPage(page) => Self::open_windows_page(page, cx),
             AppCommand::Activate(id) => self.activate(id, cx),
             AppCommand::ConnectWifi(_) | AppCommand::DisconnectWifi(_) => {
                 self.quick_wifi(command, cx);
@@ -319,6 +321,27 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// An entry of the submenu "Windows settings": a notification reports
+    /// a page that did not open.
+    fn open_windows_page(page: WindowsPage, cx: &mut Context<Self>) {
+        let opened = super::open_windows_page(page, cx);
+        cx.spawn(async move |_, cx| {
+            if let Err(text) = opened.await {
+                cx.update(|cx| {
+                    super::notify(
+                        Notice {
+                            tag: "windows-settings".to_owned(),
+                            title: WINDOWS_PAGES_LABEL.to_owned(),
+                            body: text,
+                        },
+                        cx,
+                    );
+                });
+            }
+        })
+        .detach();
     }
 
     /// Carries out what a click asks for. Returns whether the menu opens.

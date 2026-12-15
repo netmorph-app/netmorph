@@ -16,7 +16,7 @@ netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …)
 
 ## Status
 
-R-01 to R-25, R-29 to R-40 and R-48 are done. Open work is in the issues, details in the reference of the topic.
+R-01 to R-25, R-29 to R-41 and R-48 are done. Open work is in the issues, details in the reference of the topic.
 
 ## Documentation
 
@@ -31,7 +31,7 @@ Read the reference of a topic before working on it. New behavior goes into the s
 | [wifi.md](docs/wifi.md) | Scan, Wi-Fi profiles, `wifi-connection`, options |
 | [automation.md](docs/automation.md) | Conditions, engine, activation before sign-in |
 | [user-interface.md](docs/user-interface.md) | Main window, profile tree, activation dialog, tray, icon |
-| [tools.md](docs/tools.md) | Adapter details, console, network scanner, connections |
+| [tools.md](docs/tools.md) | Adapter details, console, network scanner, connections, Windows settings |
 | [development.md](docs/development.md) | Commands, tests, workflow, CI, releases |
 | [service.md](docs/service.md), [command-line.md](docs/command-line.md), [installer.md](docs/installer.md) | Operating the service, command line, setup |
 

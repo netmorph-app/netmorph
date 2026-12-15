@@ -62,6 +62,7 @@ netmorph keeps the network settings of each place in a profile: IP addresses, DN
 - **Console** for `ping`, `tracert`, `nslookup`, `netstat` and `ipconfig`, with a form for the options and live output.
 - **Network scanner** for an address range or the neighbor cache: name, MAC address, vendor, response time and shares, with filter, favorites, Wake-on-LAN, export and the free addresses of a subnet.
 - **Connections:** TCP connections, listening ports and UDP endpoints with process, addresses and state, live and with a filter.
+- **Windows settings:** network connections, network settings, firewall, Device Manager and proxy settings from one menu, also in the tray.
 
 ### Safe by design
 

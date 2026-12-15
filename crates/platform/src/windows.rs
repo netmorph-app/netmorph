@@ -41,6 +41,7 @@ pub(crate) mod sessions;
 mod tcpip;
 mod util;
 pub(crate) mod wifi;
+pub(crate) mod windows_pages;
 
 use std::io;
 use std::path::PathBuf;

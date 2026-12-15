@@ -9,6 +9,7 @@
 
 use netmorph_core::preferences::TrayAction;
 use netmorph_core::profile::{Profile, ProfileGroup};
+use netmorph_core::windows_pages::WindowsPage;
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::message::StoreState;
 
@@ -21,6 +22,9 @@ use crate::service_status::ServiceStatus;
 /// the focus belong together when they are at most this far apart: the
 /// click then only hides the window and does not open it again.
 pub const FOCUS_CLICK_WINDOW_MS: u64 = 400;
+
+/// Text of the menu with the pages of the Windows settings.
+pub const WINDOWS_PAGES_LABEL: &str = "Windows settings";
 
 /// An entry of the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,11 +42,12 @@ pub enum TrayItem {
         /// Whether it can be chosen now.
         enabled: bool,
     },
-    /// A group as submenu with its groups and profiles.
+    /// A submenu, e.g. a group with its groups and profiles.
     Group {
-        /// Name of the group.
+        /// Text of the entry.
         name: String,
-        /// The entries of the submenu: groups first, then profiles.
+        /// The entries of the submenu; in a group first groups, then
+        /// profiles.
         items: Vec<TrayItem>,
     },
     /// A command of the program.
@@ -98,17 +103,20 @@ impl MainWindowState {
             }
         }
         items.push(TrayItem::Separator);
-        for (command, label) in [
-            (AppCommand::ShowWindow, "Open netmorph"),
-            (AppCommand::ToggleNetworkInfo, "Network info"),
-            (AppCommand::ShowSettings, "Settings"),
-        ] {
-            items.push(TrayItem::Command {
-                command,
-                label,
-                enabled: true,
-            });
-        }
+        let command = |command, label| TrayItem::Command {
+            command,
+            label,
+            enabled: true,
+        };
+        items.push(command(AppCommand::ShowWindow, "Open netmorph"));
+        items.push(command(AppCommand::ToggleNetworkInfo, "Network info"));
+        items.push(TrayItem::Group {
+            name: WINDOWS_PAGES_LABEL.to_owned(),
+            items: WindowsPage::ALL
+                .map(|page| command(AppCommand::OpenWindowsPage(page), page.label()))
+                .to_vec(),
+        });
+        items.push(command(AppCommand::ShowSettings, "Settings"));
         items.push(TrayItem::Separator);
         items.push(TrayItem::Command {
             command: AppCommand::Quit,
@@ -529,6 +537,37 @@ mod tests {
             ]
         );
         assert_eq!(state.tray_icon_state(), TrayIconState::Normal);
+    }
+
+    #[test]
+    fn windows_settings_are_a_submenu_also_without_the_service() {
+        let items = MainWindowState::default().tray_menu();
+        let pages = items.iter().find_map(|item| match item {
+            TrayItem::Group { name, items } if name == WINDOWS_PAGES_LABEL => Some(items),
+            _ => None,
+        });
+        let labels: Vec<&str> = pages
+            .unwrap()
+            .iter()
+            .map(|item| match item {
+                TrayItem::Command {
+                    command: AppCommand::OpenWindowsPage(page),
+                    label,
+                    enabled: true,
+                } if page.label() == *label => *label,
+                other => panic!("no page: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Network connections",
+                "Network settings",
+                "Firewall",
+                "Device Manager",
+                "Proxy settings"
+            ]
+        );
     }
 
     #[test]

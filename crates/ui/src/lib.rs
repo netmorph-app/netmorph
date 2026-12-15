@@ -101,7 +101,7 @@ pub use tcpip_form::{
 };
 pub use tray::{
     ClickResult, FOCUS_CLICK_WINDOW_MS, InfoWindowState, ScreenRect, TrayClicks, TrayEvent,
-    TrayIconState, TrayItem, place_near,
+    TrayIconState, TrayItem, WINDOWS_PAGES_LABEL, place_near,
 };
 pub use wifi_list::{AccessPointKey, WifiColumn, WifiList, WifiRow};
 pub use wifi_menu::{WifiMenu, WifiTarget, with_wifi};

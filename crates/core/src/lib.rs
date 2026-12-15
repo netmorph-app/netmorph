@@ -54,6 +54,7 @@ pub mod wifi;
 pub mod wifi_connection;
 pub mod wifi_options;
 pub mod wifi_profile;
+pub mod windows_pages;
 
 /// Name of the product as shown to users.
 pub const PRODUCT_NAME: &str = "netmorph";
