@@ -91,8 +91,6 @@ Uninstall from the Windows settings or with `unins000.exe /VERYSILENT` in the pr
 
 netmorph is written in Rust: GPUI with gpui-component for the user interface, the `windows` crate with CIM, IP Helper and the Native Wifi API for the system, and Inno Setup for the setup. Bug reports and ideas are welcome in the [issues](https://github.com/netmorph-app/netmorph/issues).
 
-The documentation is in German.
-
 | Document | Contents |
 |---|---|
 | [development.md](docs/development.md) | Toolchain, commands, tests, workflow, CI |
