@@ -16,8 +16,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, Subscription, WindowBounds, WindowKind,
-    WindowOptions,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Render, Subscription, Window,
+    WindowBounds, WindowKind, WindowOptions,
 };
 use netmorph_core::adapter::{AdapterId, NetworkAdapter};
 use netmorph_core::condition::{Needs, Observed};
@@ -72,6 +72,62 @@ fn automation_inputs<'a>(
     }
 }
 
+/// A window of the shell besides the main window. GPUI opens it after the
+/// update that asks for it, so it may be unwanted again before it is open;
+/// then it closes at once.
+enum Popup<T> {
+    Closed,
+    Opening,
+    Open(T),
+}
+
+impl<T> Popup<T> {
+    fn is_closed(&self) -> bool {
+        matches!(self, Self::Closed)
+    }
+
+    fn is_opening(&self) -> bool {
+        matches!(self, Self::Opening)
+    }
+
+    fn open(&self) -> Option<&T> {
+        match self {
+            Self::Open(window) => Some(window),
+            Self::Closed | Self::Opening => None,
+        }
+    }
+
+    /// Marks the window as closed and returns it if it was open.
+    fn close(&mut self) -> Option<T> {
+        match std::mem::replace(self, Self::Closed) {
+            Self::Open(window) => Some(window),
+            Self::Closed | Self::Opening => None,
+        }
+    }
+}
+
+/// What [`gpui_kit::open_window`] results in.
+type Opened<V> = gpui_kit::Result<(AnyWindowHandle, Entity<V>)>;
+
+/// Opens a window and hands it to `opened`.
+fn open_popup<V: Render>(
+    options: WindowOptions,
+    cx: &mut Context<Shell>,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    opened: impl FnOnce(&mut Shell, Opened<V>, &mut Context<Shell>) + 'static,
+) {
+    let window = gpui_kit::open_window(options, cx, build);
+    cx.spawn(async move |this, cx| {
+        let window = window.await;
+        let _ = this.update(cx, |this, cx| opened(this, window, cx));
+    })
+    .detach();
+}
+
+fn remove_window(handle: AnyWindowHandle, cx: &mut App) {
+    let _ = handle.update(cx, |_, window, _| window.remove_window());
+}
+
 /// The parts of the program around the main window.
 pub struct Shell {
     main_window: AnyWindowHandle,
@@ -79,8 +135,8 @@ pub struct Shell {
     tray: Option<Tray>,
     clicks: TrayClicks,
     info_state: InfoWindowState,
-    info_window: Option<(AnyWindowHandle, Entity<InfoView>, Subscription)>,
-    activation_window: Option<AnyWindowHandle>,
+    info_window: Popup<(AnyWindowHandle, Entity<InfoView>, Subscription)>,
+    activation_window: Popup<AnyWindowHandle>,
     addresses: Option<AddressResult>,
     address_requests: mpsc::Sender<()>,
     wifi_requests: mpsc::Sender<WatchRequest>,
@@ -93,7 +149,7 @@ pub struct Shell {
     /// Its log, opened with the first entry.
     automation_log: Option<Logger>,
     /// The window that counts down before an automatic activation.
-    countdown_window: Option<(AnyWindowHandle, Entity<CountdownView>, Subscription)>,
+    countdown_window: Popup<(AnyWindowHandle, Entity<CountdownView>, Subscription)>,
     /// How the activation the automation started ended, until the next
     /// check takes it.
     automation_result: Option<Result<ActivationReport, String>>,
@@ -152,8 +208,8 @@ impl Shell {
                 double_click_ms(),
             ),
             info_state: InfoWindowState::new(preferences.keep_network_info_open),
-            info_window: None,
-            activation_window: None,
+            info_window: Popup::Closed,
+            activation_window: Popup::Closed,
             addresses: None,
             address_requests,
             wifi_requests,
@@ -161,7 +217,7 @@ impl Shell {
             lan: None,
             automation: AutomationRunner::default(),
             automation_log: None,
-            countdown_window: None,
+            countdown_window: Popup::Closed,
             automation_result: None,
             condition_requests,
             needs: Needs::default(),
@@ -344,7 +400,7 @@ impl Shell {
     }
 
     fn open_activation_window(&mut self, cx: &mut Context<Self>) {
-        if self.activation_window.is_some() {
+        if !self.activation_window.is_closed() {
             return;
         }
         let anchor = self.tray.as_ref().and_then(Tray::rect);
@@ -353,23 +409,39 @@ impl Shell {
             return;
         };
         let main = self.main.clone();
-        match gpui_kit::open_window(popup_options(place), cx, |_, cx| {
-            cx.new(|cx| ActivationView::new(main, main_activation_panel, cx))
-        }) {
-            Ok((handle, _)) => {
+        self.activation_window = Popup::Opening;
+        open_popup(
+            popup_options(place),
+            cx,
+            |_, cx| cx.new(|cx| ActivationView::new(main, main_activation_panel, cx)),
+            Self::activation_window_opened,
+        );
+    }
+
+    fn activation_window_opened(
+        &mut self,
+        opened: Opened<ActivationView<MainView>>,
+        cx: &mut Context<Self>,
+    ) {
+        let wanted = self.activation_window.is_opening();
+        match opened {
+            Ok((handle, _)) if wanted => {
                 let _ = handle.update(cx, |_, window, _| window.activate_window());
-                self.activation_window = Some(handle);
+                self.activation_window = Popup::Open(handle);
             }
-            Err(error) => {
+            Ok((handle, _)) => remove_window(handle, cx),
+            Err(error) if wanted => {
                 eprintln!("netmorph-app: cannot open the activation window: {error}");
+                self.activation_window = Popup::Closed;
                 self.show_main(cx);
             }
+            Err(_) => {}
         }
     }
 
     fn close_activation_window(&mut self, cx: &mut Context<Self>) {
-        if let Some(handle) = self.activation_window.take() {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        if let Some(handle) = self.activation_window.close() {
+            remove_window(handle, cx);
         }
     }
 
@@ -383,7 +455,7 @@ impl Shell {
     }
 
     fn open_info(&mut self, cx: &mut Context<Self>) {
-        if self.info_window.is_some() {
+        if !self.info_window.is_closed() {
             return;
         }
         let info = self.network_info();
@@ -394,26 +466,41 @@ impl Shell {
             return;
         };
         let keep_open = self.info_state.keep_open();
-        match gpui_kit::open_window(popup_options(place), cx, |window, cx| {
-            cx.new(|cx| InfoView::new(info, keep_open, window, cx))
-        }) {
-            Ok((handle, view)) => {
+        self.info_window = Popup::Opening;
+        open_popup(
+            popup_options(place),
+            cx,
+            move |window, cx| cx.new(|cx| InfoView::new(info, keep_open, window, cx)),
+            Self::info_opened,
+        );
+    }
+
+    fn info_opened(&mut self, opened: Opened<InfoView>, cx: &mut Context<Self>) {
+        let wanted = self.info_window.is_opening();
+        match opened {
+            Ok((handle, view)) if wanted => {
+                // What changed while the window opened.
+                let info = self.network_info();
+                view.update(cx, |view, cx| view.set_info(info, cx));
                 let subscription = cx.subscribe(&view, |this, _, event: &InfoEvent, cx| {
                     this.info_event(*event, cx);
                 });
                 let _ = handle.update(cx, |_, window, _| window.activate_window());
-                self.info_window = Some((handle, view, subscription));
+                self.info_window = Popup::Open((handle, view, subscription));
             }
-            Err(error) => {
+            Ok((handle, _)) => remove_window(handle, cx),
+            Err(error) if wanted => {
                 eprintln!("netmorph-app: cannot open the network info: {error}");
+                self.info_window = Popup::Closed;
                 self.info_state.hide();
             }
+            Err(_) => {}
         }
     }
 
     fn close_info(&mut self, cx: &mut Context<Self>) {
-        if let Some((handle, ..)) = self.info_window.take() {
-            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        if let Some((handle, ..)) = self.info_window.close() {
+            remove_window(handle, cx);
         }
     }
 
@@ -530,13 +617,16 @@ impl Shell {
     /// Opens, updates or closes the countdown window to match the runner.
     fn sync_countdown(&mut self, cx: &mut Context<Self>) {
         let Some(countdown) = self.automation.countdown(self.now()) else {
-            if let Some((handle, ..)) = self.countdown_window.take() {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            if let Some((handle, ..)) = self.countdown_window.close() {
+                remove_window(handle, cx);
             }
             return;
         };
-        if let Some((_, view, _)) = &self.countdown_window {
+        if let Some((_, view, _)) = self.countdown_window.open() {
             view.update(cx, |view, cx| view.set(countdown, cx));
+            return;
+        }
+        if self.countdown_window.is_opening() {
             return;
         }
         // Without a known place of the icon the window opens where the
@@ -552,16 +642,32 @@ impl Shell {
             focus: false,
             ..popup_options(place)
         };
-        match gpui_kit::open_window(options, cx, |_, cx| {
-            cx.new(|_| CountdownView::new(countdown))
-        }) {
-            Ok((handle, view)) => {
+        self.countdown_window = Popup::Opening;
+        open_popup(
+            options,
+            cx,
+            |_, cx| cx.new(|_| CountdownView::new(countdown)),
+            Self::countdown_opened,
+        );
+    }
+
+    fn countdown_opened(&mut self, opened: Opened<CountdownView>, cx: &mut Context<Self>) {
+        let wanted = self.countdown_window.is_opening();
+        match opened {
+            Ok((handle, view)) if wanted => {
                 let subscription = cx.subscribe(&view, |this, _, event: &CountdownEvent, cx| {
                     this.countdown_event(*event, cx);
                 });
-                self.countdown_window = Some((handle, view, subscription));
+                self.countdown_window = Popup::Open((handle, view, subscription));
+                // What changed while the window opened.
+                self.sync_countdown(cx);
             }
-            Err(error) => eprintln!("netmorph-app: cannot open the countdown: {error}"),
+            Ok((handle, _)) => remove_window(handle, cx),
+            Err(error) if wanted => {
+                eprintln!("netmorph-app: cannot open the countdown: {error}");
+                self.countdown_window = Popup::Closed;
+            }
+            Err(_) => {}
         }
     }
 
@@ -790,7 +896,7 @@ impl Shell {
             tray.set_tooltip(tooltip);
             tray.set_state(icon_state);
         }
-        if let Some((_, view, _)) = &self.info_window {
+        if let Some((_, view, _)) = self.info_window.open() {
             view.update(cx, |view, cx| view.set_info(info, cx));
         }
         if !activation_open {

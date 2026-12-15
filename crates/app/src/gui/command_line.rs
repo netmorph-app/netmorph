@@ -293,42 +293,65 @@ fn open_window(runner: &Entity<Runner>, position: (usize, usize), cx: &mut App) 
     if runner.read(cx).window != Some((None, position)) {
         return;
     }
-    let opened = placement::bottom_right(activation_window::SIZE, MAX_HEIGHT)
-        .ok_or_else(|| "no screen for it".to_owned())
-        .and_then(|place| {
-            gpui_kit::open_window(shell::popup_options(place), cx, |window, cx| {
-                let weak = runner.downgrade();
-                // Alt+F4 closes like "Close", but not during the
-                // activation. The window goes with the next flush, outside
-                // of this callback.
-                window.on_window_should_close(cx, move |_, cx| {
-                    let weak = weak.clone();
-                    cx.defer(move |cx| {
-                        if let Some(runner) = weak.upgrade() {
-                            runner.update(cx, |runner, cx| {
-                                runner.dialog_action(DialogAction::Close, cx);
-                            });
-                        }
+    let Some(place) = placement::bottom_right(activation_window::SIZE, MAX_HEIGHT) else {
+        window_failed(runner, "no screen for it", cx);
+        return;
+    };
+    let owner = runner.clone();
+    let window = gpui_kit::open_window(shell::popup_options(place), cx, move |window, cx| {
+        let weak = owner.downgrade();
+        // Alt+F4 closes like "Close", but not during the activation. The
+        // window goes with the next flush, outside of this callback.
+        window.on_window_should_close(cx, move |_, cx| {
+            let weak = weak.clone();
+            cx.defer(move |cx| {
+                if let Some(runner) = weak.upgrade() {
+                    runner.update(cx, |runner, cx| {
+                        runner.dialog_action(DialogAction::Close, cx);
                     });
-                    false
-                });
-                cx.new(|cx| ActivationView::new(runner.clone(), runner_panel, cx))
-            })
-            .map_err(|error| error.to_string())
+                }
+            });
+            false
         });
+        cx.new(|cx| ActivationView::new(owner, runner_panel, cx))
+    });
+    let runner = runner.clone();
+    cx.spawn(async move |cx| {
+        let opened = window.await;
+        cx.update(|cx| window_opened(&runner, position, opened, cx));
+    })
+    .detach();
+}
+
+/// Keeps the window that was opened for the profile at `position`. GPUI
+/// opens it after the request; if it is unwanted by then, it closes at once.
+fn window_opened(
+    runner: &Entity<Runner>,
+    position: (usize, usize),
+    opened: gpui_kit::Result<(AnyWindowHandle, Entity<ActivationView<Runner>>)>,
+    cx: &mut App,
+) {
+    let wanted = runner.read(cx).window == Some((None, position));
     match opened {
-        Ok((handle, _)) => {
+        Ok((handle, _)) if wanted => {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
             runner.update(cx, |runner, _| {
-                runner.window = Some((Some(handle), position))
+                runner.window = Some((Some(handle), position));
             });
         }
-        Err(error) => {
-            eprintln!("netmorph-app: cannot open the activation window: {error}");
-            runner.update(cx, |runner, _| runner.exit.set(ExitStatus::Failed));
-            cx.quit();
+        Ok((handle, _)) => {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
         }
+        Err(error) if wanted => window_failed(runner, &error.to_string(), cx),
+        Err(_) => {}
     }
+}
+
+/// Ends the program as failed: without a window nobody could end it.
+fn window_failed(runner: &Entity<Runner>, error: &str, cx: &mut App) {
+    eprintln!("netmorph-app: cannot open the activation window: {error}");
+    runner.update(cx, |runner, _| runner.exit.set(ExitStatus::Failed));
+    cx.quit();
 }
 
 /// The dialog of the current profile.
