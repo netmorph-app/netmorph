@@ -24,6 +24,14 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 - Without the service, a notice appears above the content. Changes in the editor stay and can be saved as soon as the service answers. After every failed request the app checks the service again.
 - State in `MainWindowState` (`netmorph-ui`) with `ProfileList`, `ProfileEditor`, `LogView`, `ActivationDialog` and confirmation prompt (`question`), forms per type in `*_form.rs`. Flows with confirmation prompts are thus tested without a window.
 
+### Changes by other clients
+
+The command line or the app of another user can change the profiles at any time. `MainWindowState::reload_profiles` reads them again when the window is opened or comes to the front and when the mouse reaches the tray icon; the answers to own changes contain the current state, too. A window that stays in the background is not updated.
+
+- The selection stays, without items that are gone.
+- Editor without unsaved changes: shows the new state, the tab shown stays. If the profile was deleted, the editor closes.
+- Editor with unsaved changes: stays. "Discard" shows the state read last. If the profile was deleted, the status line says so; "Save" adds it again, without group, and "Discard" closes the editor.
+
 ### Log area
 
 - Below the editor, expanded and collapsed via "Log", height adjustable (`resizable::v_resizable`).
