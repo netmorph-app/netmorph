@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 | Service | `netmorph`, installed and started by Setup ([service.md](service.md)) |
 | Uninstaller | `unins000.exe` in the installation folder, entry "netmorph" under Settings → Apps |
 
-Every version ships the same four files (three programs, `LICENSE.txt`); Setup deletes nothing before copying. Setups of the same version overwrite each other; for a release, `version` in `[workspace.package]` must increase.
+Every version ships the same files (three programs, `LICENSE.txt`, two files with [license texts](#license-texts)); Setup deletes nothing before copying. Setups of the same version overwrite each other; for a release, `version` in `[workspace.package]` must increase.
 
 ## Installing
 
@@ -64,15 +64,26 @@ Through Settings → Apps → netmorph, or silently with administrator rights:
 "%ProgramFiles%\netmorph\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/REMOVEDATA]
 ```
 
-Uninstalling ends running instances of the app without a prompt (`taskkill /F`) and removes the service, programs, license text, shortcuts and the `PATH` entry, and for the uninstalling account also the autostart and the notification registration (`HKCU\Software\Classes\AppUserModelId\netmorph.app`). In other accounts these entries remain; an orphaned autostart has no effect.
+Uninstalling ends running instances of the app without a prompt (`taskkill /F`) and removes the service, programs, license texts, shortcuts and the `PATH` entry, and for the uninstalling account also the autostart and the notification registration (`HKCU\Software\Classes\AppUserModelId\netmorph.app`). In other accounts these entries remain; an orphaned autostart has no effect.
 
 `%ProgramData%\netmorph` remains, and a later installation takes it over. `/REMOVEDATA` deletes it and `%LOCALAPPDATA%\netmorph` of the uninstalling account. There is no page to choose this, because uninstalling through the Windows settings runs without own pages.
 
 ## License notice
 
 - `LICENSE.txt` is in the installation folder and appears in Setup as an info page (`InfoBeforeFile`), not as a license page with consent, because the GPL does not require consent to use the program.
-- The build script assembles it from [installer/license-notice.txt](../installer/license-notice.txt) and the text of GPL-2.0. The notice names the version, the copyright, the conditions in short form, that bundled libraries of other authors are under GPL-3.0-compatible licenses, the location of the source code and the commit of the build.
-- The address of the source code comes from `NETMORPH_SOURCE_URL` ([CI](development.md#ci)); without it, the notice offers the source code from the author on request.
+- The build script assembles it from [installer/license-notice.txt](../installer/license-notice.txt) and the texts of GPL-2.0 and GPL-3.0 (from the Rust toolchain), because the programs as a whole are distributed under GPLv3 ([architecture.md](architecture.md#license)). The notice names the version, the copyright, the conditions in short form, the files with the [license texts](#license-texts) of the bundled libraries, the location of the source code and the commit of the build.
+- The address of the source code is the public repository. Whoever builds and distributes a setup from changed source code sets the address of that source code with `NETMORPH_SOURCE_URL`; the [CI](development.md#ci) takes the repository of the run.
+
+### License texts
+
+[scripts/Export-ThirdPartyLicenses.ps1](../scripts/Export-ThirdPartyLicenses.ps1) writes two files for the installation folder:
+
+| File | Content |
+|---|---|
+| `THIRD-PARTY-LICENSES.txt` | All crates in the three programs (`cargo tree`, only normal dependencies for Windows) with license and address on crates.io, then their license files word for word, each text once |
+| `RUST-LIBRARY-LICENSES.html` | Notices of the Rust standard library, from the Rust toolchain |
+
+A crate without a license file is listed with its authors and the standard text of its license from the Rust toolchain. If there is none for the license, the build fails; the script then needs the text.
 
 ## Building the setup
 
@@ -80,12 +91,12 @@ In PowerShell 7 in the repository root: `.\scripts\Build-Installer.ps1`. The scr
 
 1. on the first call downloads Inno Setup in version `$InnoVersion` (currently 7.1.1) from the releases on GitHub as a portable copy to `.tools/innosetup-<version>` and checks SHA-256 and signature,
 2. builds the three programs with `cargo build --release --locked`,
-3. copies them to `artifacts/installer/staging` and assembles `LICENSE.txt` there,
+3. copies them to `artifacts/installer/staging` and creates `LICENSE.txt` and the [license texts](#license-texts) there,
 4. compiles [installer/netmorph.iss](../installer/netmorph.iss) to `artifacts/installer/netmorph-<version>-setup.exe`.
 
 | Parameter | Environment variable | Effect |
 |---|---|---|
-| `-SourceUrl <URL>` | `NETMORPH_SOURCE_URL` | address of the source code in the license notice |
+| `-SourceUrl <URL>` | `NETMORPH_SOURCE_URL` | address of the source code in the license notice instead of the public repository |
 | `-ToolsDir <folder>` | `NETMORPH_TOOLS_DIR` | folder for Inno Setup instead of `.tools` |
 | `-InnoSetupDir <folder>` | – | use an existing Inno Setup |
 | `-SkipBuild` | – | programs from the last release build, without `cargo build` |
@@ -94,7 +105,7 @@ Version from `[workspace.package]` of the root `Cargo.toml`, commit from `GITHUB
 
 ### Smoke test
 
-`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license text, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Logs of Setup and uninstaller in `artifacts/installer/logs`.
+`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Logs of Setup and uninstaller in `artifacts/installer/logs`.
 
 The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` exists, because it deletes the data folder. On development computers, the data folder must therefore be backed up and the own service removed first. In the CI both scripts run in the job `windows-build` ([development.md](development.md#ci)).
 
@@ -104,7 +115,6 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 
 ## Limits
 
-- The license texts of the bundled libraries (MIT, Apache-2.0 and others) are missing from Setup, as is a public address of the source code as default in the build script (R-48).
 - Not signed: SmartScreen warns when a downloaded setup file is started.
 - Silently only `/TASKS` and `/MERGETASKS` can be set; Setup does not ship preconfigured profiles (R-44). The administrator cannot lock the autostart (R-42).
 - No update through the service (R-46).
@@ -115,4 +125,5 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 |---|---|
 | MSI with WiX | From WiX 6 the binary packages fall under the EULA "Open Source Maintenance Fee" with fees for companies; WiX 5 has received no security updates since February 2026 |
 | Source code as an archive in Setup | Incomplete without the source code of the dependencies, with it a multiple of the Setup size |
+| License texts with `cargo-about` | Misses license files that do not match its detection, for example of the `windows` crates and the icons, and replaces them with a standard text without the copyright notice |
 | Own message window for `WM_ENDSESSION` | GPUI already handles the message |

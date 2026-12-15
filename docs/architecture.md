@@ -16,7 +16,7 @@ Technology and license, crates, processes and threads, connection to the service
 - GPUI and gpui-component are licensed under Apache-2.0. According to the FSF, Apache-2.0 is compatible with GPLv3 but not with GPLv2 ([FSF license list](https://www.gnu.org/licenses/license-list.html), [ASF on GPL compatibility](https://www.apache.org/licenses/GPL-compatibility.html)). A shipped program with GPUI is therefore effectively distributed under GPLv3. Parts without Apache-2.0 dependencies remain usable under GPLv2.
 - GPL-2.0-only is excluded, for own code as well as for dependencies, because it is incompatible with Apache-2.0, and thus with GPUI and many Rust crates.
 - `cargo deny check` checks the licenses of all dependencies against [deny.toml](../deny.toml). All dependencies come from crates.io, `allow-git` is empty.
-- Every program shows copyright and license with `--version`. Every distribution carries the obligations of the GPL, above all to ship or offer the source code of the shipped state.
+- Every program shows copyright and license with `--version`. Every distribution carries the obligations of the GPL, above all to ship or offer the source code of the shipped state, and the license texts of the bundled libraries ([installer.md](installer.md#license-texts)).
 - The icons from `gpui-kit-assets` come from Lucide (ISC).
 
 Licenses in `deny.toml` beyond MIT, Apache-2.0 and BSD:

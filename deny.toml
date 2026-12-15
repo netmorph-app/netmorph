@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Checks of all dependencies with cargo-deny: `cargo deny check`.
-# Rules and reasons: docs/architecture.md#technology, section Lizenz.
+# Rules and reasons: docs/architecture.md#license.
 
 [graph]
 # Check the dependencies of every platform the code is meant to build on,

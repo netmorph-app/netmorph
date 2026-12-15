@@ -6,7 +6,7 @@
 ; Built by scripts/Build-Installer.ps1, which builds the programs, copies them into a staging folder and passes:
 ;   /DAppVersion=<version>    version of the programs, may carry a suffix such as 0.2.0-beta
 ;   /DFileVersion=<x.y.z>     numeric version for the version resource of Setup
-;   /DStagingDir=<path>       folder with netmorph-app.exe, netmorph.exe, netmorph-service.exe and LICENSE.txt
+;   /DStagingDir=<path>       folder with netmorph-app.exe, netmorph.exe, netmorph-service.exe and the license texts
 
 #ifndef AppVersion
   #error AppVersion is not defined. Build with scripts/Build-Installer.ps1.
@@ -42,7 +42,7 @@ SetupArchitecture=x64
 MinVersion=10.0.26100
 PrivilegesRequired=admin
 DefaultDirName={autopf}\{#AppName}
-; The service may only run from below Program Files (see docs/dienst.md); PrepareToInstall checks /DIR=.
+; The service may only run from below Program Files (see docs/service.md); PrepareToInstall checks /DIR=.
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=no
@@ -89,6 +89,8 @@ Source: "{#StagingDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\netmorph.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\{#ServiceExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StagingDir}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StagingDir}\RUST-LIBRARY-LICENSES.html"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; The AppUserModelID ties notifications of the app to this shortcut.

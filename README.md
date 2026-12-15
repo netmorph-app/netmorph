@@ -89,11 +89,12 @@ Uninstall from the Windows settings or with `unins000.exe /VERYSILENT` in the pr
 
 ## Building and contributing
 
-netmorph is written in Rust: GPUI with gpui-component for the user interface, the `windows` crate with CIM, IP Helper and the Native Wifi API for the system, and Inno Setup for the setup. Bug reports and ideas are welcome in the [issues](https://github.com/netmorph-app/netmorph/issues).
+netmorph is written in Rust: GPUI with gpui-component for the user interface, the `windows` crate with CIM, IP Helper and the Native Wifi API for the system, and Inno Setup for the setup. Bug reports and ideas are welcome in the [issues](https://github.com/netmorph-app/netmorph/issues), pull requests as described in [CONTRIBUTING.md](CONTRIBUTING.md). Vulnerabilities are reported privately ([SECURITY.md](SECURITY.md)).
 
 | Document | Contents |
 |---|---|
-| [development.md](docs/development.md) | Toolchain, commands, tests, workflow, CI |
+| [development.md](docs/development.md) | Toolchain, commands, tests, workflow, CI, releases |
+| [CHANGELOG.md](CHANGELOG.md) | Changes per version |
 | [architecture.md](docs/architecture.md) | Crates, service and IPC, activation, log |
 | [profile-store.md](docs/profile-store.md) | Profile format and setting types |
 | [network.md](docs/network.md), [wifi.md](docs/wifi.md), [workplace.md](docs/workplace.md), [automation.md](docs/automation.md), [tools.md](docs/tools.md) | Behavior of the settings, Wi-Fi, automatic activation and tools |
@@ -106,7 +107,7 @@ netmorph is free and open source. If it saves you time, you can [buy me a coffee
 
 ## Disclaimer
 
-netmorph is not affiliated with Microsoft.
+netmorph is not affiliated with Microsoft. Windows is a trademark of the Microsoft group of companies. Other product names belong to their owners and only identify the products.
 
 The project is **AI-assisted**: much of the code and documentation is written with [Claude Code](https://claude.com/claude-code).
 
@@ -114,4 +115,4 @@ The project is **AI-assisted**: much of the code and documentation is written wi
 
 Copyright (C) 2026 Christopher Anders
 
-GPL-2.0-or-later, see [LICENSE](LICENSE). Dependencies under Apache-2.0, among them GPUI, are compatible with GPLv3 only, so programs that contain them are distributed under GPLv3 ([architecture.md](docs/architecture.md#license)).
+GPL-2.0-or-later, see [LICENSE](LICENSE). Dependencies under Apache-2.0, among them GPUI, are compatible with GPLv3 only, so programs that contain them are distributed under GPLv3 ([architecture.md](docs/architecture.md#license)). The setup contains the license texts of all bundled libraries.

@@ -26,7 +26,9 @@ Technology, license and crates: [architecture.md](architecture.md#technology).
 | `LICENSE`, `LICENSES/` | License text GPL-2.0 |
 | `assets/` | Icon: SVG templates and generated ICO and PNG files ([user-interface.md](user-interface.md#icon)) |
 | `installer/` | Setup script and license notice ([installer.md](installer.md)) |
-| `scripts/` | PowerShell scripts: test adapter, setup, icons |
+| `scripts/` | Scripts: test adapter, setup, license texts, icons, release notes |
+| [CHANGELOG.md](../CHANGELOG.md) | Changes per version, text of the [releases](#releases) |
+| [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md) | Contributions with sign-off, reporting vulnerabilities |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | [CI](#ci) |
 | [.github/dependabot.yml](../.github/dependabot.yml) | [Dependency updates](#dependency-updates) |
 
@@ -88,9 +90,11 @@ Files without comments (such as `Cargo.lock`, images) go into [REUSE.toml](../RE
 
 1. Branch from the current `main`, named after the issue (`<number>-<short-description>`).
 2. Before each push, locally: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo deny check`, `reuse lint`.
-3. Tick off fulfilled acceptance criteria in the issue.
-4. Pull request to `main` with the [GitHub CLI](https://cli.github.com/): `gh pr create --base main --title "<title>" --body "Closes #<number>"`. Without auto-merge ([branch protection](#branch-protection)), merge in the background as soon as all jobs are green or [skipped](#skipped-windows-jobs): `gh pr checks <PR> --watch --fail-fast && gh pr merge <PR> --merge --delete-branch`.
+3. Tick off fulfilled acceptance criteria in the issue. A change that users notice gets a line under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
+4. Pull request to `main` with the [GitHub CLI](https://cli.github.com/): `gh pr create --base main --title "<title>" --body "Closes #<number>"`, then `gh pr merge <PR> --auto --merge`. GitHub merges it as soon as all [required checks](#branch-protection) are green or [skipped](#skipped-windows-jobs) and deletes the branch.
 5. Continue with the next issue without waiting for the CI. If it fails, fix it on the same branch.
+
+Pull requests from forks: [CONTRIBUTING.md](../CONTRIBUTING.md). Before the merge, the review also checks the sign-off of each commit; no job checks it. Auto-merge is switched on only after the review.
 
 The docs name work packages by their identifier R-xx, not by issue numbers.
 
@@ -107,11 +111,13 @@ If two open pull requests raise the same version number (`PROTOCOL_VERSION` in `
 | `linux-deny` | `ubuntu-latest`, container `rust` | `cargo deny check`, binary with verified SHA-256 checksum | – |
 | `linux-reuse` | `ubuntu-latest` | `reuse lint` in a pinned version via `pipx` | – |
 | `windows-check` | `windows-2025` | Create the test adapter, Clippy, tests | – |
-| `windows-build` | `windows-2025` | Release build with build time and sizes, setup, [smoke test](installer.md#smoke-test) | The three programs, setup, on a smoke test failure its logs |
+| `windows-build` | `windows-2025` | Release build with build time and sizes, setup, [smoke test](installer.md#smoke-test) | The three programs with license texts, setup, on a smoke test failure its logs |
+| `release` | `ubuntu-latest` | Only for a tag `v<version>`, after all other jobs: [draft release](#releases) | – |
 
 - Clippy runs on both systems, because code behind `#[cfg(windows)]` is not compiled on Linux.
 - `linux-reuse` does not run in the image `fsfe/reuse`: it lacks the CA certificates, so `actions/checkout` fails over HTTPS. The Linux jobs also check out with `actions/checkout` inside the container; the runner mounts Node.js.
-- The repository variable `NETMORPH_SOURCE_URL` (Settings → Secrets and variables → Actions → Variables) sets the source code address for the license notice in the setup. Without it, the notice offers the source code on request.
+- The license notice in the setup names the repository of the run as the address of the source code, also in a fork.
+- Runs of first-time contributors from forks wait for approval. They get a read-only token and no secrets.
 - A new Rust version is set in three places at once: `rust-toolchain.toml`, `rust-version` in `Cargo.toml`, the container of the Linux jobs. The Windows jobs install it via rustup.
 
 ### Skipped Windows jobs
@@ -139,14 +145,26 @@ If two open pull requests raise the same version number (`PROTOCOL_VERSION` in `
 
 Linux jobs run in parallel, 1 to 3 min each. Every pull request pays for two runs: its own and the run on `main` after the merge, which fills the cache.
 
-While the repository is private, the runs use the [included compute usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions) of the organization: 12 USD per month on the free plan, 0.006 USD per minute on Linux and 0.010 USD on Windows. Without a payment method, GitHub blocks further runs once it is used up.
+The runners used are [free of charge](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for public repositories.
 
 ### Branch protection
 
-Until publication (R-48), the repository is private on the free plan, without branch protection and auto-merge: a pull request is merged only when all jobs are green or skipped ([Workflow](#workflow)). From publication on:
+Set under Settings → Branches for `main`:
 
-- Branch protection on `main` (Settings → Branches or Rules), required checks: all six jobs. Auto-merge allowed; a job with `needs` counts as pending until it finishes, a skipped job as passed.
+- Changes only through a pull request, without a required approval. Force pushes and deleting the branch are blocked. Administrators may bypass the rules.
+- Required checks: `changes`, `linux-check`, `linux-deny`, `linux-reuse`, `windows-check`, `windows-build`. A job with `needs` counts as pending until it finishes, a skipped job as passed. `release` is not required, because it runs only for tags.
+- The branch need not be up to date with `main` before the merge; otherwise every merge would start the CI of all other pull requests again.
 - If a job is added or renamed, adjust the list in the same pull request. A required check that no job reports any more blocks every merge.
+
+## Releases
+
+[Releases](https://github.com/netmorph-app/netmorph/releases) contain the setup and its SHA-256 checksum. GitHub adds the source code of the tag.
+
+1. Pull request that raises `version` in `[workspace.package]` of the root `Cargo.toml` (with `Cargo.lock`) and renames "Unreleased" in [CHANGELOG.md](../CHANGELOG.md) to `[<version>] - <date>`, with a new empty section "Unreleased" above. Check beforehand: `scripts/release-notes.sh v<version>` prints the text of the release.
+2. After the merge, tag the merge commit: `git tag v<version> && git push origin v<version>`. The CI runs everything again and creates a draft release. It fails if the tag does not match the version in `Cargo.toml` or the changelog has no section for it.
+3. Check the draft, install the setup from it once and publish it.
+
+A version with a suffix such as `0.2.0-beta` becomes a prerelease. A published version is not replaced; a fix gets a new version, because setups are told apart only by their version ([installer.md](installer.md#overview)).
 
 ## Dependency updates
 
@@ -164,6 +182,6 @@ Until publication (R-48), the repository is private on the free plan, without br
 - Versioning strategy `auto`, the only alternative for `cargo` is `lockfile-only`, which leaves out new major versions. Whether a pull request raises the requirement in `Cargo.toml` or changes only `Cargo.lock` is decided by Dependabot.
 - The pull requests carry the label `dependencies`, not `rust`.
 - A new minor version below 1.0 is incompatible for Cargo and gets a pull request of its own, like a major version. If a pull request needs changes to the code, they are made on its branch.
-- Dependabot pull requests are merged like any other, once all jobs are green or skipped ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.
+- Dependabot pull requests are merged like any other, once all required checks are green or skipped ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.
 - Dependabot alerts and security updates are enabled under Settings → Code security.
 - Not covered, raised by hand: the Rust version (three places at once, [CI](#ci)), the container `rust` of the Linux jobs, `cargo-deny` with its checksum and `reuse` in [ci.yml](../.github/workflows/ci.yml).
