@@ -79,7 +79,7 @@ pub use ip_form::{
 pub use log_view::{LastActivation, LogRow, LogView, log_query};
 pub use main_window::{
     Answer, Area, CURRENT_PROFILE_NAME, CloseAction, Detail, Effect, MainWindowState, Notice,
-    PasteTarget, Question, Status, StatusKind, ToolsTab, TreeChange,
+    PasteTarget, ProgramTarget, Question, Status, StatusKind, ToolsTab, TreeChange,
 };
 pub use network_info::{InfoAdapter, InfoLine, NetworkInfo, TOOLTIP_MAX_UNITS, tooltip_text};
 pub use profile_list::{
