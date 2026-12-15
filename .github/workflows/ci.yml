@@ -32,6 +32,46 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  # Decides whether the Windows jobs run. They are skipped only if every
+  # changed file is documentation or the configuration of Dependabot, none of
+  # which is part of the build. A skipped job counts as passed.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      windows: ${{ steps.files.outputs.windows }}
+    steps:
+      - name: Check the changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |
+          names='.[] | .filename, (.previous_filename // empty)'
+          files=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(gh api --paginate "repos/$GH_REPO/pulls/$PULL_REQUEST/files" --jq "$names")
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            # Against the last successful run, not the last push: a newer run
+            # cancels the running one, whose changes are then still unchecked.
+            base=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+            if [ -n "$base" ]; then
+              # The comparison lists at most 300 files; then everything runs.
+              files=$(gh api "repos/$GH_REPO/compare/$base...$GITHUB_SHA" --jq ".files | if length < 300 then $names else empty end")
+            fi
+          fi
+          # No list (tag, manual run, no base) runs everything.
+          windows=true
+          if [ -n "$files" ] && ! grep -qvE '\.md$|^\.github/dependabot\.yml$' <<< "$files"; then
+            windows=false
+          fi
+          echo "$files"
+          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
+
   # --- Linux ---------------------------------------------------------------
 
   linux-check:
@@ -81,6 +121,9 @@ jobs:
   # the dependencies between runs.
 
   windows-check:
+    needs: changes
+    # Runs as well if `changes` failed and names no result.
+    if: ${{ !cancelled() && needs.changes.outputs.windows != 'false' }}
     runs-on: windows-2025
     defaults:
       run:
@@ -102,6 +145,8 @@ jobs:
 
   windows-build:
     needs: windows-check
+    # Without the condition a failed `changes` would skip this job as well.
+    if: ${{ !cancelled() && needs.windows-check.result == 'success' }}
     runs-on: windows-2025
     defaults:
       run:
