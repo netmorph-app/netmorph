@@ -45,6 +45,7 @@ Bindings via the crate `windows` (windows-rs). Priority: Win32 API, then CIM/WMI
 | Network drives, default printer, Windows proxy | `WNetAddConnection2`, `SetDefaultPrinter`, WinINet (in the user process) |
 | Firewall | COM `INetFwPolicy2` |
 | Network scanner | IP Helper API (`ResolveIpNetEntry2`, `GetIpNetTable2`, `IcmpSendEcho`), `GetNameInfoW`, `NetShareEnum`, WinHTTP for the vendor list |
+| Connections | IP Helper API (`GetExtendedTcpTable`, `GetExtendedUdpTable`), Tool Help library for the names of the processes |
 
 The IP Helper API does not create addresses persistently, so IPv4 and IPv6 are written via CIM ([network.md](network.md)).
 
@@ -52,7 +53,7 @@ The IP Helper API does not create addresses persistently, so IPv4 and IPv6 are w
 
 | Crate | Platform | Content |
 |---|---|---|
-| `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
+| `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), connections of the computer (`connections`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
 | `netmorph-protocol` | neutral | Messages, protocol version, handshake and framing, both ends over any byte stream (`Connection` for the client, `accept` and `serve` for the service), `ServiceUnavailable` |
 | `netmorph-platform` | one module per system | System access: one facade `src/<topic>.rs` per topic, implementation in `src/windows/`, otherwise `src/unsupported.rs` with "not supported". In addition data folder, connection to the service and user steps (`client`); on Windows pipe with ACL, caller identification, server verification, service control, securing of the data folder and start with UAC |
 | `netmorph-service` | Windows | Program `netmorph-service` ([service.md](service.md)): pipe server, operations (`handler`, tested platform-neutrally), activation, system steps (`system`), automatic activation before sign-in (`prelogon`, `automation`), log |
@@ -93,6 +94,7 @@ Operation in [user-interface.md](user-interface.md).
 | `netmorph-conditions`, `netmorph-ping` | Conditions of the automatic activation ([automation.md](automation.md#condition-types)) |
 | `netmorph-console` | Console programs one after another, job without `Effect` via `ConsoleWorker` ([tools.md](tools.md#console)) |
 | `netmorph-scanner`, `netmorph-scan`, `netmorph-vendors` | Scans one after another with up to 256 threads each, vendor list, jobs without `Effect` via `ScannerWorker` ([tools.md](tools.md#network-scanner)) |
+| `netmorph-connections` | Connections of the computer with their processes ([tools.md](tools.md#connections)) |
 
 ### GPUI
 

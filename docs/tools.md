@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # Tools
 
-Diagnosis without a profile: details of the network adapters, a console for the diagnostic programs of Windows and a network scanner. All run in the user process without admin rights and without the service.
+Diagnosis without a profile: details of the network adapters, a console for the diagnostic programs of Windows, a network scanner and the connections of the computer. All run in the user process without admin rights and without the service.
 
 ## Adapter details
 
@@ -116,7 +116,7 @@ The [network scanner](#network-scanner) sets the target and shows the console fo
 
 The tab "Network scanner" in the area "Tools" finds the hosts of an IPv4 range or those in the neighbor cache, with name, MAC address, vendor, response time and optionally shares; besides, favorites, Wake-on-LAN and the free addresses of a range. Everything runs in the user process without admin rights and without the service. State in `netmorph-ui::Scanner`, view in `main_view/scanner.rs`.
 
-The area "Tools" has the tabs "Console" and "Network scanner" (`ToolsTab`); it starts with the console.
+The area "Tools" has the tabs "Console", "Network scanner" and "Connections" (`ToolsTab`); it starts with the console.
 
 ### Form
 
@@ -185,13 +185,48 @@ The vendor comes from the first three bytes of the MAC address (OUI) in the publ
 - Only the MA-L blocks of the IEEE list; devices of the smaller blocks (MA-M, MA-S) show the vendor of the large block if there is one, otherwise none.
 - Favorites keep address, MAC address and name; no own label. The list and the free addresses are kept only until the next scan; nothing of a scan is saved. Texts only in English (R-45).
 
+## Connections
+
+The tab "Connections" in the area "Tools" shows the TCP connections, listening TCP ports and UDP endpoints of the computer over IPv4 and IPv6 with the process that owns them. State in `netmorph-ui::Connections`, view in `main_view/connections.rs`.
+
+### List
+
+| Column | Content |
+|---|---|
+| Process | file name of the program; empty without a process or if it ended while reading |
+| PID | process ID; empty for connections the system keeps after the process closed them, such as "Time wait" |
+| Protocol | TCP or UDP |
+| Local address | address and port, IPv6 in brackets, link-local with the zone (`[fe80::1%12]:5353`); `0.0.0.0` and `[::]` stand for all addresses |
+| Remote address | address and port of the other side; empty for listening ports and UDP |
+| State | only TCP: Listening, SYN sent, SYN received, Established, FIN wait 1, FIN wait 2, Close wait, Closing, Last ACK, Time wait, Closed, Deleting |
+
+- Order by process without case, PID, protocol, local and remote address, entries without a process last (`connections::sort`), so that rows stay in place when the list is read again.
+- **Protocol:** "All", "TCP" or "UDP".
+- **Filter** while typing, without case, in all columns. Several words separated by spaces must all appear, e.g. `browser established` or `udp :5353` (`Connection::matches`).
+- **Copy** copies the rows shown with a header line, separated by tabs, for a spreadsheet (`connections_text`).
+- The line at the bottom tells the number of entries, with a filter `13 of 217 entries`, or the error; after an error the previous list stays.
+- A long name or address is cut off; the tooltip shows it in full.
+
+### Reading
+
+`netmorph_platform::connections::read` reads one table each for TCP and UDP over IPv4 and IPv6 (`GetExtendedTcpTable` with `TCP_TABLE_OWNER_PID_ALL`, `GetExtendedUdpTable` with `UDP_TABLE_OWNER_PID`), then the names of the processes from a snapshot (`CreateToolhelp32Snapshot`, `windows/processes.rs`), which also names those of other users.
+
+- The app reads on the thread `netmorph-connections` (`gui/connections.rs`): on entering the tab, then every two seconds while it is shown and the window is not hidden, and on "Refresh".
+- Without "Auto refresh" the list stays as it is, also after leaving the tab, until "Refresh".
+
+### Limits
+
+- A connection that opens and closes between two readings does not appear; no history, no amounts of data.
+- Services in `svchost.exe` show only this name; no path of the program, no names for addresses and ports.
+- No choice of the order, no closing of connections, no ending of processes. Texts only in English (R-45).
+
 ## Tests
 
 No environment variable needed; parts "under Windows" run only there.
 
-| Crate | Adapter details | Console | Network scanner |
+| Crate | Adapter details | Console | Network scanner | Connections |
 |---|---|---|---|
-| `netmorph-core` | sections and order, rows, lease in local time, origin of IPv6 addresses, missing IP configuration, failed and empty parts, speed, text | arguments per program, number ranges, "Don't fragment" with IPv6, targets with characters of the command processor or as an option, further options before the target, targets of the adapters | forms of ranges and errors, scan against a fake network (ARP, echo request, neighbor cache, name after the host, many at once, stop), free ranges, subnets of the adapters, targets and packet of Wake-on-LAN, favorites, CSV and tabs, merging; vendor list from the CSV of the IEEE, compact form, locally administered addresses; favorites in the preferences |
-| `netmorph-platform` | fields of `IP_ADAPTER_INFO`, lease only with DHCP and server, CIM rows, assignment; under Windows every adapter has an index and a LUID, every connected one an address and bindings | lines from pieces (incomplete lines, multiple carriage returns, OEM characters with code page 850); under Windows `ipconfig` with exit code 0, `ping` to the loopback address, unknown name with exit code 1 (also on stop after the end), stop of `ping -t` | packet of Wake-on-LAN to the loopback address (skipped if port 9 is taken), no targets; under Windows echo request to the loopback address, unicast neighbors, a gateway answers ARP (skipped without one) |
-| `netmorph-ui` | selection and panel, messages, hidden or removed adapter, text | command line, marked fields, course of a run, replaced lines, stop, failed start, line limit, remembered targets | marked fields, course of a scan, filter, favorites without an answer and under another address, selection, free addresses, export, vendor list read once and downloaded; address into the console |
-| `netmorph-cli` | `--details`, names and hidden adapters | – | – |
+| `netmorph-core` | sections and order, rows, lease in local time, origin of IPv6 addresses, missing IP configuration, failed and empty parts, speed, text | arguments per program, number ranges, "Don't fragment" with IPv6, targets with characters of the command processor or as an option, further options before the target, targets of the adapters | forms of ranges and errors, scan against a fake network (ARP, echo request, neighbor cache, name after the host, many at once, stop), free ranges, subnets of the adapters, targets and packet of Wake-on-LAN, favorites, CSV and tabs, merging; vendor list from the CSV of the IEEE, compact form, locally administered addresses; favorites in the preferences | values as text, filter with several words, order, text |
+| `netmorph-platform` | fields of `IP_ADAPTER_INFO`, lease only with DHCP and server, CIM rows, assignment; under Windows every adapter has an index and a LUID, every connected one an address and bindings | lines from pieces (incomplete lines, multiple carriage returns, OEM characters with code page 850); under Windows `ipconfig` with exit code 0, `ping` to the loopback address, unknown name with exit code 1 (also on stop after the end), stop of `ping -t` | packet of Wake-on-LAN to the loopback address (skipped if port 9 is taken), no targets; under Windows echo request to the loopback address, unicast neighbors, a gateway answers ARP (skipped without one) | byte order of addresses and ports, listening port without a remote address, table that grows; under Windows own TCP connection and UDP endpoint over IPv4 and IPv6 with the name of the process, zone of a link-local address (skipped without one) |
+| `netmorph-ui` | selection and panel, messages, hidden or removed adapter, text | command line, marked fields, course of a run, replaced lines, stop, failed start, line limit, remembered targets | marked fields, course of a scan, filter, favorites without an answer and under another address, selection, free addresses, export, vendor list read once and downloaded; address into the console | protocol and filter together, filter after a new reading, list after an error, list kept, rows copied |
+| `netmorph-cli` | `--details`, names and hidden adapters | – | – | – |

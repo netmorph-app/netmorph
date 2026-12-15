@@ -27,6 +27,7 @@ use crate::activation::{ActivationDialog, report_text};
 use crate::adapter_form::DriverInfo;
 use crate::adapter_list::AdapterList;
 use crate::automation_overview::AutomationPage;
+use crate::connections::Connections;
 use crate::console::{Console, ConsoleField};
 use crate::editor::{Panel, PerAdapterOutcome, Problem, ProfileEditor};
 use crate::import::ImportDialog;
@@ -103,7 +104,7 @@ pub enum Area {
     Adapters,
     /// Profiles with conditions and what the automatic activation does.
     Automation,
-    /// Console and network scanner; the monitor follows (R-40, R-41).
+    /// Console, network scanner and connection monitor.
     Tools,
     /// Program settings (R-11, R-42, R-45).
     Settings,
@@ -140,17 +141,20 @@ pub enum ToolsTab {
     Console,
     /// The network scanner.
     Scanner,
+    /// The connection monitor.
+    Connections,
 }
 
 impl ToolsTab {
     /// The tabs in order.
-    pub const ALL: [Self; 2] = [Self::Console, Self::Scanner];
+    pub const ALL: [Self; 3] = [Self::Console, Self::Scanner, Self::Connections];
 
     /// Name of the tab.
     pub fn label(self) -> &'static str {
         match self {
             Self::Console => "Console",
             Self::Scanner => "Network scanner",
+            Self::Connections => "Connections",
         }
     }
 }
@@ -450,6 +454,7 @@ pub struct MainWindowState {
     automation: AutomationPage,
     console: Console,
     scanner: Scanner,
+    connections: Connections,
     tools_tab: ToolsTab,
     service: ServiceStatus,
     log: LogView,
@@ -504,6 +509,7 @@ impl MainWindowState {
             automation: AutomationPage::new(log.utc_offset_minutes()),
             console: Console::default(),
             scanner: Scanner::default(),
+            connections: Connections::default(),
             tools_tab: ToolsTab::default(),
             service: ServiceStatus::Checking,
             log,
@@ -729,6 +735,22 @@ impl MainWindowState {
     /// The network scanner, to change its form and hand it the results.
     pub fn scanner_mut(&mut self) -> &mut Scanner {
         &mut self.scanner
+    }
+
+    /// The connection monitor in the area "Tools".
+    pub fn connections(&self) -> &Connections {
+        &self.connections
+    }
+
+    /// The connection monitor, to change its filter and hand it the
+    /// connections.
+    pub fn connections_mut(&mut self) -> &mut Connections {
+        &mut self.connections
+    }
+
+    /// Whether the connection monitor is shown.
+    pub fn shows_connections(&self) -> bool {
+        self.area == Area::Tools && self.tools_tab == ToolsTab::Connections
     }
 
     /// The tab shown in the area "Tools".
@@ -3229,6 +3251,17 @@ mod tests {
         assert_eq!(state.tools_tab(), ToolsTab::Console);
         assert_eq!(state.console().tool(), Tool::Tracert);
         assert_eq!(state.console().value(ConsoleField::Target), "192.168.0.1");
+    }
+
+    #[test]
+    fn connections_are_shown_only_in_their_tab() {
+        let (mut state, _, _) = editing();
+        state.set_tools_tab(ToolsTab::Connections);
+        assert!(!state.shows_connections());
+        state.request_area(Area::Tools);
+        assert!(state.shows_connections());
+        state.set_tools_tab(ToolsTab::Scanner);
+        assert!(!state.shows_connections());
     }
 
     #[test]

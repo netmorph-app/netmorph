@@ -23,9 +23,6 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
@@ -45,6 +42,7 @@ use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 use netmorph_core::programs::{Launch, ProcessTarget, ProgramStart, Stopped, WindowState};
 
+use super::processes;
 use super::util::{io_error, owned, wide};
 
 /// Exit code given to a process that is ended.
@@ -246,25 +244,8 @@ fn find(target: &ProcessTarget) -> io::Result<Vec<u32>> {
     // SAFETY: Returns the ID of this process.
     let own = unsafe { GetCurrentProcessId() };
     let session = session_of(own).ok_or_else(io::Error::last_os_error)?;
-    // SAFETY: Takes a snapshot of all processes; the handle is owned.
-    let snapshot =
-        owned(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.map_err(io_error)?);
-    let snapshot_handle = HANDLE(snapshot.as_raw_handle());
-    let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
-        ..Default::default()
-    };
     let mut found = Vec::new();
-    // SAFETY: snapshot is valid and entry has its size set.
-    let mut more = unsafe { Process32FirstW(snapshot_handle, &raw mut entry) }.is_ok();
-    while more {
-        let id = entry.th32ProcessID;
-        let length = entry
-            .szExeFile
-            .iter()
-            .position(|unit| *unit == 0)
-            .unwrap_or(entry.szExeFile.len());
-        let name = String::from_utf16_lossy(&entry.szExeFile[..length]);
+    for (id, name) in processes::list()? {
         if id != own && id != 0 && session_of(id) == Some(session) {
             let path = matches!(target, ProcessTarget::Path(_))
                 .then(|| image_path(id))
@@ -273,8 +254,6 @@ fn find(target: &ProcessTarget) -> io::Result<Vec<u32>> {
                 found.push(id);
             }
         }
-        // SAFETY: As above.
-        more = unsafe { Process32NextW(snapshot_handle, &raw mut entry) }.is_ok();
     }
     Ok(found)
 }
