@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 <h1 align="center">netmorph</h1>
 
-<h3 align="center">Network profiles for Windows, switched in one click</h3>
+<h3 align="center">Network profiles switched in one click</h3>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="License: GPL-2.0-or-later"></a>
