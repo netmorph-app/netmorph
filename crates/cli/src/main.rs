@@ -34,8 +34,8 @@ use netmorph_platform::client::{
 };
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::message::{
-    ActivationReport, ComputerSettings, Event, LogEntry, LogLevel, LogQuery, ServiceInfo, StepInfo,
-    StepStatus, StoreState,
+    ActivationReport, ComputerSettings, Event, LogEntry, LogLevel, LogQuery, ProfileEncryption,
+    ServiceInfo, StepInfo, StepStatus, StoreState,
 };
 use serde_json::Value;
 
@@ -116,6 +116,15 @@ enum Command {
         /// imported one), keep both with a new name, or skip it.
         #[arg(long, value_enum, value_name = "ACTION")]
         on_conflict: Option<OnConflict>,
+    },
+    /// Shows or sets whether the service encrypts the profile file and its
+    /// backups. Only the service of this Windows installation can read them
+    /// then; exports are not encrypted. The setting is one for the
+    /// computer.
+    Encryption {
+        /// Switch it on or off. Without, the setting is shown.
+        #[arg(value_enum)]
+        state: Option<Switch>,
     },
     /// Shows the newest entries of the log of the service, oldest first.
     Log {
@@ -315,6 +324,7 @@ fn main() -> ExitCode {
             group,
             on_conflict,
         } => import(&file, group.as_deref(), on_conflict.map(Decision::from)),
+        Command::Encryption { state } => encryption(state),
         Command::Log {
             activation,
             level,
@@ -448,6 +458,11 @@ fn status() -> ExitStatus {
                 {
                     println!("{}", before_sign_in_line(settings));
                 }
+                if let Ok(Ok(encryption)) =
+                    tokio::time::timeout(REQUEST_TIMEOUT, connection.profile_encryption()).await
+                {
+                    println!("{}", encryption_line(encryption));
+                }
                 ExitStatus::Success
             }
         }
@@ -490,6 +505,43 @@ fn before_sign_in(state: Option<Switch>) -> ExitStatus {
             }
             Ok(Ok(settings)) => {
                 println!("{}", before_sign_in_line(settings));
+                ExitStatus::Success
+            }
+        }
+    })
+}
+
+/// The line about the encryption of the profile file.
+fn encryption_line(encryption: ProfileEncryption) -> String {
+    format!(
+        "Encryption of the profile file: {}",
+        if encryption.enabled { "on" } else { "off" }
+    )
+}
+
+/// Shows whether the profile file is encrypted, or changes it first.
+fn encryption(state: Option<Switch>) -> ExitStatus {
+    with_connection(|mut connection| async move {
+        let call = async {
+            match state {
+                None => connection.profile_encryption().await,
+                Some(state) => {
+                    connection
+                        .save_profile_encryption(ProfileEncryption {
+                            enabled: state == Switch::On,
+                        })
+                        .await
+                }
+            }
+        };
+        match tokio::time::timeout(REQUEST_TIMEOUT, call).await {
+            Err(_) => report_unavailable(&ServiceUnavailable::NotResponding),
+            Ok(Err(error)) => {
+                eprintln!("netmorph: {error}");
+                ExitStatus::Failed
+            }
+            Ok(Ok(encryption)) => {
+                println!("{}", encryption_line(encryption));
                 ExitStatus::Success
             }
         }
@@ -1724,6 +1776,25 @@ mod tests {
         assert_eq!(
             before_sign_in_line(ComputerSettings::default()),
             "Automatic activation before sign-in: off"
+        );
+    }
+
+    #[test]
+    fn encryption_is_shown_or_set() {
+        let state = |arguments: &[&str]| {
+            let cli =
+                Cli::try_parse_from(["netmorph", "encryption"].iter().chain(arguments)).unwrap();
+            match cli.command {
+                Command::Encryption { state } => state,
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        assert_eq!(state(&[]), None);
+        assert_eq!(state(&["on"]), Some(Switch::On));
+        assert_eq!(state(&["off"]), Some(Switch::Off));
+        assert_eq!(
+            encryption_line(ProfileEncryption { enabled: true }),
+            "Encryption of the profile file: on"
         );
     }
 

@@ -411,6 +411,7 @@ mod tests {
         AdapterCondition, Automation, Condition, Engine, LinkState, MatchMode, REPEAT_MS,
         any_adapter,
     };
+    use netmorph_core::cipher::TestCipher;
     use netmorph_core::computer_settings::{self, ComputerSettings};
     use netmorph_core::log::{self, Level, LogQuery};
     use netmorph_core::profile::{Profile, Subprofile};
@@ -567,6 +568,7 @@ mod tests {
             Ok(dir.path().to_owned()),
             Logger::new(false),
             applied.clone(),
+            Arc::new(TestCipher(1)),
         ));
         let fake = Arc::new(Fake::default());
         *lock(&fake.users) = users.iter().map(|&user| user.to_owned()).collect();

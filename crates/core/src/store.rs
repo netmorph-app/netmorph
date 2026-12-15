@@ -13,6 +13,8 @@
 //!   back when it is loaded. These backups are never deleted.
 //! - Changes are only possible after a successful [`ProfileStore::load`], so
 //!   a file that could not be read is never overwritten.
+//! - An encrypted file stays encrypted on every save, its backups as well.
+//!   [`ProfileStore::set_encrypted`] switches both.
 //!
 //! Only the service uses the store. The folder comes from the platform layer
 //! (`netmorph_platform::data_dir`).
@@ -24,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use crate::cipher::{self, Cipher, NoCipher};
 use crate::format::{Format, FormatError};
 use crate::profile::ProfileDocument;
 use crate::timestamp;
@@ -131,12 +134,63 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> StoreError + '_ {
     }
 }
 
+/// Writes to a temporary file next to `path`, flushes it to disk and renames
+/// it over `path`.
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(TEMP_SUFFIX);
+    let result = (|| {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if let Err(error) = result {
+        // The old file is unchanged; the temporary file is useless.
+        let _ = fs::remove_file(&temp);
+        return Err(io_error(path)(error));
+    }
+    Ok(())
+}
+
+/// Kind of a backup by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackupKind {
+    /// `profiles-<yyyyMMddTHHmmssZ>.json`, at this time.
+    Rotating(SystemTime),
+    /// `profiles-<yyyyMMddTHHmmssZ>-schema<n>.json`, made before a
+    /// migration.
+    Migration,
+}
+
+impl BackupKind {
+    /// The kind of the file with this name, `None` if the store did not
+    /// make it.
+    fn of(name: &str) -> Option<Self> {
+        let stamp = name
+            .strip_prefix(FILE_STEM)?
+            .strip_prefix('-')?
+            .strip_suffix(".json")?;
+        match stamp.split_once("-schema") {
+            None => timestamp::parse(stamp).map(Self::Rotating),
+            Some((stamp, version)) => {
+                timestamp::parse(stamp)?;
+                version.parse::<u32>().ok().map(|_| Self::Migration)
+            }
+        }
+    }
+}
+
 /// The profile file with the document loaded from it.
 #[derive(Debug)]
 pub struct ProfileStore {
     options: StoreOptions,
     format: Format,
     clock: Arc<dyn Clock>,
+    cipher: Arc<dyn Cipher>,
+    /// Whether the profile file is encrypted.
+    encrypted: bool,
     document: Option<ProfileDocument>,
 }
 
@@ -147,6 +201,8 @@ impl ProfileStore {
             options,
             format: Format::CURRENT,
             clock: Arc::new(SystemClock),
+            cipher: Arc::new(NoCipher),
+            encrypted: false,
             document: None,
         }
     }
@@ -154,6 +210,13 @@ impl ProfileStore {
     /// Replaces the clock used for backup names and rotation.
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
         self.clock = clock;
+        self
+    }
+
+    /// Sets what encrypts and decrypts the files. Without it, encrypted
+    /// files cannot be read.
+    pub fn with_cipher(mut self, cipher: Arc<dyn Cipher>) -> Self {
+        self.cipher = cipher;
         self
     }
 
@@ -179,6 +242,11 @@ impl ProfileStore {
         self.document.as_ref()
     }
 
+    /// Whether the profile file is encrypted.
+    pub fn is_encrypted(&self) -> bool {
+        self.encrypted
+    }
+
     /// Loads the profile file. A missing file gives an empty document.
     ///
     /// A file with an older schema version is copied to
@@ -186,6 +254,7 @@ impl ProfileStore {
     /// If loading fails, the store holds no document and refuses changes.
     pub fn load(&mut self) -> Result<&ProfileDocument, StoreError> {
         self.document = None;
+        self.encrypted = false;
         let path = self.file_path();
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -194,9 +263,11 @@ impl ProfileStore {
             }
             Err(error) => return Err(io_error(&path)(error)),
         };
+        let decrypted = cipher::open(&*self.cipher, &bytes).map_err(io_error(&path))?;
+        self.encrypted = decrypted.is_some();
         let decoded = self
             .format
-            .from_json(&bytes)
+            .from_json(decrypted.as_deref().unwrap_or(&bytes))
             .map_err(|source| StoreError::Format {
                 path: path.clone(),
                 source,
@@ -210,7 +281,7 @@ impl ProfileStore {
             ));
             self.create_backup_dir()?;
             fs::write(&backup, &bytes).map_err(io_error(&backup))?;
-            self.write_text(&self.serialize(&decoded.document)?)?;
+            self.write_document(&decoded.document, self.encrypted)?;
         }
         Ok(self.document.insert(decoded.document))
     }
@@ -231,6 +302,54 @@ impl ProfileStore {
         Ok(result)
     }
 
+    /// Encrypts the profile file and its backups, or decrypts them. The file
+    /// is written even if there are no profiles yet, because it holds the
+    /// choice. On failure the profile file stays as it was.
+    ///
+    /// Encrypting starts with the backups, so that no readable one is left
+    /// once the profile file is encrypted. Decrypting skips the backups that
+    /// cannot be decrypted and returns their paths.
+    pub fn set_encrypted(&mut self, encrypted: bool) -> Result<Vec<PathBuf>, StoreError> {
+        let document = self.document.as_ref().ok_or(StoreError::NotLoaded)?;
+        if encrypted == self.encrypted {
+            return Ok(Vec::new());
+        }
+        let mut skipped = Vec::new();
+        if encrypted {
+            for (path, _) in self.own_backups()? {
+                self.encrypt_backup(&path)?;
+            }
+            self.write_document(document, true)?;
+        } else {
+            self.write_document(document, false)?;
+            self.encrypted = false;
+            for (path, _) in self.own_backups()? {
+                if self.decrypt_backup(&path).is_err() {
+                    skipped.push(path);
+                }
+            }
+        }
+        self.encrypted = encrypted;
+        Ok(skipped)
+    }
+
+    fn encrypt_backup(&self, path: &Path) -> Result<(), StoreError> {
+        let bytes = fs::read(path).map_err(io_error(path))?;
+        if cipher::is_encrypted(&bytes) {
+            return Ok(());
+        }
+        let sealed = cipher::seal(&*self.cipher, &bytes).map_err(io_error(path))?;
+        replace_file(path, &sealed)
+    }
+
+    fn decrypt_backup(&self, path: &Path) -> Result<(), StoreError> {
+        let bytes = fs::read(path).map_err(io_error(path))?;
+        match cipher::open(&*self.cipher, &bytes).map_err(io_error(path))? {
+            Some(plain) => replace_file(path, &plain),
+            None => Ok(()),
+        }
+    }
+
     /// Rotating backups, newest first. Backups before a migration are not
     /// listed.
     pub fn backups(&self) -> Result<Vec<PathBuf>, StoreError> {
@@ -243,9 +362,27 @@ impl ProfileStore {
 
     fn save(&self, document: &ProfileDocument) -> Result<(), StoreError> {
         // Serialize first: an invalid document leaves everything untouched.
-        let text = self.serialize(document)?;
+        let bytes = self.encode(document, self.encrypted)?;
         self.back_up_if_due()?;
-        self.write_text(&text)
+        self.write(&bytes)
+    }
+
+    fn write_document(
+        &self,
+        document: &ProfileDocument,
+        encrypted: bool,
+    ) -> Result<(), StoreError> {
+        self.write(&self.encode(document, encrypted)?)
+    }
+
+    /// The content of the profile file with this document.
+    fn encode(&self, document: &ProfileDocument, encrypted: bool) -> Result<Vec<u8>, StoreError> {
+        let text = self.serialize(document)?;
+        if encrypted {
+            cipher::seal(&*self.cipher, text.as_bytes()).map_err(io_error(&self.file_path()))
+        } else {
+            Ok(text.into_bytes())
+        }
     }
 
     fn serialize(&self, document: &ProfileDocument) -> Result<String, StoreError> {
@@ -257,25 +394,9 @@ impl ProfileStore {
             })
     }
 
-    /// Writes to a temporary file, flushes it to disk and renames it over
-    /// the profile file.
-    fn write_text(&self, text: &str) -> Result<(), StoreError> {
+    fn write(&self, bytes: &[u8]) -> Result<(), StoreError> {
         fs::create_dir_all(&self.options.dir).map_err(io_error(&self.options.dir))?;
-        let path = self.file_path();
-        let temp = self.options.dir.join(format!("{FILE_NAME}{TEMP_SUFFIX}"));
-        let result = (|| {
-            let mut file = fs::File::create(&temp)?;
-            file.write_all(text.as_bytes())?;
-            file.sync_all()?;
-            drop(file);
-            fs::rename(&temp, &path)
-        })();
-        if let Err(error) = result {
-            // The profile file is unchanged; the temporary file is useless.
-            let _ = fs::remove_file(&temp);
-            return Err(io_error(&path)(error));
-        }
-        Ok(())
+        replace_file(&self.file_path(), bytes)
     }
 
     fn back_up_if_due(&self) -> Result<(), StoreError> {
@@ -313,32 +434,35 @@ impl ProfileStore {
         Ok(())
     }
 
-    /// Files `profiles-<yyyyMMddTHHmmssZ>.json` in the backup folder, newest
-    /// first.
+    /// The rotating backups with their time, newest first.
     fn rotating_backups(&self) -> Result<Vec<(PathBuf, SystemTime)>, StoreError> {
+        let mut backups: Vec<_> = self
+            .own_backups()?
+            .into_iter()
+            .filter_map(|(path, kind)| match kind {
+                BackupKind::Rotating(time) => Some((path, time)),
+                BackupKind::Migration => None,
+            })
+            .collect();
+        backups.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+        Ok(backups)
+    }
+
+    /// The files in the backup folder the store made, in any order.
+    fn own_backups(&self) -> Result<Vec<(PathBuf, BackupKind)>, StoreError> {
         let dir = self.backup_dir();
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(io_error(&dir)(error)),
         };
-        let prefix = format!("{FILE_STEM}-");
         let mut backups = Vec::new();
         for entry in entries {
             let entry = entry.map_err(io_error(&dir))?;
-            let name = entry.file_name();
-            let Some(stamp) = name
-                .to_str()
-                .and_then(|name| name.strip_prefix(&prefix))
-                .and_then(|name| name.strip_suffix(".json"))
-            else {
-                continue;
-            };
-            if let Some(time) = timestamp::parse(stamp) {
-                backups.push((entry.path(), time));
+            if let Some(kind) = entry.file_name().to_str().and_then(BackupKind::of) {
+                backups.push((entry.path(), kind));
             }
         }
-        backups.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
         Ok(backups)
     }
 
@@ -354,6 +478,7 @@ mod tests {
     use std::time::UNIX_EPOCH;
 
     use super::*;
+    use crate::cipher::TestCipher;
     use crate::format::Migration;
     use crate::profile::Profile;
 
@@ -747,5 +872,152 @@ mod tests {
         ));
         assert_eq!(fs::read(dir.path().join(FILE_NAME)).unwrap(), text);
         assert_eq!(file_names(dir.path()), [FILE_NAME]);
+    }
+
+    fn encrypting_store(dir: &Path, clock: &Arc<TestClock>, key: u8) -> ProfileStore {
+        store(dir, clock).with_cipher(Arc::new(TestCipher(key)))
+    }
+
+    /// Whether the profile file and every file of the backup folder are
+    /// encrypted.
+    fn all_encrypted(dir: &Path) -> Vec<bool> {
+        let backups = dir.join(BACKUP_DIR_NAME);
+        std::iter::once(dir.join(FILE_NAME))
+            .chain(
+                file_names(&backups)
+                    .into_iter()
+                    .map(|name| backups.join(name)),
+            )
+            .map(|path| cipher::is_encrypted(&fs::read(path).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn encryption_covers_file_and_backups_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut first = encrypting_store(dir.path(), &clock, 1);
+        first.load().unwrap();
+        add_profile(&mut first, "a");
+        clock.advance(DAY);
+        add_profile(&mut first, "b");
+        let migration = dir
+            .path()
+            .join(BACKUP_DIR_NAME)
+            .join("profiles-20200101T000000Z-schema1.json");
+        fs::write(&migration, "old").unwrap();
+        assert_eq!(all_encrypted(dir.path()), [false; 3]);
+
+        assert!(first.set_encrypted(true).unwrap().is_empty());
+        assert!(first.is_encrypted());
+        assert_eq!(all_encrypted(dir.path()), [true; 3]);
+        assert_eq!(file_names(dir.path()), [BACKUP_DIR_NAME, FILE_NAME]);
+
+        // The next start learns it from the file; saving and the next
+        // backup keep it.
+        let mut second = encrypting_store(dir.path(), &clock, 1);
+        assert_eq!(names(second.load().unwrap()), ["a", "b"]);
+        assert!(second.is_encrypted());
+        clock.advance(DAY);
+        add_profile(&mut second, "c");
+        assert_eq!(all_encrypted(dir.path()), [true; 4]);
+
+        assert!(second.set_encrypted(false).unwrap().is_empty());
+        assert!(!second.is_encrypted());
+        assert_eq!(all_encrypted(dir.path()), [false; 4]);
+        assert_eq!(fs::read_to_string(&migration).unwrap(), "old");
+        let mut third = store(dir.path(), &clock);
+        assert_eq!(names(third.load().unwrap()), ["a", "b", "c"]);
+        assert!(!third.is_encrypted());
+    }
+
+    #[test]
+    fn encryption_without_profiles_is_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut first = encrypting_store(dir.path(), &clock, 1);
+        assert!(matches!(
+            first.set_encrypted(true),
+            Err(StoreError::NotLoaded)
+        ));
+        first.load().unwrap();
+        first.set_encrypted(true).unwrap();
+        let mut second = encrypting_store(dir.path(), &clock, 1);
+        second.load().unwrap();
+        assert!(second.is_encrypted());
+    }
+
+    #[test]
+    fn a_failed_encryption_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut store = store(dir.path(), &clock);
+        store.load().unwrap();
+        add_profile(&mut store, "a");
+        let before = fs::read(dir.path().join(FILE_NAME)).unwrap();
+        // Without a cipher.
+        assert!(store.set_encrypted(true).is_err());
+        assert!(!store.is_encrypted());
+        assert_eq!(fs::read(dir.path().join(FILE_NAME)).unwrap(), before);
+        add_profile(&mut store, "b");
+    }
+
+    #[test]
+    fn a_file_encrypted_elsewhere_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut other = encrypting_store(dir.path(), &clock, 2);
+        other.load().unwrap();
+        add_profile(&mut other, "a");
+        other.set_encrypted(true).unwrap();
+        let before = fs::read(dir.path().join(FILE_NAME)).unwrap();
+
+        let mut store = encrypting_store(dir.path(), &clock, 1);
+        let error = store.load().unwrap_err();
+        assert!(error.to_string().contains("cannot be decrypted"), "{error}");
+        assert!(matches!(store.update(|_| ()), Err(StoreError::NotLoaded)));
+        assert!(matches!(
+            store.set_encrypted(false),
+            Err(StoreError::NotLoaded)
+        ));
+        assert_eq!(fs::read(dir.path().join(FILE_NAME)).unwrap(), before);
+    }
+
+    #[test]
+    fn decryption_leaves_out_foreign_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut store = encrypting_store(dir.path(), &clock, 1);
+        store.load().unwrap();
+        store.set_encrypted(true).unwrap();
+        let foreign = dir
+            .path()
+            .join(BACKUP_DIR_NAME)
+            .join("profiles-20200101T000000Z.json");
+        fs::create_dir_all(foreign.parent().unwrap()).unwrap();
+        let content = cipher::seal(&TestCipher(2), b"{}").unwrap();
+        fs::write(&foreign, &content).unwrap();
+
+        assert_eq!(
+            store.set_encrypted(false).unwrap(),
+            std::slice::from_ref(&foreign)
+        );
+        assert!(!store.is_encrypted());
+        assert_eq!(fs::read(&foreign).unwrap(), content);
+    }
+
+    #[test]
+    fn an_encrypted_file_stays_encrypted_when_migrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut old = encrypting_store(dir.path(), &clock, 1);
+        old.load().unwrap();
+        add_profile(&mut old, "a");
+        old.set_encrypted(true).unwrap();
+
+        let mut store = encrypting_store(dir.path(), &clock, 1).with_format(NEXT_FORMAT);
+        let document = store.load().unwrap();
+        assert_eq!(document.profiles[0].note.as_deref(), Some("migrated"));
+        assert_eq!(all_encrypted(dir.path()), [true; 2]);
     }
 }

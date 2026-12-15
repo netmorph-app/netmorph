@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Area "Settings" of the main window: what clicks on the tray icon do,
-//! the start with Windows and the automatic activation before sign-in.
+//! the start with Windows, the automatic activation before sign-in and the
+//! encryption of the profiles.
 
 use netmorph_core::preferences::{AutomationNotice, TrayAction};
 
@@ -53,11 +54,20 @@ pub const BEFORE_SIGN_IN_HINT: &str = "Lets the service activate the first profi
     start of the computer. Only settings of the computer are applied, not those marked \
     \"user\". The switch counts for all users of this computer.";
 
-/// The switch for the automatic activation before sign-in as the settings
-/// show it. The service keeps the setting; the switch works once the
-/// service has told it.
+/// Text of the switch for the encryption of the profile file.
+pub const ENCRYPTION_LABEL: &str = "Encrypt profiles";
+
+/// What the switch means, below it.
+pub const ENCRYPTION_HINT: &str = "Encrypts the file with all profiles and its backups, so that \
+    only the service on this computer can read them. After a new installation of Windows they \
+    are lost; an export is not encrypted and can be read anywhere. The switch counts for all \
+    users of this computer.";
+
+/// A switch for a setting the service keeps, such as the automatic
+/// activation before sign-in. It works once the service has told the
+/// setting.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BeforeSignIn {
+pub struct ServiceSwitch {
     /// The setting of the service, `None` until it has answered.
     value: Option<bool>,
     /// The value the service is asked to save.
@@ -65,7 +75,7 @@ pub struct BeforeSignIn {
     error: Option<String>,
 }
 
-impl BeforeSignIn {
+impl ServiceSwitch {
     /// Whether the switch is shown switched on: the value being saved, or
     /// the one of the service.
     pub fn is_on(&self) -> bool {
@@ -204,8 +214,8 @@ mod tests {
     }
 
     #[test]
-    fn before_sign_in_follows_the_service() {
-        let mut switch = BeforeSignIn::default();
+    fn a_switch_follows_the_service() {
+        let mut switch = ServiceSwitch::default();
         assert!(!switch.is_on() && !switch.is_ready());
         // Not before the service has answered.
         assert!(!switch.switch(true));

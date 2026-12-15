@@ -13,6 +13,7 @@ mod cim;
 pub(crate) mod conditions;
 pub(crate) mod connections;
 pub(crate) mod console;
+pub(crate) mod data_protection;
 pub(crate) mod default_printer;
 pub(crate) mod dns;
 pub(crate) mod driver;

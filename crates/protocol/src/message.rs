@@ -109,6 +109,10 @@ pub enum Request {
     GetComputerSettings,
     /// Changes the settings of the computer.
     SaveComputerSettings(ComputerSettings),
+    /// Whether the profile file is encrypted.
+    GetProfileEncryption,
+    /// Encrypts the profile file and its backups or decrypts them.
+    SaveProfileEncryption(ProfileEncryption),
     /// State and rules of the administration mode.
     GetAdministration,
     /// Unlocks the administration mode for the user and session of the
@@ -170,6 +174,10 @@ pub enum Response {
     GetComputerSettings(ComputerSettings),
     /// Result of [`Request::SaveComputerSettings`]: the settings as saved.
     SaveComputerSettings(ComputerSettings),
+    /// Result of [`Request::GetProfileEncryption`].
+    GetProfileEncryption(ProfileEncryption),
+    /// Result of [`Request::SaveProfileEncryption`]: the state afterwards.
+    SaveProfileEncryption(ProfileEncryption),
     /// Result of [`Request::GetAdministration`].
     GetAdministration(Administration),
     /// Result of [`Request::UnlockAdministration`].
@@ -395,6 +403,16 @@ pub struct ComputerSettings {
     /// Whether the service activates profiles automatically while nobody is
     /// signed in. It then runs the steps of the service only.
     pub automation_before_sign_in: bool,
+}
+
+/// Whether the profile file is encrypted: arguments of
+/// [`Request::SaveProfileEncryption`] and the answer to it and to
+/// [`Request::GetProfileEncryption`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProfileEncryption {
+    /// Whether the profile file and its backups are encrypted.
+    pub enabled: bool,
 }
 
 /// The administrator password as typed. `Debug` does not show it, so that it
@@ -1086,6 +1104,37 @@ mod tests {
         let json =
             br#"{"type":"request","id":1,"request":{"op":"saveComputerSettings","args":{}}}"#;
         assert!(decode::<ClientMessage>(json).is_err());
+    }
+
+    #[test]
+    fn profile_encryption_has_the_documented_form() {
+        let on = ProfileEncryption { enabled: true };
+        for (request, text) in [
+            (
+                Request::GetProfileEncryption,
+                r#"{"op":"getProfileEncryption"}"#,
+            ),
+            (
+                Request::SaveProfileEncryption(on),
+                r#"{"op":"saveProfileEncryption","args":{"enabled":true}}"#,
+            ),
+        ] {
+            let message = ClientMessage::Request { id: 7, request };
+            assert_eq!(
+                String::from_utf8(encode(&message)).unwrap(),
+                format!(r#"{{"type":"request","id":7,"request":{text}}}"#)
+            );
+            assert_eq!(decode::<ClientMessage>(&encode(&message)).unwrap(), message);
+        }
+        let answer = ServiceMessage::Response {
+            id: 7,
+            outcome: Outcome::Ok(Response::GetProfileEncryption(on)),
+        };
+        assert_eq!(
+            String::from_utf8(encode(&answer)).unwrap(),
+            r#"{"type":"response","id":7,"outcome":{"ok":{"op":"getProfileEncryption","result":{"enabled":true}}}}"#
+        );
+        assert_eq!(decode::<ServiceMessage>(&encode(&answer)).unwrap(), answer);
     }
 
     #[test]

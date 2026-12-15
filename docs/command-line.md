@@ -21,7 +21,8 @@ Both need the running service ([service.md](service.md)), no admin rights.
 | `activate <profile> [<profile> …]` | Activates the profiles one after the other. Plan, one line per step and result per profile on stdout, errors on stderr. The program runs user steps itself. Ctrl+C: [Cancellation](#cancellation) |
 | `profiles` | Name, group (path with " / ") and ID of all profiles |
 | `export <file> [<element> …] [--force]`<br>`import <file> [--group <group>] [--on-conflict replace\|keep-both\|skip]` | [Export and import](#export-and-import) |
-| `status` | State of the service and of the activation before sign-in ([service.md](service.md#checking-the-status)) |
+| `status` | State of the service, of the activation before sign-in and of the encryption ([service.md](service.md#checking-the-status)) |
+| `encryption [on\|off]` | Shows the encryption of the profile file, or switches it with `on`/`off` ([profile-store.md](profile-store.md#encryption)) |
 | `log [--activation <ID>] [--level <level>] [--since <time>] [--limit <count>]` | Newest entries of the service log, oldest first. Without options 100 entries from level `info`, `--limit` at most 1000, `--since` as UTC time like `2026-12-05T08:00:00Z` ([service.md](service.md#log)) |
 | `adapters [--all] [--details] [<adapter name> …]` | Adapters with type, status and MAC address; hidden ones only with `--all`. With names only these, hidden ones included; an unknown name is an error. `--details`: everything about each adapter instead of the table ([tools.md](tools.md#adapter-details)) |
 | `wifi [--no-scan] [--format text\|csv\|html] [--output <file> [--force]]` | Access points in range, strongest signal first. Scans first; `--no-scan` shows the last scan of Windows. `--output` writes to a file, format without `--format` by its extension, an existing file only with `--force` ([wifi.md](wifi.md#scan-and-network-list)) |
@@ -106,7 +107,7 @@ Imported: 1 profile added, 1 replaced
 
 - An element of `export` is a group (with its content) or a profile, specified as under [Specifying profiles](#specifying-profiles).
 - `-` as file writes to stdout, messages then go to stderr. An existing file is overwritten only with `--force`.
-- Passwords are never in the file; if a setting had one, `export` reports the count.
+- Passwords are never in the file; if a setting had one, `export` reports the count. The file is not encrypted, also with `encryption on`.
 - `import` appends to the top level or, with `--group`, to a group.
 - If a name is already taken, `import` asks per element as in the example. `a` or the end of input aborts, nothing is imported, exit code 3.
 - `--on-conflict` decides all conflicts the same way without asking. Without a console and without `--on-conflict`, `import` lists the conflicts, imports nothing, exit code 2.

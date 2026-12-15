@@ -280,7 +280,7 @@ Not hidden adapters: all connected ones (at the top), LAN and Wi-Fi also when di
 
 ## Settings area
 
-Groups "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
+Groups "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Profiles" ("Encrypt profiles", [profile-store.md](profile-store.md#encryption)), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
 
 ### Autostart
 

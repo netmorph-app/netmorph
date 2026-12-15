@@ -196,6 +196,8 @@ impl Runner {
             | Reply::Log(_)
             | Reply::BeforeSignIn(_)
             | Reply::BeforeSignInSaved(_)
+            | Reply::Encryption(_)
+            | Reply::EncryptionSaved(_)
             | Reply::Administration(_)
             | Reply::AdministrationChanged(_)
             | Reply::Protected(..) => {}

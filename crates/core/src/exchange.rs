@@ -27,6 +27,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::cipher;
 use crate::format::{Format, FormatError};
 use crate::profile::{ItemId, ItemKind, Profile, ProfileDocument, ProfileGroup, ValidationError};
 use crate::tree::TreeError;
@@ -60,6 +61,8 @@ pub struct Export {
 pub enum ReadError {
     /// The file is not an export of netmorph.
     NotNetmorph,
+    /// The file is an encrypted profile file, which only the service reads.
+    Encrypted,
     /// The file is an export, but cannot be read, for example because a
     /// newer version wrote it.
     Unreadable(FormatError),
@@ -69,6 +72,10 @@ impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotNetmorph => f.write_str("the file holds no profiles of netmorph"),
+            Self::Encrypted => f.write_str(
+                "the file is an encrypted profile file of netmorph, only the service of the \
+                 computer it comes from can read it",
+            ),
             Self::Unreadable(error) => write!(f, "the file cannot be read: {error}"),
         }
     }
@@ -137,6 +144,9 @@ fn remove_secrets(document: &mut ProfileDocument) -> usize {
 /// Reads an export or a profile file. The IDs are taken as they are; see
 /// [`renew_ids`].
 pub fn read(bytes: &[u8]) -> Result<ProfileDocument, ReadError> {
+    if cipher::is_encrypted(bytes) {
+        return Err(ReadError::Encrypted);
+    }
     let text = std::str::from_utf8(bytes).map_err(|_| ReadError::NotNetmorph)?;
     let text = text.trim_start_matches('\u{feff}').trim();
     let Ok(Value::Object(mut root)) = serde_json::from_str::<Value>(text) else {
@@ -672,6 +682,12 @@ mod tests {
             selection(&document, &[ItemId::random()]),
             Err(TreeError::ItemNotFound(_))
         ));
+    }
+
+    #[test]
+    fn an_encrypted_profile_file_is_named() {
+        let sealed = cipher::seal(&cipher::TestCipher(1), b"{}").unwrap();
+        assert!(matches!(read(&sealed), Err(ReadError::Encrypted)));
     }
 
     #[test]

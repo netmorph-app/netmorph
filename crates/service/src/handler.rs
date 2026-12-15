@@ -19,6 +19,7 @@ use netmorph_core::activation::{
     StepExecutor, StepOutcome, StepResult, StepStatus,
 };
 use netmorph_core::administration::{self, Protection};
+use netmorph_core::cipher::Cipher;
 use netmorph_core::computer_settings::{self, ComputerSettings};
 use netmorph_core::exchange::{self, Decision, MergeError};
 use netmorph_core::format::Format;
@@ -28,12 +29,14 @@ use netmorph_core::setting::Context;
 use netmorph_core::statistics::{self, Statistics};
 use netmorph_core::store::{ProfileStore, StoreOptions};
 use netmorph_core::tree::TreeError;
+use netmorph_platform::data_protection::AccountCipher;
 use netmorph_protocol::connection::{CallbackError, Handler, Peer};
 use netmorph_protocol::message::{
     self as msg, ActivateProfile, ActivationReport, AddProfiles, CallbackResponse, Caller,
     ConflictDecision, DeleteItems, Event, Fault, FaultCode, ImportItems, LogLevel, LogPage,
-    LogQuery, MoveItems, Outcome, Profiles, Request, Response, SaveGroup, SaveProfile, ServiceInfo,
-    ServiceRequest, StepContext, StepInfo, StepReport, StoreState, UserStep,
+    LogQuery, MoveItems, Outcome, ProfileEncryption, Profiles, Request, Response, SaveGroup,
+    SaveProfile, ServiceInfo, ServiceRequest, StepContext, StepInfo, StepReport, StoreState,
+    UserStep,
 };
 
 use crate::administration::Administration;
@@ -119,18 +122,24 @@ impl Shared {
     /// Opens the log and loads the profile store from the prepared data
     /// folder, with the handler of the service steps of this build.
     pub fn open(data_dir: io::Result<PathBuf>, logger: Logger) -> Self {
-        Self::with_system(data_dir, logger, SystemSettings)
+        Self::with_system(data_dir, logger, SystemSettings, Arc::new(AccountCipher))
     }
 }
 
 impl<H> Shared<H> {
-    /// Like [`Shared::open`] with another handler for the service steps.
+    /// Like [`Shared::open`] with another handler for the service steps and
+    /// another encryption of the profile file.
     ///
     /// The service keeps running if the folder could not be prepared or the
     /// profile file cannot be read; it then reports why and does not touch
     /// the file. The log is only opened in the prepared folder, until then
     /// the logger keeps its entries in memory.
-    pub fn with_system(data_dir: io::Result<PathBuf>, logger: Logger, system: H) -> Self {
+    pub fn with_system(
+        data_dir: io::Result<PathBuf>,
+        logger: Logger,
+        system: H,
+        cipher: Arc<dyn Cipher>,
+    ) -> Self {
         let statistics = data_dir.as_ref().ok().map(|dir| {
             let path = dir.join(statistics::FILE_NAME);
             Mutex::new(StatisticsFile {
@@ -165,7 +174,7 @@ impl<H> Shared<H> {
                 if let Err(error) = logger.open(options) {
                     logger.error("service", format!("cannot open the log: {error}"));
                 }
-                let mut store = ProfileStore::new(StoreOptions::new(dir));
+                let mut store = ProfileStore::new(StoreOptions::new(dir)).with_cipher(cipher);
                 match store.load() {
                     Ok(_) => Store::Loaded(Mutex::new(store)),
                     Err(error) => {
@@ -253,6 +262,62 @@ impl<H> Shared<H> {
             file.settings = settings;
         }
         Ok(settings_to_protocol(&file.settings))
+    }
+
+    /// Whether the profile file is encrypted.
+    fn profile_encryption(&self) -> Result<ProfileEncryption, Fault> {
+        self.with_store(|store| {
+            Ok(ProfileEncryption {
+                enabled: store.is_encrypted(),
+            })
+        })
+    }
+
+    /// Encrypts the profile file and its backups or decrypts them.
+    fn save_profile_encryption(
+        &self,
+        caller: &Caller,
+        wanted: ProfileEncryption,
+    ) -> Result<ProfileEncryption, Fault> {
+        self.administration.check(caller, Protection::Settings)?;
+        let action = if wanted.enabled {
+            "encrypted"
+        } else {
+            "decrypted"
+        };
+        self.with_store(|store| {
+            if store.is_encrypted() == wanted.enabled {
+                return Ok(wanted);
+            }
+            let skipped = store.set_encrypted(wanted.enabled).map_err(|error| {
+                self.logger.error(
+                    STORE,
+                    format!("the profile file cannot be {action}: {error}"),
+                );
+                Fault::new(
+                    FaultCode::Unavailable,
+                    format!("the profile file cannot be {action}: {error}"),
+                )
+            })?;
+            self.logger.log(
+                LogEntry::new(
+                    Level::Info,
+                    STORE,
+                    format!("Profile file and backups {action}"),
+                )
+                .field("caller", caller.account.as_str()),
+            );
+            for path in skipped {
+                self.logger.warning(
+                    STORE,
+                    format!(
+                        "the backup {} cannot be decrypted and stays encrypted",
+                        path.display()
+                    ),
+                );
+            }
+            Ok(wanted)
+        })
     }
 
     /// A copy of the profiles, `None` if they are not loaded.
@@ -680,6 +745,14 @@ where
             Request::SaveComputerSettings(settings) => outcome(
                 self.shared.save_computer_settings(&self.caller, settings),
                 Response::SaveComputerSettings,
+            ),
+            Request::GetProfileEncryption => outcome(
+                self.shared.profile_encryption(),
+                Response::GetProfileEncryption,
+            ),
+            Request::SaveProfileEncryption(args) => outcome(
+                self.shared.save_profile_encryption(&self.caller, args),
+                Response::SaveProfileEncryption,
             ),
             Request::GetAdministration => outcome(
                 self.shared.administration.view(&self.caller),
@@ -1212,6 +1285,7 @@ mod tests {
 
     use super::*;
     use netmorph_core::adapter::AdapterReference;
+    use netmorph_core::cipher::{self, TestCipher};
     use netmorph_core::profile::Subprofile;
     use netmorph_core::setting::{Setting, SettingKind, TestSetting};
     use netmorph_protocol::connection::{self, Callbacks, Connection};
@@ -1293,7 +1367,12 @@ mod tests {
     }
 
     fn handler_for(dir: &tempfile::TempDir) -> ConnectionHandler<FakeSystem> {
-        let shared = Shared::with_system(Ok(dir.path().to_owned()), Logger::new(false), FakeSystem);
+        let shared = Shared::with_system(
+            Ok(dir.path().to_owned()),
+            Logger::new(false),
+            FakeSystem,
+            Arc::new(TestCipher(1)),
+        );
         ConnectionHandler::new(caller(), Arc::new(shared))
     }
 
@@ -1803,6 +1882,7 @@ mod tests {
             Err(io::Error::other("no folder")),
             Logger::new(false),
             FakeSystem,
+            Arc::new(TestCipher(1)),
         );
         let handler = ConnectionHandler::new(caller(), Arc::new(shared));
         assert_eq!(
@@ -1816,7 +1896,60 @@ mod tests {
             fault_of(request(&handler, Request::SaveComputerSettings(on))),
             FaultCode::Unavailable
         );
+        assert_eq!(
+            fault_of(request(&handler, Request::GetProfileEncryption)),
+            FaultCode::Unavailable
+        );
         assert!(!handler.shared.computer_settings().automation_before_sign_in);
+    }
+
+    fn encryption_of(outcome: Outcome) -> bool {
+        match outcome {
+            Outcome::Ok(
+                Response::GetProfileEncryption(encryption)
+                | Response::SaveProfileEncryption(encryption),
+            ) => encryption.enabled,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn profiles_are_encrypted_on_request_and_stay_so() {
+        let (dir, _) = folder_with(vec![service_setting(0)]);
+        let file = ProfileStore::new(StoreOptions::new(dir.path())).file_path();
+        let encrypt = |enabled| Request::SaveProfileEncryption(ProfileEncryption { enabled });
+        let handler = handler_for(&dir);
+        let before = document_of(request(&handler, Request::GetProfiles));
+        assert!(!encryption_of(request(
+            &handler,
+            Request::GetProfileEncryption
+        )));
+        assert!(encryption_of(request(&handler, encrypt(true))));
+        // The same again writes no second entry.
+        assert!(encryption_of(request(&handler, encrypt(true))));
+        assert!(cipher::is_encrypted(&std::fs::read(&file).unwrap()));
+        let Outcome::Ok(Response::GetLog(page)) = read_log(&handler, LogQuery::default()) else {
+            panic!("no log");
+        };
+        let entries: Vec<_> = page
+            .entries
+            .iter()
+            .filter(|entry| entry.message == "Profile file and backups encrypted")
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].fields["caller"], r"HOST\user");
+
+        // The next start of the service reads the encrypted file.
+        let handler = handler_for(&dir);
+        assert_eq!(document_of(request(&handler, Request::GetProfiles)), before);
+        assert!(encryption_of(request(
+            &handler,
+            Request::GetProfileEncryption
+        )));
+        save(&handler, &Profile::new("Office"));
+        assert!(cipher::is_encrypted(&std::fs::read(&file).unwrap()));
+        assert!(!encryption_of(request(&handler, encrypt(false))));
+        assert!(!cipher::is_encrypted(&std::fs::read(&file).unwrap()));
     }
 
     /// Sets a password with these rules and locks the administration mode.
@@ -1888,6 +2021,7 @@ mod tests {
             import(&content, None, &[]),
             delete(&[id]),
             settings,
+            Request::SaveProfileEncryption(ProfileEncryption { enabled: true }),
         ];
         assert_eq!(
             fault_of(activate(&handler, &id.to_string())),
@@ -2152,6 +2286,7 @@ mod tests {
                 Err(io::Error::other("no folder")),
                 Logger::new(false),
                 FakeSystem,
+                Arc::new(TestCipher(1)),
             )),
         );
         assert_eq!(
@@ -2221,6 +2356,7 @@ mod tests {
                 Err(io::Error::other("no folder")),
                 Logger::new(false),
                 FakeSystem,
+                Arc::new(TestCipher(1)),
             )),
         );
         assert_eq!(

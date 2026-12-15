@@ -52,8 +52,8 @@ use netmorph_core::wifi::Notes;
 use netmorph_core::wifi_options::WifiOptions;
 use netmorph_ui::{
     AUTO_CLOSE_DELAY_MS, AccessPointKey, AdapterField, AdapterList, Area, AutomationOverview,
-    AutostartState, BeforeSignIn, CloseAction, ConditionField, Effect, Field, IpFamily, LogView,
-    MainWindowState, ServiceAction, SortOrder, TcpipField,
+    AutostartState, CloseAction, ConditionField, Effect, Field, IpFamily, LogView, MainWindowState,
+    ServiceAction, ServiceSwitch, SortOrder, TcpipField,
 };
 
 use super::adapter_details::DetailsResult;
@@ -168,7 +168,8 @@ pub struct MainView {
     autostart_command: Option<String>,
     /// Switch for the automatic activation before sign-in, kept by the
     /// service.
-    before_sign_in: BeforeSignIn,
+    before_sign_in: ServiceSwitch,
+    encryption: ServiceSwitch,
     settings_error: Option<String>,
     /// File with the notes about access points.
     notes_path: Option<PathBuf>,
@@ -409,7 +410,8 @@ impl MainView {
             tray_double_click,
             autostart: AutostartState::Off,
             autostart_command: Self::autostart_command(),
-            before_sign_in: BeforeSignIn::default(),
+            before_sign_in: ServiceSwitch::default(),
+            encryption: ServiceSwitch::default(),
             settings_error: None,
             notes_path,
             wifi_search_input,
@@ -653,6 +655,7 @@ impl MainView {
                 Area::Settings => {
                     self.read_autostart();
                     self.workers.service.send(Job::LoadBeforeSignIn);
+                    self.workers.service.send(Job::LoadEncryption);
                     self.workers.service.send(Job::LoadAdministration);
                 }
                 // The details are read only while they can be seen.
@@ -693,6 +696,13 @@ impl MainView {
                     self.workers.service.send(Job::LoadAdministration);
                 }
                 self.before_sign_in.saved(result);
+            }
+            Reply::Encryption(result) => self.encryption.loaded(result),
+            Reply::EncryptionSaved(result) => {
+                if result.is_err() {
+                    self.workers.service.send(Job::LoadAdministration);
+                }
+                self.encryption.saved(result);
             }
             Reply::Administration(result) => {
                 self.state.administration_loaded(result);

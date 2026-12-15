@@ -712,3 +712,15 @@ pub(crate) mod password_prompt {
         }
     }
 }
+
+pub(crate) mod data_protection {
+    use std::io;
+
+    pub(crate) fn encrypt(_plain: &[u8]) -> io::Result<Vec<u8>> {
+        Err(super::unsupported("encryption is not implemented"))
+    }
+
+    pub(crate) fn decrypt(_encrypted: &[u8]) -> io::Result<Vec<u8>> {
+        Err(super::unsupported("decryption is not implemented"))
+    }
+}

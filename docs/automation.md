@@ -211,7 +211,7 @@ Read as in the app, only with the setting switched on and, except for the sessio
 - Read leniently; anything unreadable counts as off. Written only when on; unknown properties stay. `/REMOVEDATA` on uninstall removes the file ([installer.md](installer.md)).
 - Protocol: `getComputerSettings` without arguments answers `{ "automationBeforeSignIn": false }`; `saveComputerSettings` with `{ "automationBeforeSignIn": true }` answers with the saved state.
 - Whoever may change profiles may change it. It takes effect from the next evaluation and appears in the log with the caller. There is no separate mark per profile.
-- Switch "Before sign-in" under "Settings", "Automation" (`netmorph-ui::BeforeSignIn`), queried on entering; locked until the answer and without the service, with an error below, such as "The setting cannot be read: The netmorph service is stopped." If the service refuses, the switch jumps back.
+- Switch "Before sign-in" under "Settings", "Automation" (`netmorph-ui::ServiceSwitch`), queried on entering; locked until the answer and without the service, with an error below, such as "The setting cannot be read: The netmorph service is stopped." If the service refuses, the switch jumps back.
 
 ### Flow in the service
 

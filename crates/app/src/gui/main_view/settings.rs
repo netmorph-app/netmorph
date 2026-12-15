@@ -20,8 +20,8 @@ use netmorph_core::administration::Protection;
 use netmorph_core::preferences::{AutomationNotice, TrayAction};
 use netmorph_core::wifi_options::WifiOptions;
 use netmorph_ui::{
-    AUTOMATION_LABEL, AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, action_label,
-    notice_hint, notice_label,
+    AUTOMATION_LABEL, AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, ENCRYPTION_HINT,
+    ENCRYPTION_LABEL, action_label, notice_hint, notice_label,
 };
 
 use super::{MainView, MainViewEvent};
@@ -175,6 +175,14 @@ impl MainView {
     fn set_before_sign_in(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.before_sign_in.switch(on) {
             self.workers.service.send(Job::SaveBeforeSignIn(on));
+        }
+        cx.notify();
+    }
+
+    /// Asks the service to encrypt the profile file or to decrypt it.
+    fn set_encryption(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.encryption.switch(on) {
+            self.workers.service.send(Job::SaveEncryption(on));
         }
         cx.notify();
     }
@@ -387,6 +395,29 @@ impl MainView {
                     .clone()
                     .map(|error| div().text_sm().text_color(theme.danger).child(error)),
             )
+            .child(heading("Profiles"))
+            .child(row(
+                ENCRYPTION_LABEL,
+                Switch::new("encryption")
+                    .checked(self.encryption.is_on())
+                    .disabled(locked || !self.encryption.is_ready())
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.set_encryption(*checked, cx);
+                    }))
+                    .into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(ENCRYPTION_HINT),
+            )
+            .children(self.encryption.note().map(|note| {
+                div()
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(note.to_owned())
+            }))
             .child(heading("Administration"))
             .children(self.render_administration(cx))
             .into_any_element()
