@@ -30,13 +30,16 @@ use crate::automation_overview::AutomationPage;
 use crate::console::{Console, ConsoleField};
 use crate::editor::{Panel, PerAdapterOutcome, Problem, ProfileEditor};
 use crate::import::ImportDialog;
+use crate::ip_form::RowKey;
 use crate::log_view::LogView;
 use crate::profile_list::{
     DropTarget, NEW_GROUP_NAME, NEW_PROFILE_NAME, OverviewRow, ProfileData, ProfileList,
     SelectMode, SortOrder,
 };
+use crate::run_form::RunField;
 use crate::scanner::Scanner;
 use crate::service_status::{ServiceAction, ServiceHint, ServiceStatus};
+use crate::tcpip_form::TcpipField;
 use crate::wifi_list::WifiList;
 use crate::wifi_profiles::WifiProfiles;
 
@@ -303,6 +306,15 @@ pub enum PasteTarget {
     Tree,
     /// The tab of the editor: only settings.
     Tab,
+}
+
+/// Where the path from the file dialog for a program to start goes, see
+/// [`MainWindowState::program_target`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramTarget {
+    profile: ItemId,
+    generation: u64,
+    key: RowKey,
 }
 
 /// A question the window asks before it goes on.
@@ -1492,6 +1504,46 @@ impl MainWindowState {
                 self.import = Some(ImportDialog::new(file, content, group, conflicts));
             }
         }
+    }
+
+    /// The program to start in row `key` of the tab shown, as target of a
+    /// file dialog.
+    pub fn program_target(&self, key: RowKey) -> Option<ProgramTarget> {
+        let editor = self.editor.as_ref()?;
+        Some(ProgramTarget {
+            profile: editor.id(),
+            generation: editor.generation(),
+            key,
+        })
+    }
+
+    /// The answer of the file dialog for a program: the full path of the
+    /// file, which replaces what was typed, or why there is none. While the
+    /// dialog is open the editor can show a new state of the profile, where
+    /// `target` would name another row; the path is then not entered.
+    /// Returns whether it was entered.
+    pub fn program_chosen(
+        &mut self,
+        target: ProgramTarget,
+        result: &Result<String, String>,
+    ) -> bool {
+        let path = match result {
+            Ok(path) => path,
+            Err(error) => {
+                self.fail(format!("No file chosen: {error}"));
+                return false;
+            }
+        };
+        let field = TcpipField::Run(RunField::StartPath(target.key));
+        let entered = self.program_target(target.key) == Some(target)
+            && self
+                .editor
+                .as_mut()
+                .is_some_and(|editor| editor.tcpip_mut().set_value(field, path));
+        if !entered {
+            self.fail("File not entered: the profile changed in the meantime".to_owned());
+        }
+        entered
     }
 
     /// The dialog about the conflicts of an import.
@@ -3498,6 +3550,57 @@ mod tests {
         assert_eq!(state.detail(), Detail::Editor);
         state.select_neighbour(1);
         assert_eq!(state.editor().unwrap().id(), second);
+    }
+
+    #[test]
+    fn a_chosen_program_replaces_the_typed_path() {
+        let (mut state, _, _) = editing();
+        let tcpip = state.editor_mut().unwrap().tcpip_mut();
+        let first = tcpip.run_mut().add_start().unwrap();
+        let second = tcpip.run_mut().add_start().unwrap();
+        let typed = TcpipField::Run(RunField::StartPath(second));
+        tcpip.set_value(typed, "notepad.exe");
+        let target = state.program_target(second).unwrap();
+
+        let path = r"C:\Plant documents\Line 3.pdf".to_owned();
+        assert!(state.program_chosen(target, &Ok(path.clone())));
+        let starts = state.editor().unwrap().tcpip().run().starts();
+        assert_eq!(starts[0].key, first);
+        assert_eq!(starts[0].path, "");
+        assert_eq!(starts[1].path, path);
+        assert!(state.status().is_none());
+
+        assert!(!state.program_chosen(target, &Err("access denied".to_owned())));
+        assert_eq!(
+            state.status().unwrap().text,
+            "No file chosen: access denied"
+        );
+        let starts = state.editor().unwrap().tcpip().run().starts();
+        assert_eq!(starts[1].path, path);
+    }
+
+    #[test]
+    fn a_chosen_program_is_not_entered_into_another_row() {
+        let chosen = Ok(r"C:\Tools\monitor.exe".to_owned());
+        let (mut state, _, _) = editing();
+        let run = state.editor_mut().unwrap().tcpip_mut().run_mut();
+        let key = run.add_start().unwrap();
+        let target = state.program_target(key).unwrap();
+
+        // The row is gone.
+        let run = state.editor_mut().unwrap().tcpip_mut().run_mut();
+        run.remove_start(key);
+        assert!(!state.program_chosen(target, &chosen));
+        assert_eq!(state.status().unwrap().kind, StatusKind::Error);
+
+        // Another tab has a row with the same key.
+        let editor = state.editor_mut().unwrap();
+        editor.add_subprofile();
+        let same = editor.tcpip_mut().run_mut().add_start().unwrap();
+        assert_eq!(same, key);
+        assert!(!state.program_chosen(target, &chosen));
+        let starts = state.editor().unwrap().tcpip().run().starts();
+        assert_eq!(starts[0].path, "");
     }
 
     #[test]

@@ -12,7 +12,10 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
-use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{
+    AnyElement, Context, IntoElement as _, ParentElement as _, PathPromptOptions, Styled as _,
+    Window, div, px,
+};
 use netmorph_core::programs::{DEFAULT_GRACE_SECONDS, WindowState};
 use netmorph_core::script::{DEFAULT_TIMEOUT_SECONDS, ScriptLanguage, ScriptTime};
 use netmorph_ui::{RowKey, RunField, RunSetting, TcpipField, TcpipForm};
@@ -262,6 +265,45 @@ impl MainView {
         body
     }
 
+    /// Asks for the program or document of a program to start and enters its
+    /// full path. Every file type can be chosen.
+    fn choose_program(&mut self, key: RowKey, window: &Window, cx: &mut Context<Self>) {
+        let Some(target) = self.state.program_target(key) else {
+            return;
+        };
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Select".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = match chosen.await {
+                // The user chose no file.
+                Err(_) | Ok(Ok(None)) => return,
+                Ok(Err(error)) => Err(error.to_string()),
+                Ok(Ok(Some(paths))) => {
+                    let Some(path) = paths.into_iter().next() else {
+                        return;
+                    };
+                    Ok(path.display().to_string())
+                }
+            };
+            let _ = this.update_in(cx, |view, window, cx| {
+                if view.state.program_chosen(target, &result)
+                    && let Ok(path) = result
+                    && let Some(input) = view.tcpip_input(TcpipField::Run(RunField::StartPath(key)))
+                {
+                    input
+                        .clone()
+                        .update(cx, |input, cx| input.set_value(path, window, cx));
+                }
+                view.flush(cx);
+            });
+        })
+        .detach();
+    }
+
     /// Panel of the programs to start.
     pub(super) fn render_start_programs_panel(
         &self,
@@ -336,6 +378,18 @@ impl MainView {
                             .gap_2()
                             .items_center()
                             .child(self.tcpip_field_input(form, path, None))
+                            .child(
+                                div().flex_none().child(
+                                    Button::new(("choose-start", field_key))
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::FolderOpen)
+                                        .tooltip("Choose a program or document")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.choose_program(key, window, cx);
+                                        })),
+                                ),
+                            )
                             .child(
                                 div().flex_none().child(
                                     Button::new(("remove-start", field_key))

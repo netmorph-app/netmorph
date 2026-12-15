@@ -149,6 +149,7 @@ Applies equally to `script-after`. `language` `batch` (default) or `powershell`;
 - `ShellExecuteExW` (not `CreateProcessW`: it knows neither elevation nor documents) with `SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI` on its own thread with COM in the STA; window `SW_SHOWNORMAL`, `SW_SHOWMINNOACTIVE`, `SW_SHOWMAXIMIZED`, `SW_HIDE`.
 - Without `elevated` the default verb, with `elevated` `runas`; declined (`ERROR_CANCELLED`): `the administrator rights were declined`.
 - Each program is tried in list order; the step takes the most severe result.
+- The folder button next to the path opens the file dialog of Windows for every file type and enters the full path (`MainWindowState::program_chosen`), canceling changes nothing. A shortcut enters its target, without its arguments. Names in the search path and environment variables are typed. If the editor shows a new state of the profile when the dialog ends, the path is not entered and the status line says so.
 
 | Action | Status | Message |
 |---|---|---|
