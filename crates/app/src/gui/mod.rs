@@ -67,9 +67,9 @@ const WINDOW_SIZE: Size<Pixels> = size(px(1100.), px(720.));
 /// The main window does not get smaller than this.
 const WINDOW_MIN_SIZE: Size<Pixels> = size(px(760.), px(480.));
 
-/// Room left around the content for the title bar and the frame, which
-/// Windows adds to the size GPUI asks for.
-const WINDOW_FRAME: Size<Pixels> = size(px(32.), px(64.));
+/// Room left around the window for the frame, which Windows adds to the size
+/// GPUI asks for.
+const WINDOW_FRAME: Size<Pixels> = size(px(32.), px(32.));
 
 /// Attaches to the console of the starting process when the program got
 /// arguments, so that `--version` and `--help` print there. Without a console
@@ -259,7 +259,10 @@ fn open_main_window(
         focus: show,
         window_min_size: Some(WINDOW_MIN_SIZE),
         titlebar: Some(TitlebarOptions {
+            // Not drawn: the title bar shows the wordmark. Taskbar, Alt+Tab,
+            // Task Manager and screen readers use this text.
             title: Some(netmorph_core::PRODUCT_NAME.into()),
+            appears_transparent: true,
             ..Default::default()
         }),
         ..Default::default()

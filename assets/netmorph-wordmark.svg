@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="326" viewBox="0 0 1420 326">
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="22" viewBox="0 0 1420 326">
   <!--
   SPDX-FileCopyrightText: 2026 Christopher Anders
   SPDX-License-Identifier: GPL-2.0-or-later
 
   netmorph wordmark for light backgrounds: the mark of netmorph.svg as the
-  N, the other letters drawn as lines of the same width.
+  N, the other letters drawn as lines of the same width. Width and height
+  are the size in the title bar, for which GPUI renders the image.
   -->
   <defs>
     <linearGradient id="tone" gradientUnits="userSpaceOnUse" x1="46" y1="0" x2="210" y2="0">

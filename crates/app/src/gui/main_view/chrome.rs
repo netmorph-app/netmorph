@@ -6,16 +6,19 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Selectable as _, Sizable as _, TitleBar, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, img, px,
 };
 use netmorph_protocol::message::LogLevel;
 use netmorph_ui::{Answer, Area, HintKind, StatusKind};
 
 use super::MainView;
+use crate::gui::assets;
 
 /// Symbol of an area in the bar.
 fn area_icon(area: Area) -> IconName {
@@ -30,6 +33,19 @@ fn area_icon(area: Area) -> IconName {
 }
 
 impl MainView {
+    /// Title bar with the wordmark in place of icon and window title.
+    pub(super) fn render_title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let wordmark = if cx.theme().is_dark() {
+            assets::WORDMARK_DARK
+        } else {
+            assets::WORDMARK
+        };
+        TitleBar::new()
+            // Lower by half the descender, so that the letters are centered.
+            .child(img(wordmark).relative().top(px(2.)).w(px(96.)).h(px(22.)))
+            .into_any_element()
+    }
+
     pub(super) fn render_service_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let hint = self.state.service_hint()?;
         let theme = cx.theme();

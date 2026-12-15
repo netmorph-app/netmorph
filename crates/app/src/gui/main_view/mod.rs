@@ -909,9 +909,28 @@ impl Render for MainView {
             Area::Tools => self.render_tools(cx),
             Area::Settings => self.render_settings(cx),
         };
+        // Dialogs cover the body only, so that the window can be moved and
+        // closed while one is open.
+        let body = v_flex()
+            .relative()
+            .flex_1()
+            .w_full()
+            .min_h_0()
+            .children(self.render_service_hint(cx))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .w_full()
+                    .min_h_0()
+                    .child(self.render_area_bar(cx))
+                    .child(content),
+            )
+            .child(self.render_status_bar(cx))
+            .children(self.render_activation(cx))
+            .children(self.render_import(cx))
+            .children(self.render_question(cx));
         let theme = cx.theme();
         v_flex()
-            .relative()
             .size_full()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 let keystroke = &event.keystroke;
@@ -925,18 +944,7 @@ impl Render for MainView {
             }))
             .bg(theme.background)
             .text_color(theme.foreground)
-            .children(self.render_service_hint(cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .w_full()
-                    .min_h_0()
-                    .child(self.render_area_bar(cx))
-                    .child(content),
-            )
-            .child(self.render_status_bar(cx))
-            .children(self.render_activation(cx))
-            .children(self.render_import(cx))
-            .children(self.render_question(cx))
+            .child(self.render_title_bar(cx))
+            .child(body)
     }
 }
