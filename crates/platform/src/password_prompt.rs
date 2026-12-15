@@ -19,9 +19,10 @@ pub fn read(prompt: &str) -> io::Result<String> {
     let mut stderr = io::stderr();
     write!(stderr, "{prompt}: ")?;
     stderr.flush()?;
-    let echo = EchoOff::new()?;
-    let line = read_line(&mut stdin.lock());
-    drop(echo);
+    let line = {
+        let _echo = EchoOff::new()?;
+        read_line(&mut stdin.lock())
+    };
     // The line break of the user was not shown either.
     writeln!(stderr)?;
     line
