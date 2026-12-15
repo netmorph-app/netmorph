@@ -334,4 +334,4 @@ General interaction patterns are allowed (area bar, tree with editor, tab per su
 - The title bar keeps the theme from program start.
 - Activation dialog without keyboard operation (Escape, Enter), message of a step not copyable, no time limit for user steps.
 - Tray icon without keyboard operation (Enter, Shift+F10), because `tray-icon` does not set `NOTIFYICON_VERSION_4`. Double-click entry not bold, because `muda` has no default entry. If the system scaling changes, Windows scales the icon until restart.
-- Open: compact mode (R-47), translation (R-45), permissions per operation (R-42), logo with lettering (R-48).
+- Open: compact mode (R-47), translation (R-45), permissions per operation (R-42), logo with lettering.

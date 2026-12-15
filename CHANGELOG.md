@@ -1,0 +1,20 @@
+<!--
+SPDX-FileCopyrightText: 2026 Christopher Anders
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+
+# Changelog
+
+Changes that users notice, newest version first, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/); below 1.0, a minor version may change behavior. The section of a version becomes the text of its release ([releases](docs/development.md#releases)).
+
+## [Unreleased]
+
+### Added
+
+- Profiles in a tree with groups and subprofiles per adapter, activation from the main window, the tray, the command line and shortcuts, reading the current settings of the computer into a profile, export and import.
+- Settings for IPv4, IPv6, DNS, WINS, routes, adapter state, driver properties, MAC address, protocol bindings, network category and hosts file.
+- Wi-Fi: scan, Windows Wi-Fi profiles, connecting through a profile, quick connection from the tray, switching to the strongest access point, radio off while a LAN cable is plugged in.
+- Network drives, default printer, proxy of the user and WinHTTP proxy, scripts and programs.
+- Automatic activation by conditions, also before sign-in.
+- Adapter details, console for network commands and network scanner.
+- Setup with service, app and command line.

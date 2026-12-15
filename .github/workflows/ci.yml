@@ -9,6 +9,7 @@
 # on GitHub-hosted Windows Server 2025 runners (build 26100, same kernel as
 # Windows 11 24H2): Clippy and tests with the Windows code paths, the release
 # binaries, the user interface included, and the setup with its smoke test.
+# A tag v<version> additionally creates a draft release with the setup.
 
 name: ci
 
@@ -164,28 +165,25 @@ jobs:
           $time = Measure-Command { cargo build --workspace --release --locked | Out-Host }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "Release build: {0:n0} s" -f $time.TotalSeconds
-      - name: Collect binaries
+      - name: Show program sizes
         run: |
-          New-Item -ItemType Directory -Force artifacts/bin | Out-Null
           foreach ($name in "netmorph.exe", "netmorph-service.exe", "netmorph-app.exe") {
-            $file = Get-Item "target\release\$name"
-            "{0}: {1:n1} MiB" -f $name, ($file.Length / 1MB)
-            Copy-Item $file artifacts/bin/
+            "{0}: {1:n1} MiB" -f $name, ((Get-Item "target\release\$name").Length / 1MB)
           }
-      # The repository variable NETMORPH_SOURCE_URL names the source code in
-      # the license notice of the setup, see docs/installer.md.
+      # The license notice names the repository of the run, also in a fork.
       - name: Build setup
         env:
           NETMORPH_TOOLS_DIR: ${{ runner.temp }}\tools
-          NETMORPH_SOURCE_URL: ${{ vars.NETMORPH_SOURCE_URL }}
+          NETMORPH_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
         run: ./scripts/Build-Installer.ps1 -SkipBuild
       # Installs, reinstalls and uninstalls the setup on the fresh VM.
       - name: Test setup
         run: ./scripts/Test-Installer.ps1
+      # The staging folder: programs together with their license texts.
       - uses: actions/upload-artifact@v7
         with:
           name: netmorph-${{ github.sha }}
-          path: artifacts/bin/
+          path: artifacts/installer/staging/
           retention-days: 14
       - uses: actions/upload-artifact@v7
         with:
@@ -198,3 +196,32 @@ jobs:
           name: netmorph-setup-logs-${{ github.sha }}
           path: artifacts/installer/logs/
           retention-days: 14
+
+  # --- Release -------------------------------------------------------------
+
+  # Creates a draft; it is published by hand, see docs/development.md#releases.
+  release:
+    needs: [linux-check, linux-deny, linux-reuse, windows-build]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: netmorph-setup-${{ github.sha }}
+          path: release
+      - name: Write release notes
+        run: ./scripts/release-notes.sh "$TAG" > notes.md
+      - name: Create draft release
+        run: |
+          version="${TAG#v}"
+          setup="netmorph-$version-setup.exe"
+          (cd release && sha256sum "$setup" > "$setup.sha256")
+          prerelease=()
+          if [[ "$version" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --draft --verify-tag --title "netmorph $version" --notes-file notes.md "${prerelease[@]}" "release/$setup" "release/$setup.sha256"

@@ -68,7 +68,9 @@ function Test-Installed([string] $step) {
         Assert-That ($service.PathName -eq "`"$installDir\netmorph-service.exe`"") "service runs from Program Files ($($service.PathName))"
     }
     Assert-That (Test-Path "$installDir\netmorph-app.exe") 'app is installed'
-    Assert-That (Test-Path "$installDir\LICENSE.txt") 'license text is installed'
+    foreach ($file in 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt', 'RUST-LIBRARY-LICENSES.html') {
+        Assert-That (Test-Path "$installDir\$file") "$file is installed"
+    }
     Assert-That (Test-OnPath) 'program folder is on the system PATH'
     Assert-That (Test-Path $shortcut) 'start menu shortcut exists'
 

@@ -8,14 +8,19 @@ version.
 
 netmorph is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
-PARTICULAR PURPOSE. See the GNU General Public License below for more details.
+PARTICULAR PURPOSE. See the GNU General Public License for more details; its
+versions 2 and 3 are below.
 
 The programs contain libraries of other authors under licenses compatible with
-the GNU General Public License version 3.
+the GNU General Public License version 3. Some of them are compatible with
+version 3 only, so the programs as a whole are distributed under version 3. The
+license texts are in THIRD-PARTY-LICENSES.txt and RUST-LIBRARY-LICENSES.html in
+the program folder.
 
 Source code
 -----------
 
+The complete source code of this version is available at
 @SOURCE@
 
 This setup was built from commit @COMMIT@.

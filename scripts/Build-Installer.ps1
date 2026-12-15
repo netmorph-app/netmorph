@@ -19,8 +19,8 @@
 
 .PARAMETER SourceUrl
     Where the source code of the build can be found, shown in the license notice of the setup.
-    Default: environment variable NETMORPH_SOURCE_URL. Without it the notice offers the source code on
-    request.
+    Default: environment variable NETMORPH_SOURCE_URL, otherwise the public repository. A build from
+    changed source code needs the address of that source code.
 
 .PARAMETER SkipBuild
     Takes the programs from the last release build instead of running cargo.
@@ -43,11 +43,14 @@ $InnoVersion = '7.1.1'
 $InnoUrl = "https://github.com/jrsoftware/issrc/releases/download/is-$($InnoVersion -replace '\.', '_')/innosetup-$InnoVersion-x64.exe"
 $InnoSha256 = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
 
+$DefaultSourceUrl = 'https://github.com/netmorph-app/netmorph'
+
 $Programs = 'netmorph-app.exe', 'netmorph.exe', 'netmorph-service.exe'
 
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 $OutputDir = [IO.Path]::GetFullPath($OutputDir, $root)
+if (-not $SourceUrl) { $SourceUrl = $DefaultSourceUrl }
 $ToolsDir = if ($ToolsDir) { [IO.Path]::GetFullPath($ToolsDir, $root) } else { Join-Path $root '.tools' }
 
 function Get-InnoSetupCompiler {
@@ -85,21 +88,17 @@ function Get-Commit {
     return $commit
 }
 
-# License notice of installer/license-notice.txt followed by the GPL, with Windows line endings for the
-# information page of Setup.
+# License notice of installer/license-notice.txt followed by GPL-2.0 and GPL-3.0, with Windows line endings
+# for the information page of Setup. The text of GPL-3.0 comes with the Rust toolchain.
 function New-LicenseFile([string] $path, [string] $version) {
-    $source = if ($SourceUrl) {
-        "The complete source code of this version is available at $SourceUrl."
-    }
-    else {
-        'The complete source code of this version is available from the copyright holder on request.'
-    }
     $notice = (Get-Content installer/license-notice.txt -Raw).
         Replace('@VERSION@', $version).
         Replace('@COMMIT@', (Get-Commit)).
-        Replace('@SOURCE@', $source)
-    $text = $notice + (Get-Content LICENSES/GPL-2.0-or-later.txt -Raw)
-    [IO.File]::WriteAllText($path, ($text -replace '\r?\n', "`r`n"))
+        Replace('@SOURCE@', $SourceUrl)
+    $gpl3 = Join-Path (rustc --print sysroot) 'share/doc/rust/licenses/GPL-3.0-or-later.txt'
+    $text = $notice + (Get-Content LICENSES/GPL-2.0-or-later.txt -Raw) + "`n`n" + (Get-Content $gpl3 -Raw)
+    # With a byte order mark: without one Setup reads the file in the code page of the system.
+    [IO.File]::WriteAllText($path, ($text -replace '\r?\n', "`r`n"), [Text.UTF8Encoding]::new($true))
 }
 
 $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
@@ -121,6 +120,7 @@ foreach ($program in $Programs) {
     Copy-Item (Join-Path $release $program) $staging
 }
 New-LicenseFile (Join-Path $staging 'LICENSE.txt') $version
+& (Join-Path $PSScriptRoot 'Export-ThirdPartyLicenses.ps1') -OutputDir $staging
 
 & $iscc "/DAppVersion=$version" "/DFileVersion=$fileVersion" "/DStagingDir=$staging" "/O$OutputDir" '/Qp' installer/netmorph.iss
 

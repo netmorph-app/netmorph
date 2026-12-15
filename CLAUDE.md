@@ -9,14 +9,14 @@ Guidance for Claude Code in this repository.
 
 ## Project
 
-netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …) on Windows 11 24H2 and later. GPL-2.0-or-later, private project.
+netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …) on Windows 11 24H2 and later. GPL-2.0-or-later.
 
 - Planning only in the issues: work packages R-01 to R-48 with the label `rust`, milestones R0–R7. The acceptance criteria are the measure. Effort: S up to 2 days, M up to 1 week, L more.
 - Network settings that are used often come first, convenience features last.
 
 ## Status
 
-R-01 to R-25 and R-29 to R-39 are done. Open work is in the issues, details in the reference of the topic.
+R-01 to R-25, R-29 to R-39 and R-48 are done. Open work is in the issues, details in the reference of the topic.
 
 ## Documentation
 
@@ -32,7 +32,7 @@ Read the reference of a topic before working on it. New behavior goes into the s
 | [automation.md](docs/automation.md) | Conditions, engine, activation before sign-in |
 | [user-interface.md](docs/user-interface.md) | Main window, profile tree, activation dialog, tray, icon |
 | [tools.md](docs/tools.md) | Adapter details, console |
-| [development.md](docs/development.md) | Commands, tests, workflow, CI |
+| [development.md](docs/development.md) | Commands, tests, workflow, CI, releases |
 | [service.md](docs/service.md), [command-line.md](docs/command-line.md), [installer.md](docs/installer.md) | Operating the service, command line, setup |
 
 ## Commands
@@ -81,7 +81,7 @@ Activation is described in [activation](docs/architecture.md#activation-sequence
 - **Dependencies only with a compatible license**, `cargo deny check` green. New licenses in `deny.toml` only after checking them against GPL-2.0-or-later; GPL-2.0-only is incompatible with Apache-2.0 (GPUI).
 - **Platform neutral:** `core`, `protocol` and `ui` without system access and without `unsafe`. System access only in `netmorph-platform` and the programs, behind `#[cfg(windows)]`, every function with a counterpart in `unsupported.rs`. Workspace and tests run on Linux.
 - **`unsafe` with a `// SAFETY:` comment.**
-- **No internal infrastructure in the repository:** no computer names, IP addresses, credentials or domains in code, docs, issues or commit messages. Former servers and platforms are not named. No company: publisher and copyright holder is Christopher Anders.
+- **No internal infrastructure in the repository:** no computer names, IP addresses, credentials or domains of real networks in code, docs, issues or commit messages. Publisher and copyright holder is Christopher Anders.
 - **Version numbers:** `PROTOCOL_VERSION` (`crates/protocol/src/lib.rs`) on every change to a message, `SCHEMA_VERSION` (`crates/core/src/format.rs`) on every change to the profile format. Reshaped content needs a `Migration` ([format change](docs/profile-store.md#format-change)).
 - **Keep the docs current:** a work package describes its behavior in the reference of its topic and adds components, setting types and commands to `architecture.md`, `development.md` and `command-line.md`. In this file only "Status" changes and what applies to all.
 - **Guard rails:** the user interface runs without administrator rights; the service makes the system changes over a named pipe with an ACL, accepts only messages from `netmorph-protocol` and runs no programs or scripts of the user. What belongs to the user profile (`HKCU`, credentials, drive letters, printers, proxy, scripts) runs in the user process. Shared resources (hosts file, routes, network drives, radios) are changed only in entries netmorph created; netmorph keeps a list per resource. Secrets live in the Credential Manager, never in plain text or an export (`SettingKind::remove_secrets`).
@@ -93,9 +93,10 @@ Details in [development.md](docs/development.md#workflow).
 
 - One issue, one branch from the current `main` (`<number>-<short-description>`), one pull request to `main` with `Closes #<number>`. Repository `netmorph-app/netmorph` on GitHub, CI with GitHub Actions ([CI](docs/development.md#ci)).
 - Before every push run formatting, Clippy, tests, `cargo deny check` and `reuse lint` locally. Red is not pushed.
-- `gh pr create --base main`. Until publication (R-48) there is no branch protection and no auto-merge: start `gh pr checks <PR> --watch --fail-fast && gh pr merge <PR> --merge --delete-branch` in the background, then continue with the next issue. If the CI fails, fix it on the same branch.
+- `gh pr create --base main`, then `gh pr merge <PR> --auto --merge`: GitHub merges once the required checks are green. Continue with the next issue; if the CI fails, fix it on the same branch. Pull requests from forks only after a review.
+- A change that users notice gets a line under "Unreleased" in `CHANGELOG.md`. Releases: tag `v<version>` ([releases](docs/development.md#releases)), only on request.
 - If two open pull requests raise the same version number: merge them one after the other and raise it again in the second after the rebase.
-- From publication on: when a CI job is added or renamed, adjust the required checks in the same pull request ([branch protection](docs/development.md#branch-protection)).
+- When a CI job is added or renamed, adjust the required checks in the same pull request ([branch protection](docs/development.md#branch-protection)).
 
 ## Language
 
