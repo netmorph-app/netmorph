@@ -373,7 +373,10 @@ impl Shell {
             .unwrap_or(false)
     }
 
+    /// Shows the main window with the profiles as they are now. Windows may
+    /// refuse to activate it, so they are read here as well.
     fn show_main(&mut self, cx: &mut Context<Self>) {
+        self.main.update(cx, |main, cx| main.reload_profiles(cx));
         let _ = self
             .main_window
             .update(cx, |_, window, _| window_visibility::show(window));

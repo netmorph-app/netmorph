@@ -320,6 +320,12 @@ impl MainView {
                     cx.notify();
                 }
             }),
+            // Another client may have changed the profiles in the meantime.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.reload_profiles(cx);
+                }
+            }),
         ];
         let (console_inputs, console_subscriptions) = console::inputs(window, cx);
         subscriptions.extend(console_subscriptions);
@@ -472,7 +478,7 @@ impl MainView {
         }
     }
 
-    /// Reads the profiles again, for the tray menu.
+    /// Reads the profiles again, for the tray menu and the window.
     pub fn reload_profiles(&mut self, cx: &mut Context<Self>) {
         self.state.reload_profiles();
         self.flush(cx);

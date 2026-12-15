@@ -407,6 +407,8 @@ enum Pending {
     SelectNew(ItemId),
     /// Select profiles just added.
     SelectAdded(Vec<ItemId>),
+    /// Close the editor, whose profile was just deleted.
+    CloseEditor,
     /// Select a group and show its name as input field.
     RenameGroup(ItemId),
     Area(Area),
@@ -881,9 +883,10 @@ impl MainWindowState {
         self.profiles_error.as_deref()
     }
 
-    /// Reads the profiles again, e.g. when the pointer rests on the tray
-    /// icon, so that the menu also shows profiles changed elsewhere. Without
-    /// a service it is checked again instead.
+    /// Reads the profiles again when the window comes to the front or the
+    /// pointer rests on the tray icon, so that tree and menu also show
+    /// profiles changed by another client. Without a service it is checked
+    /// again instead.
     pub fn reload_profiles(&mut self) {
         match self.service {
             ServiceStatus::Available { .. } => {
@@ -899,9 +902,11 @@ impl MainWindowState {
         }
     }
 
-    /// Takes a new state of the profiles. An editor whose profile is gone
-    /// closes; one without changes shows the new saved state.
+    /// Takes a new state of the profiles. An editor without changes shows
+    /// the new saved state or closes if its profile is gone. One with
+    /// changes stays; saving adds a profile that is gone again.
     fn take_data(&mut self, data: ProfileData) {
+        let had_profile = self.has_edited_profile();
         self.profiles.set_data(data);
         if self
             .renaming_group
@@ -913,14 +918,44 @@ impl MainWindowState {
             return;
         };
         match self.profiles.find(editor.id()) {
+            None if editor.is_dirty() => {
+                if had_profile {
+                    self.status = Some(Status::new(
+                        StatusKind::Warning,
+                        format!(
+                            "\"{}\" was deleted elsewhere, save to add it again",
+                            editor.saved().name
+                        ),
+                    ));
+                }
+            }
             None => {
                 self.editor = None;
             }
             Some(saved) if !editor.is_dirty() && saved != editor.saved() => {
-                *editor = ProfileEditor::new(saved.clone());
+                editor.saved_as(saved.clone());
             }
             Some(_) => {}
         }
+    }
+
+    /// Whether the profile in the editor is among the profiles read last.
+    fn has_edited_profile(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|editor| self.profiles.find(editor.id()).is_some())
+    }
+
+    /// Whether deleting the items deletes the profile in the editor.
+    fn deletes_edited_profile(&self, items: &[ItemId]) -> bool {
+        let mut item = self.editor.as_ref().map(ProfileEditor::id);
+        while let Some(id) = item {
+            if items.contains(&id) {
+                return true;
+            }
+            item = self.profiles.parent_of(id).flatten();
+        }
+        false
     }
 
     /// Opens the editor for the profile selected alone, keeps it for the
@@ -1558,7 +1593,10 @@ impl MainWindowState {
         match result {
             Ok(data) => {
                 self.take_data(data);
-                self.sync_editor();
+                // Changes to a profile deleted elsewhere stay in the editor.
+                if !self.is_dirty() || self.has_edited_profile() {
+                    self.sync_editor();
+                }
                 self.status = done;
                 if let Some(then) = then {
                     self.run(then);
@@ -1656,10 +1694,16 @@ impl MainWindowState {
         }
     }
 
-    /// The user dropped the changes.
+    /// The user dropped the changes. The editor shows the profile as read
+    /// last and closes if another client deleted it.
     pub fn discard(&mut self) {
-        if let Some(editor) = &mut self.editor {
-            editor.discard();
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        match self.profiles.find(editor.id()) {
+            Some(saved) if saved != editor.saved() => editor.saved_as(saved.clone()),
+            Some(_) => editor.discard(),
+            None => self.sync_editor(),
         }
     }
 
@@ -1675,6 +1719,12 @@ impl MainWindowState {
                     editor.saved_as(saved.clone());
                 }
                 self.take_data(data);
+                // A profile deleted elsewhere is back in the tree.
+                if self.profiles.selection().is_empty()
+                    && let Some(editor) = &self.editor
+                {
+                    self.profiles.select_only(&[editor.id()]);
+                }
                 // What runs next may replace the message with its own.
                 self.status = Some(Status::new(StatusKind::Success, "Profile saved"));
                 if let Some(then) = then {
@@ -2044,9 +2094,12 @@ impl MainWindowState {
                     "Delete group" => "Group deleted",
                     _ => "Deleted",
                 };
+                let then = self
+                    .deletes_edited_profile(&items)
+                    .then_some(Pending::CloseEditor);
                 self.change(
                     TreeChange::DeleteItems(items),
-                    None,
+                    then,
                     Status::new(StatusKind::Success, done),
                 );
             }
@@ -2085,7 +2138,10 @@ impl MainWindowState {
             | Pending::Paste(..)
             | Pending::Import
             | Pending::Quit => true,
-            Pending::SelectNew(_) | Pending::SelectAdded(_) | Pending::Activate => false,
+            Pending::SelectNew(_)
+            | Pending::SelectAdded(_)
+            | Pending::CloseEditor
+            | Pending::Activate => false,
         };
         if leaves && let Some(editor) = self.editor.as_ref().filter(|e| e.is_dirty()) {
             let profile = editor.saved().name.clone();
@@ -2111,6 +2167,7 @@ impl MainWindowState {
                 self.profiles.select_only(&ids);
                 self.sync_editor();
             }
+            Pending::CloseEditor => self.sync_editor(),
             Pending::RenameGroup(id) => {
                 if self.profiles.find_group(id).is_some() {
                     self.profiles.select_only(&[id]);
@@ -2300,7 +2357,7 @@ fn renew_ids(profile: &mut Profile) {
 mod tests {
     use super::*;
     use netmorph_core::ipv4::Mode;
-    use netmorph_core::profile::{ProfileDocument, ProfileGroup};
+    use netmorph_core::profile::{ProfileDocument, ProfileGroup, Subprofile};
     use netmorph_core::setting::SettingKind;
     use netmorph_protocol::message::{StepReport, StoreState};
 
@@ -2773,9 +2830,7 @@ mod tests {
     fn capture_goes_to_the_tab_it_was_started_for() {
         let mut profile = Profile::new("Two adapters");
         for name in ["LAN", "WLAN"] {
-            profile
-                .subprofiles
-                .push(netmorph_core::profile::Subprofile::new(name));
+            profile.subprofiles.push(Subprofile::new(name));
         }
         let id = profile.id;
         let mut document = ProfileDocument::default();
@@ -2940,9 +2995,7 @@ mod tests {
         );
         assert!(state.is_capturing());
         let mut profile = Profile::new("Current settings");
-        profile
-            .subprofiles
-            .push(netmorph_core::profile::Subprofile::new("Ethernet"));
+        profile.subprofiles.push(Subprofile::new("Ethernet"));
         let entry = CaptureEntry {
             subprofile: "Ethernet".to_owned(),
             kind: "ipv4",
@@ -2968,15 +3021,141 @@ mod tests {
     }
 
     #[test]
-    fn reload_keeps_changes_and_closes_a_deleted_profile() {
+    fn profiles_changed_by_another_client_keep_selection_and_changes() {
         let (mut state, first, _) = editing();
         change(&mut state);
+        state.take_effects();
+        state.reload_profiles();
+        assert_eq!(state.take_effects(), [Effect::LoadProfiles]);
         let mut document = state.profiles.document().cloned().unwrap();
         document.profiles[1].name = "Office 2".to_owned();
-        state.profiles_loaded(Ok(document.clone().into()));
+        let mut group = ProfileGroup::new("Imported");
+        group.profiles.push(Profile::new("Plant"));
+        document.add_group(None, group).unwrap();
+        state.profiles_loaded(Ok(document.into()));
+        for name in ["Imported", "Plant", "Office 2"] {
+            row(&state, name);
+        }
+        assert_eq!(state.profiles().selected_profile(), Some(first));
         assert!(state.is_dirty());
+        assert!(state.editor().unwrap().ipv4().apply());
+        assert_eq!(state.status(), None);
+    }
+
+    #[test]
+    fn an_editor_without_changes_follows_another_client() {
+        let (mut state, first, _) = editing();
+        let mut document = state.profiles.document().cloned().unwrap();
+        document.profiles[0].subprofiles = vec![Subprofile::new("LAN"), Subprofile::new("WLAN")];
+        state.profiles_loaded(Ok(document.clone().into()));
+        state.select_tab(1);
+        let generation = state.editor().unwrap().generation();
+        document.profiles[0].name = "DHCP 2".to_owned();
+        state.profiles_loaded(Ok(document.clone().into()));
+        let editor = state.editor().unwrap();
+        assert_eq!(editor.name(), "DHCP 2");
+        assert_eq!(editor.selected_tab(), 1);
+        // The view refills its fields only for another generation.
+        assert!(editor.generation() > generation);
+        assert!(!state.is_dirty());
+
         document.profiles.retain(|profile| profile.id != first);
         state.profiles_loaded(Ok(document.into()));
+        assert!(state.editor().is_none());
+        assert_eq!(state.status(), None);
+    }
+
+    #[test]
+    fn discard_shows_what_another_client_saved() {
+        let (mut state, ..) = editing();
+        change(&mut state);
+        let mut document = state.profiles.document().cloned().unwrap();
+        document.profiles[0].name = "DHCP 2".to_owned();
+        state.profiles_loaded(Ok(document.into()));
+        assert_eq!(state.editor().unwrap().name(), "DHCP");
+        state.discard();
+        assert_eq!(state.editor().unwrap().name(), "DHCP 2");
+        assert!(!state.editor().unwrap().ipv4().apply());
+        assert!(!state.is_dirty());
+    }
+
+    /// An editor with changes whose profile another client deleted.
+    fn deleted_elsewhere() -> (MainWindowState, ItemId, ItemId) {
+        let (mut state, first, second) = editing();
+        change(&mut state);
+        let mut document = state.profiles.document().cloned().unwrap();
+        document.remove_items(&[first]).unwrap();
+        state.profiles_loaded(Ok(document.into()));
+        assert!(state.is_dirty());
+        assert!(state.profiles().selection().is_empty());
+        assert_eq!(state.detail(), Detail::Editor);
+        assert_eq!(
+            state.status().unwrap().text,
+            "\"DHCP\" was deleted elsewhere, save to add it again"
+        );
+        state.take_effects();
+        (state, first, second)
+    }
+
+    #[test]
+    fn changes_to_a_profile_deleted_elsewhere_can_be_saved() {
+        let (mut state, first, _) = deleted_elsewhere();
+        assert!(state.can_save());
+        state.save();
+        assert_eq!(complete_save(&mut state).id, first);
+        assert_eq!(state.profiles().selected_profile(), Some(first));
+        assert!(!state.is_dirty());
+        assert_eq!(state.status().unwrap().text, "Profile saved");
+    }
+
+    #[test]
+    fn discarding_a_profile_deleted_elsewhere_closes_the_editor() {
+        let (mut state, ..) = deleted_elsewhere();
+        state.discard();
+        assert!(state.editor().is_none());
+
+        let (mut state, _, second) = deleted_elsewhere();
+        state.request_select(second);
+        assert!(matches!(state.question(), Some(Question::Leave { .. })));
+        state.answer(Answer::Discard);
+        assert_eq!(state.editor().unwrap().id(), second);
+    }
+
+    #[test]
+    fn a_change_of_the_tree_keeps_changes_to_a_profile_deleted_elsewhere() {
+        let (mut state, first, second) = deleted_elsewhere();
+        state.request_delete(second);
+        state.answer(Answer::Delete);
+        complete_change(&mut state);
+        assert!(state.is_dirty());
+        assert_eq!(state.editor().unwrap().id(), first);
+    }
+
+    #[test]
+    fn deleting_a_profile_with_changes_closes_the_editor() {
+        let (mut state, first, _) = editing();
+        change(&mut state);
+        state.request_delete(first);
+        state.answer(Answer::Delete);
+        complete_change(&mut state);
+        assert!(state.editor().is_none());
+        assert_eq!(state.status().unwrap().text, "Profile deleted");
+
+        // The same with the group the profile is in.
+        let mut state = connected();
+        let mut group = ProfileGroup::new("Plant");
+        group.profiles.push(Profile::new("Line"));
+        let (group_id, line) = (group.id, group.profiles[0].id);
+        state.profiles_loaded(Ok(ProfileDocument {
+            groups: vec![group],
+            profiles: Vec::new(),
+        }
+        .into()));
+        state.request_select(line);
+        change(&mut state);
+        state.request_delete(group_id);
+        state.answer(Answer::Delete);
+        complete_change(&mut state);
         assert!(state.editor().is_none());
     }
 
