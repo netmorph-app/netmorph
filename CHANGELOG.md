@@ -18,3 +18,4 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - Automatic activation by conditions, also before sign-in.
 - Adapter details, console for network commands and network scanner.
 - Setup with service, app and command line.
+- Title bar with the netmorph wordmark, light or dark like Windows.
