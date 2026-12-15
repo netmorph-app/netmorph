@@ -14,6 +14,7 @@ mod adapters;
 mod automation;
 mod automation_overview;
 mod chrome;
+mod connections;
 mod console;
 mod driver;
 mod drives;
@@ -39,9 +40,9 @@ use std::time::Duration;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
+    AnyWindowHandle, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Styled as _,
-    Subscription, UniformListScrollHandle, Window,
+    Subscription, Task, UniformListScrollHandle, Window,
 };
 use netmorph_core::log::LogEntry;
 use netmorph_core::preferences::{AutomationNotice, TrayAction, UserPreferences};
@@ -58,7 +59,7 @@ use super::adapter_details::DetailsResult;
 use super::adapters::AdapterResult;
 use super::capture::{self, Captured};
 use super::console::ConsoleWorker;
-use super::scanner::{ScannerWorker, VendorJob};
+use super::scanner::ScannerWorker;
 use super::service::{Job, Reply};
 
 /// Channels to the threads that do the work of the window.
@@ -79,6 +80,8 @@ pub struct Workers {
     pub console: ConsoleWorker,
     /// Scans and the vendor list of the network scanner.
     pub scanner: ScannerWorker,
+    /// Requests to read the connections of the computer.
+    pub connections: async_channel::Sender<()>,
 }
 
 /// A text field of the tab shown.
@@ -126,6 +129,8 @@ pub enum MainViewEvent {
 
 /// View of the main window.
 pub struct MainView {
+    /// The window this view fills.
+    window: AnyWindowHandle,
     state: MainWindowState,
     workers: Workers,
     adapter_requests: async_channel::Sender<()>,
@@ -182,6 +187,10 @@ pub struct MainView {
     console_scroll: UniformListScrollHandle,
     /// Fields of the form of the network scanner.
     scanner_inputs: scanner::ScannerInputs,
+    /// Filter of the connection monitor.
+    connections_filter: Entity<InputState>,
+    /// Reads the connections again while their tab is shown.
+    connections_watch: Option<Task<()>>,
     /// The area of the last flush, to notice when an area is entered.
     shown_area: Area,
     _subscriptions: Vec<Subscription>,
@@ -331,6 +340,8 @@ impl MainView {
         subscriptions.extend(console_subscriptions);
         let (scanner_inputs, scanner_subscriptions) = scanner::inputs(window, cx);
         subscriptions.extend(scanner_subscriptions);
+        let (connections_filter, filter_subscription) = connections::filter_input(window, cx);
+        subscriptions.push(filter_subscription);
         let preferences_path = netmorph_platform::preferences_path()
             .inspect_err(|error| eprintln!("netmorph-app: no preferences file: {error}"))
             .ok();
@@ -364,6 +375,7 @@ impl MainView {
         .with_tree_view(sort, collapsed)
         .with_scanner_favorites(favorites);
         Self {
+            window: window.window_handle(),
             state,
             adapter_requests: workers.adapters.clone(),
             workers,
@@ -403,6 +415,8 @@ impl MainView {
             console_inputs,
             console_scroll: UniformListScrollHandle::new(),
             scanner_inputs,
+            connections_filter,
+            connections_watch: None,
             shown_area: Area::default(),
             _subscriptions: subscriptions,
         }
@@ -631,13 +645,7 @@ impl MainView {
                     self.scan_wifi(cx);
                     self.load_wifi_profiles(cx);
                 }
-                // The scanner reads the vendor list the first time it shows.
-                Area::Tools
-                    if self.state.tools_tab() == netmorph_ui::ToolsTab::Scanner
-                        && self.state.scanner_mut().take_vendor_read() =>
-                {
-                    let _ = self.workers.scanner.vendors.try_send(VendorJob::Read);
-                }
+                Area::Tools => self.tools_tab_entered(cx),
                 _ => {}
             }
         }

@@ -21,6 +21,7 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - Title bar with the netmorph wordmark, light or dark like Windows.
 - The main window shows profiles changed on the command line or by another user as soon as it is opened or comes to the front. Unsaved changes stay.
 - Programs and documents to start are chosen in the file dialog of Windows or typed.
+- TCP connections, listening ports and UDP endpoints of the computer with process, addresses, state and a filter, in the tab "Connections" under "Tools".
 
 ### Fixed
 

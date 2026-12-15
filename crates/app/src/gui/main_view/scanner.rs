@@ -79,14 +79,28 @@ pub(super) fn inputs(
 }
 
 impl MainView {
-    /// Shows a tab of the area "Tools"; the scanner reads the vendor list
-    /// the first time.
-    pub(super) fn show_tools_tab(&mut self, tab: ToolsTab, cx: &mut Context<Self>) {
-        self.state.set_tools_tab(tab);
-        if tab == ToolsTab::Scanner && self.state.scanner_mut().take_vendor_read() {
-            let _ = self.workers.scanner.vendors.try_send(VendorJob::Read);
+    /// Shows a tab of the area "Tools".
+    fn show_tools_tab(&mut self, tab: ToolsTab, cx: &mut Context<Self>) {
+        if tab != self.state.tools_tab() {
+            self.state.set_tools_tab(tab);
+            self.tools_tab_entered(cx);
         }
         cx.notify();
+    }
+
+    /// A tab of the area "Tools" is shown, because it or the area was
+    /// chosen: the scanner reads the vendor list the first time, the
+    /// connection monitor starts reading.
+    pub(super) fn tools_tab_entered(&mut self, cx: &mut Context<Self>) {
+        match self.state.tools_tab() {
+            ToolsTab::Console => {}
+            ToolsTab::Scanner => {
+                if self.state.scanner_mut().take_vendor_read() {
+                    let _ = self.workers.scanner.vendors.try_send(VendorJob::Read);
+                }
+            }
+            ToolsTab::Connections => self.watch_connections(cx),
+        }
     }
 
     /// "Scan": starts the scan of the form.
@@ -256,6 +270,7 @@ impl MainView {
         let content = match tab {
             ToolsTab::Console => self.render_console(cx),
             ToolsTab::Scanner => self.render_scanner(cx),
+            ToolsTab::Connections => self.render_connections(cx),
         };
         v_flex()
             .flex_1()

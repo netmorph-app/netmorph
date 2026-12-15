@@ -17,7 +17,7 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 | Wi-Fi | Network list and Wi-Fi profiles ([wifi.md](wifi.md)) |
 | Network adapters | Adapter list with detail bar ([network.md](network.md), [tools.md](tools.md)) |
 | Automation | Overview of the automatic activation ([automation.md](automation.md)) |
-| Tools | Tabs "Console" and "Network scanner" ([tools.md](tools.md)) |
+| Tools | Tabs "Console", "Network scanner" and "Connections" ([tools.md](tools.md)) |
 | Settings | [Settings area](#settings-area) |
 
 - **Status line:** service connected or not, last message or status of the activation, "Active: <profile>, <time>" or "Last activation <status>: <profile>", "Log" on the right.

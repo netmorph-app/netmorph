@@ -18,6 +18,7 @@ mod assets;
 mod capture;
 pub mod command_line;
 mod conditions_watch;
+mod connections;
 mod console;
 mod countdown_window;
 mod info_window;
@@ -153,6 +154,7 @@ pub fn run(tray_only: bool) -> ExitCode {
             let (condition_requests, condition_results) = conditions_watch::spawn();
             let (console_worker, console_replies) = console::spawn();
             let (scanner_worker, scanner_replies) = scanner::spawn();
+            let (connection_requests, connection_results) = connections::spawn();
             let workers = Workers {
                 service: service_jobs,
                 adapters: adapter_requests,
@@ -162,6 +164,7 @@ pub fn run(tray_only: bool) -> ExitCode {
                 wifi_profiles: wifi_profile_requests,
                 console: console_worker,
                 scanner: scanner_worker,
+                connections: connection_requests,
             };
             // GPUI opens the window after this function; the rest follows once
             // it is open.
@@ -194,6 +197,7 @@ pub fn run(tray_only: bool) -> ExitCode {
                     forward(cx, &view, wifi_profile_results, MainView::set_wifi_profiles);
                     forward(cx, &view, console_replies, MainView::console_reply);
                     forward(cx, &view, scanner_replies, MainView::scanner_reply);
+                    forward(cx, &view, connection_results, MainView::set_connections);
 
                     let shell = cx.new(|cx| {
                         Shell::new(

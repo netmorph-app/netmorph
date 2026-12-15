@@ -523,6 +523,18 @@ pub(crate) mod conditions {
     }
 }
 
+pub(crate) mod connections {
+    use std::io;
+
+    use netmorph_core::connections::Connection;
+
+    pub(crate) fn read() -> io::Result<Vec<Connection>> {
+        Err(super::unsupported(
+            "reading the connections is not implemented",
+        ))
+    }
+}
+
 pub(crate) mod scanner {
     use std::io;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};

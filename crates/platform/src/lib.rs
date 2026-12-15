@@ -25,6 +25,7 @@
 //! radio of the Wi-Fi adapters, [`conditions`] reads what the conditions of
 //! the automatic activation ask for, [`sessions`] tells who is signed in,
 //! [`console`] runs the diagnostic programs of the console,
+//! [`connections`] lists the TCP connections and UDP endpoints,
 //! [`capture`] reads the state for capturing it as settings. [`client`]
 //! is the platform neutral way for the app and the command line to reach the
 //! service. The modules the service itself needs (pipe server, service
@@ -43,6 +44,7 @@ pub mod bindings;
 pub mod capture;
 pub mod client;
 pub mod conditions;
+pub mod connections;
 pub mod console;
 pub mod default_printer;
 pub mod dns;

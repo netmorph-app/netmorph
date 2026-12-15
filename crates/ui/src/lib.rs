@@ -18,6 +18,7 @@ mod automation_form;
 mod automation_overview;
 mod command;
 mod command_line;
+mod connections;
 mod console;
 mod editor;
 mod import;
@@ -64,6 +65,7 @@ pub use command_line::{
     ActivationSequence, NOTICE_TAG, ProfileResult, continues_after, exit_status, failure_notice,
     result_notice,
 };
+pub use connections::{Connections, ProtocolFilter};
 pub use console::{
     Console, ConsoleField, ConsoleLine, ConsoleProblem, ConsoleRun, ConsoleSwitch, LineKind,
     MAX_CONSOLE_LINES, MAX_RECENT_TARGETS,

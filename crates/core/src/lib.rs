@@ -21,6 +21,7 @@ pub mod clipboard;
 pub mod command_line;
 pub mod computer_settings;
 pub mod condition;
+pub mod connections;
 pub mod console;
 pub mod default_printer;
 pub mod dns;
