@@ -31,10 +31,16 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 - Local time: `netmorph_core::log::display_time` with the current offset from UTC from `netmorph_platform::utc_offset_minutes` (`GetTimeZoneInformation`).
 - **Active profile:** the one of the last activation in the log, if it ended with `succeeded` or `warning`. No separate state in the service; the log survives restarts.
 
+### Title bar
+
+- `TitleBar` of gpui-component with the [wordmark](#icon) in place of icon and title, per theme the light or dark file, embedded by `AppAssets`. Moving, double click, snap layouts and window buttons come from Windows through hit tests (`appears_transparent`).
+- The window title stays "netmorph" and is not drawn. Taskbar, Alt+Tab, Task Manager and screen readers use it.
+- Dialogs cover only the area below, so the window can be moved and closed while one is open.
+
 ### Theme and high DPI
 
 - Light or dark follows Windows, also while running (`Theme::sync_system_appearance`, `observe_window_appearance`). Colors only from the theme of gpui-component.
-- Initial size 1100 × 720, minimum size 760 × 480, logical pixels. GPUI applies the initial size as the inner size. 32 × 64 pixels stay free for border and title bar, so the window fits on 1920 × 1200 at 200 %.
+- Initial size 1100 × 720, minimum size 760 × 480, logical pixels. GPUI applies the initial size as the inner size. The title bar is part of it. 32 × 32 pixels stay free for the border, so the window fits on 1920 × 1200 at 200 %.
 - Below 900 pixels of width, "Unsaved changes" is dropped and the name field stays at least 160 pixels wide. Adapter row and cards wrap.
 - Symbols outside the default set of gpui-component are embedded individually (`icon_assets!`).
 
@@ -286,9 +292,11 @@ With Windows (`--tray`) only the tray icon, otherwise also the main window ([com
 
 ## Icon
 
-Four nodes form an "N": two vertical lines and the diagonal from the top left, the counter-diagonal interrupted at it. Gradient from blue `#1F7AD1` to cyan `#00D2FF`, visible on light (`#F3F3F3`) and dark (`#202020`) taskbar backgrounds, blue on dark about 3.6 : 1.
+Four nodes form an "N": two vertical lines and the diagonal from the top left. Gradient from blue `#1F7AD1` to cyan `#00D2FF`, visible on light (`#F3F3F3`) and dark (`#202020`) taskbar backgrounds, blue on dark about 3.6 : 1.
 
-Sources under `assets/`: `netmorph.svg` (256 × 256, from 32 pixels) and `netmorph-small.svg` (16 × 16, without counter-diagonal, lines on whole pixels, for 16 to 24 pixels, because the gaps would otherwise vanish), plus a `-problem` variant of each with a red dot `#E81123` instead of the bottom right node, separated by a gap. SPDX data of the SVG in the XML comment, ICO and PNG in `REUSE.toml`.
+Sources under `assets/`: `netmorph.svg` (256 × 256, from 32 pixels) and `netmorph-small.svg` (16 × 16, lines on whole pixels, for 16 to 24 pixels), plus a `-problem` variant of each with a red dot `#E81123` instead of the bottom right node, separated by a gap. SPDX data of the SVG in the XML comment, ICO and PNG in `REUSE.toml`.
+
+**Wordmark:** `netmorph-wordmark.svg` for light and `netmorph-wordmark-dark.svg` for dark backgrounds, at the top of the README and in the [title bar](#title-bar). Their `width` and `height` are the size in the title bar, because GPUI renders an image at twice that size and scales it without intermediate steps. The mark is the N, the other letters are lines of the same width, so no font is needed. It is not part of the icon files.
 
 `scripts/Build-Icons.ps1` renders with resvg ([development.md](development.md)). The results are checked in; build and CI do not need resvg.
 
@@ -331,7 +339,6 @@ General interaction patterns are allowed (area bar, tree with editor, tab per su
 - Subprofiles cannot be copied between profiles, only their settings.
 - Profile tree not virtualized, sufficient for a few hundred profiles.
 - Local time in the log with the current offset from UTC: entries from the other half of the year are off by one hour.
-- The title bar keeps the theme from program start.
 - Activation dialog without keyboard operation (Escape, Enter), message of a step not copyable, no time limit for user steps.
 - Tray icon without keyboard operation (Enter, Shift+F10), because `tray-icon` does not set `NOTIFYICON_VERSION_4`. Double-click entry not bold, because `muda` has no default entry. If the system scaling changes, Windows scales the icon until restart.
 - Open: compact mode (R-47), translation (R-45), permissions per operation (R-42), logo with lettering.

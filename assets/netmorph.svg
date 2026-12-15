@@ -3,8 +3,7 @@
   SPDX-FileCopyrightText: 2026 Christopher Anders
   SPDX-License-Identifier: GPL-2.0-or-later
 
-  netmorph logo mark for 32 pixels and more: four nodes forming an N, the
-  broken counter-diagonal hints at the profile it switches from.
+  netmorph logo mark for 32 pixels and more: four nodes forming an N.
   -->
   <defs>
     <linearGradient id="tone" gradientUnits="userSpaceOnUse" x1="46" y1="0" x2="210" y2="0">
@@ -14,7 +13,6 @@
   </defs>
   <g fill="url(#tone)" stroke="url(#tone)" stroke-width="30">
     <path d="M46 46V210M210 46V210M46 46L210 210" fill="none"/>
-    <path d="M210 46L149.2 106.8M46 210L106.8 149.2" fill="none"/>
     <circle cx="46" cy="46" r="38" stroke="none"/>
     <circle cx="210" cy="46" r="38" stroke="none"/>
     <circle cx="46" cy="210" r="38" stroke="none"/>
