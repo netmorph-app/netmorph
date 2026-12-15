@@ -164,6 +164,6 @@ Until publication (R-48), the repository is private on the free plan, without br
 - Versioning strategy `auto`, the only alternative for `cargo` is `lockfile-only`, which leaves out new major versions. Whether a pull request raises the requirement in `Cargo.toml` or changes only `Cargo.lock` is decided by Dependabot.
 - The pull requests carry the label `dependencies`, not `rust`.
 - A new minor version below 1.0 is incompatible for Cargo and gets a pull request of its own, like a major version. If a pull request needs changes to the code, they are made on its branch.
-- Dependabot pull requests are merged like any other, once all five jobs are green ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.
+- Dependabot pull requests are merged like any other, once all jobs are green or skipped ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.
 - Dependabot alerts and security updates are enabled under Settings → Code security.
 - Not covered, raised by hand: the Rust version (three places at once, [CI](#ci)), the container `rust` of the Linux jobs, `cargo-deny` with its checksum and `reuse` in [ci.yml](../.github/workflows/ci.yml).
