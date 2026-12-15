@@ -261,6 +261,6 @@ Without environment variables, admin rights and test adapter; pings go to the lo
 - After `netmorph import` the app evaluates the previous profiles until the next activation.
 - The overview shows neither rows that other programs write into the log files during runtime, nor what the service did before sign-in. Switched-off profiles cannot be collapsed.
 - No condition "nobody signed in"; a profile with `user` and `all` is never activated before sign-in.
-- "Before sign-in" notices changes made elsewhere only on the next entry into the area. The permission to change it follows with R-42.
+- "Before sign-in" notices changes made elsewhere only on the next entry into the area. The [administration mode](service.md#administration-mode) can protect it.
 - At shutdown the session ends before the service; in between, the service can start an activation that its stop aborts.
 - Texts are not translated (R-45).

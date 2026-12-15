@@ -166,6 +166,9 @@ pub struct Shell {
     hidden: BTreeSet<AdapterId>,
     preferences_path: Option<PathBuf>,
     started: Instant,
+    /// Whether the main window asked for the administrator password at the
+    /// last change.
+    password_asked: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -230,6 +233,7 @@ impl Shell {
             hidden: BTreeSet::new(),
             preferences_path,
             started: Instant::now(),
+            password_asked: false,
             _subscriptions: subscriptions,
         };
         shell.automation.set_notice(preferences.automation_notice);
@@ -413,7 +417,7 @@ impl Shell {
             .update(cx, |main, cx| main.activate_from_tray(id, cx));
         if !started {
             // A question in the main window waits for an answer.
-            if self.main.read(cx).state().question().is_some() {
+            if self.main.read(cx).state().waits_for_answer() {
                 self.show_main(cx);
             }
             return;
@@ -927,6 +931,15 @@ impl Shell {
         }
         if !activation_open {
             self.close_activation_window(cx);
+        }
+        // What the tray menu started may need the password, which only the
+        // main window asks for.
+        let asks_password = self.main.read(cx).state().password_dialog().is_some();
+        if asks_password != self.password_asked {
+            self.password_asked = asks_password;
+            if asks_password && !self.main_visible(cx) {
+                self.show_main(cx);
+            }
         }
         // The area "Automation" shows at once what a change brings, e.g.
         // after it was entered or a profile was saved.

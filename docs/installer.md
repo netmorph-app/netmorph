@@ -116,7 +116,7 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 ## Limits
 
 - Not signed: SmartScreen warns when a downloaded setup file is started.
-- Silently only `/TASKS` and `/MERGETASKS` can be set; Setup does not ship preconfigured profiles (R-44). The administrator cannot lock the autostart (R-42).
+- Silently only `/TASKS` and `/MERGETASKS` can be set; Setup does not ship preconfigured profiles (R-44). The autostart belongs to the user; the [administration mode](service.md#administration-mode) locks it only in the app.
 - No update through the service (R-46).
 
 ## Not chosen

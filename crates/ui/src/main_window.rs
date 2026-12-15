@@ -13,6 +13,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use netmorph_core::adapter::AdapterReference;
+use netmorph_core::administration::{Category, Protection, Refusal, Rules, UNLOCK_HINT};
 use netmorph_core::capture::{CaptureEntry, CaptureStatus, SettingCapture};
 use netmorph_core::clipboard::{self, ClipboardContent, ClipboardError};
 use netmorph_core::console::Tool;
@@ -26,6 +27,10 @@ use netmorph_protocol::message::{ActivationReport, Event, LogEntry, StepStatus};
 use crate::activation::{ActivationDialog, report_text};
 use crate::adapter_form::DriverInfo;
 use crate::adapter_list::AdapterList;
+use crate::administration::{
+    AdministrationInfo, AdministrationMode, AdministrationRequest, AfterUnlock, PasswordDialog,
+    PasswordPurpose, sentence,
+};
 use crate::automation_overview::AutomationPage;
 use crate::connections::Connections;
 use crate::console::{Console, ConsoleField};
@@ -106,7 +111,7 @@ pub enum Area {
     Automation,
     /// Console, network scanner and connection monitor.
     Tools,
-    /// Program settings (R-11, R-42, R-45).
+    /// Program settings and administration mode; the language follows (R-45).
     Settings,
 }
 
@@ -172,9 +177,13 @@ pub enum CloseAction {
 /// the methods named at each variant.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
-    /// Read the profiles from the service; answer
-    /// [`MainWindowState::profiles_loaded`].
+    /// Read the profiles and the state of the administration mode from the
+    /// service; answers [`MainWindowState::profiles_loaded`] and
+    /// [`MainWindowState::administration_loaded`].
     LoadProfiles,
+    /// Change the administration mode through the service; answer
+    /// [`MainWindowState::administration_changed`].
+    Administration(AdministrationRequest),
     /// Save a profile through the service; answer
     /// [`MainWindowState::profile_saved`].
     SaveProfile(Profile),
@@ -344,6 +353,8 @@ pub enum Question {
         /// profiles`.
         subject: String,
     },
+    /// The user wants to remove the administrator password.
+    RemovePassword,
 }
 
 /// An answer to a [`Question`].
@@ -359,6 +370,8 @@ pub enum Answer {
     ActivateSaved,
     /// Delete the profile.
     Delete,
+    /// Remove the administrator password.
+    Remove,
     /// Do nothing.
     Cancel,
 }
@@ -372,6 +385,7 @@ impl Answer {
             Self::SaveAndActivate => "Save and activate",
             Self::ActivateSaved => "Activate saved state",
             Self::Delete => "Delete",
+            Self::Remove => "Remove",
             Self::Cancel => "Cancel",
         }
     }
@@ -383,6 +397,7 @@ impl Question {
         match self {
             Self::Leave { .. } | Self::Activate { .. } => "Unsaved changes".to_owned(),
             Self::Delete { title, .. } => (*title).to_owned(),
+            Self::RemovePassword => "Remove the administrator password".to_owned(),
         }
     }
 
@@ -398,6 +413,9 @@ impl Question {
             Self::Delete { subject, .. } => {
                 format!("Delete {subject}? This cannot be undone in netmorph.")
             }
+            Self::RemovePassword => "Nothing is protected any more afterwards. Locked profiles \
+                                     and restricted categories are forgotten."
+                .to_owned(),
         }
     }
 
@@ -411,6 +429,7 @@ impl Question {
                 Answer::Cancel,
             ],
             Self::Delete { .. } => &[Answer::Delete, Answer::Cancel],
+            Self::RemovePassword => &[Answer::Remove, Answer::Cancel],
         }
     }
 }
@@ -467,7 +486,14 @@ pub struct MainWindowState {
     activation: Option<ActivationDialog>,
     /// Number of the last activation run, see [`ActivationDialog::new`].
     activation_runs: u64,
+    /// Whether the automation started the last activation.
+    automatic: bool,
     close_on_success: bool,
+    administration: AdministrationMode,
+    /// The dialog that asks for the administrator password.
+    password: Option<PasswordDialog>,
+    /// The program ends once the administration mode is locked again.
+    quit_after_lock: bool,
     /// Status to show once the running change of the tree succeeded.
     change_done: Option<Status>,
     /// Group whose name is shown as input field in the tree.
@@ -520,7 +546,11 @@ impl MainWindowState {
             after_save: None,
             activation: None,
             activation_runs: 0,
+            automatic: false,
             close_on_success: false,
+            administration: AdministrationMode::default(),
+            password: None,
+            quit_after_lock: false,
             change_done: None,
             renaming_group: None,
             capturing: false,
@@ -1955,7 +1985,11 @@ impl MainWindowState {
 
     /// The user pressed "Activate". With unsaved changes the window asks.
     pub fn request_activate(&mut self) {
-        let Some(editor) = self.editor.as_ref().filter(|_| self.activation.is_none()) else {
+        let Some(editor) = self
+            .editor
+            .as_ref()
+            .filter(|_| self.activation.is_none() && self.password.is_none())
+        else {
             return;
         };
         if editor.is_dirty() {
@@ -1973,14 +2007,18 @@ impl MainWindowState {
 
     /// The user chose a profile in the tray menu: it is activated as the
     /// service has it saved. Unsaved changes in the editor stay without a
-    /// question. Returns whether the activation starts.
+    /// question. Returns whether the activation starts; it does not while a
+    /// dialog waits or if the administrator password is asked first.
     pub fn activate_profile(&mut self, id: ItemId) -> bool {
-        if self.activation.is_some() || !self.service_connected() || self.question.is_some() {
+        if self.activation.is_some() || !self.service_connected() || self.waits_for_answer() {
             return false;
         }
         let Some(name) = self.profiles.find(id).map(|profile| profile.name.clone()) else {
             return false;
         };
+        if self.asks_password(Protection::Activate, AfterUnlock::Activate(id)) {
+            return false;
+        }
         self.start_activation(id, name);
         true
     }
@@ -1993,8 +2031,11 @@ impl MainWindowState {
         if !self.service_connected() {
             return Err("the service is not available");
         }
-        if self.question.is_some() {
+        if self.waits_for_answer() {
             return Err("a question in the main window waits for an answer");
+        }
+        if self.is_locked_for(Protection::Activate) {
+            return Err("activating profiles is protected by the administrator password");
         }
         if self
             .activation
@@ -2008,11 +2049,13 @@ impl MainWindowState {
         };
         self.close_activation();
         self.start_activation(id, name);
+        self.automatic = true;
         Ok(())
     }
 
     fn start_activation(&mut self, id: ItemId, name: String) {
         self.activation_runs += 1;
+        self.automatic = false;
         self.activation = Some(ActivationDialog::new(
             id,
             name,
@@ -2077,13 +2120,14 @@ impl MainWindowState {
     /// The user pressed "Retry": the profile is activated again as the
     /// service has it saved.
     pub fn retry_activation(&mut self) {
-        if !self.service_connected() {
+        if !self.service_connected() || self.password.is_some() {
             return;
         }
         if let Some(activation) = &mut self.activation
             && activation.retry(self.activation_runs + 1)
         {
             self.activation_runs += 1;
+            self.automatic = false;
             self.effects.push(Effect::Activate(activation.profile_id()));
         }
     }
@@ -2191,6 +2235,9 @@ impl MainWindowState {
                 }
             }
             (Question::Activate { .. }, Answer::ActivateSaved) => self.run(Pending::Activate),
+            (Question::RemovePassword, Answer::Remove) => {
+                self.request_administration(AdministrationRequest::RemovePassword);
+            }
             _ => {}
         }
     }
@@ -2198,8 +2245,9 @@ impl MainWindowState {
     /// Goes on with what the user wants, after asking about unsaved changes
     /// if that leaves the editor.
     fn go(&mut self, pending: Pending) {
-        // The activation dialog and the dialog of an import are modal.
-        if self.activation.is_some() || self.import.is_some() {
+        // The activation dialog, the dialog of an import and the one for the
+        // password are modal.
+        if self.activation.is_some() || self.import.is_some() || self.password.is_some() {
             return;
         }
         let leaves = match &pending {
@@ -2317,12 +2365,20 @@ impl MainWindowState {
                     && self.activation.is_none()
                 {
                     let (id, name) = (editor.id(), editor.saved().name.clone());
-                    self.start_activation(id, name);
+                    if !self.asks_password(Protection::Activate, AfterUnlock::Activate(id)) {
+                        self.start_activation(id, name);
+                    }
                 }
             }
             Pending::Quit => {
-                self.quitting = true;
-                self.effects.push(Effect::Quit);
+                // The next start asks for the password again.
+                if self.administration.is_unlocked() && self.service_connected() {
+                    self.quit_after_lock = true;
+                    self.effects
+                        .push(Effect::Administration(AdministrationRequest::Lock));
+                } else {
+                    self.quit();
+                }
             }
         }
     }
@@ -2339,6 +2395,265 @@ impl MainWindowState {
             Some(Pending::SelectNew(id)),
             done,
         );
+    }
+
+    // --- administration mode ------------------------------------------
+
+    /// The administration mode as the service told it.
+    pub fn administration(&self) -> &AdministrationMode {
+        &self.administration
+    }
+
+    /// The dialog that asks for the administrator password.
+    pub fn password_dialog(&self) -> Option<&PasswordDialog> {
+        self.password.as_ref()
+    }
+
+    /// Whether the window shows a question or asks for the password, so that
+    /// nothing else starts.
+    pub fn waits_for_answer(&self) -> bool {
+        self.question.is_some() || self.password.is_some()
+    }
+
+    /// Whether the action needs the password now. Without the service nobody
+    /// can check a password; what the app alone holds back is free then.
+    pub fn is_locked_for(&self, protection: Protection) -> bool {
+        self.service_connected()
+            && self.administration.is_locked()
+            && self.administration.protects(protection)
+    }
+
+    /// Note above the editor about what the user cannot change without the
+    /// password.
+    pub fn profile_note(&self) -> Option<String> {
+        let editor = self.editor.as_ref()?;
+        self.administration.profile_note(editor.id())
+    }
+
+    /// Asks for the password if the action needs it. Returns whether it
+    /// does; `then` goes on once the mode is unlocked.
+    fn asks_password(&mut self, protection: Protection, then: AfterUnlock) -> bool {
+        let locked = self.is_locked_for(protection);
+        if locked {
+            let reason = sentence(&Refusal::Protected(protection).to_string());
+            self.ask_password(reason, then);
+        }
+        locked
+    }
+
+    fn ask_password(&mut self, reason: String, then: AfterUnlock) {
+        self.password = Some(PasswordDialog::new(PasswordPurpose::Unlock {
+            reason,
+            then,
+        }));
+    }
+
+    /// "Unlock" in the settings or the tray entry of a protected setting.
+    pub fn request_unlock(&mut self) {
+        if self.service_connected() && self.administration.is_locked() && !self.waits_for_answer() {
+            self.ask_password(
+                "Unlocks the administration mode until it is locked again or not used for 10 \
+                 minutes."
+                    .to_owned(),
+                AfterUnlock::Nothing,
+            );
+        }
+    }
+
+    /// "Set password" or "Change password" in the settings.
+    pub fn request_new_password(&mut self) {
+        if self.service_connected() && !self.administration.is_locked() && !self.waits_for_answer()
+        {
+            self.password = Some(PasswordDialog::new(PasswordPurpose::New {
+                change: self.administration.is_unlocked(),
+            }));
+        }
+    }
+
+    /// "Remove password" in the settings: asks first.
+    pub fn request_remove_password(&mut self) {
+        if self.administration.can_change() && !self.waits_for_answer() {
+            self.question = Some((Question::RemovePassword, None));
+        }
+    }
+
+    /// "Lock" in the settings or the status line.
+    pub fn lock_administration(&mut self) {
+        if self.administration.is_unlocked() {
+            self.request_administration(AdministrationRequest::Lock);
+        }
+    }
+
+    /// The user switched the protection of an action.
+    pub fn set_protected(&mut self, protection: Protection, on: bool) {
+        self.change_rules(|rules| {
+            if on {
+                rules.protected.insert(protection);
+            } else {
+                rules.protected.remove(&protection);
+            }
+        });
+    }
+
+    /// The user switched the restriction of a category.
+    pub fn set_restricted(&mut self, category: Category, on: bool) {
+        self.change_rules(|rules| {
+            if on {
+                rules.restricted_categories.insert(category);
+            } else {
+                rules.restricted_categories.remove(&category);
+            }
+        });
+    }
+
+    /// "Lock profile" or "Unlock profile" in the context menu.
+    pub fn set_profile_locked(&mut self, id: ItemId, locked: bool) {
+        self.change_rules(|rules| {
+            if locked {
+                rules.locked_profiles.insert(id);
+            } else {
+                rules.locked_profiles.remove(&id);
+            }
+        });
+    }
+
+    fn change_rules(&mut self, change: impl FnOnce(&mut Rules)) {
+        if !self.administration.can_change() {
+            return;
+        }
+        if let Some(mut rules) = self.administration.rules().cloned() {
+            change(&mut rules);
+            self.request_administration(AdministrationRequest::SaveRules(rules));
+        }
+    }
+
+    fn request_administration(&mut self, request: AdministrationRequest) {
+        if !self.administration.is_running() {
+            self.administration.set_running(true);
+            self.administration.set_error(None);
+            self.effects.push(Effect::Administration(request));
+        }
+    }
+
+    /// The user confirmed the password dialog with what was typed; the
+    /// second text counts only for a new password.
+    pub fn submit_password(&mut self, password: &str, repeated: &str) {
+        let Some(dialog) = self.password.as_mut().filter(|dialog| !dialog.checking) else {
+            return;
+        };
+        match dialog.request(password, repeated) {
+            Ok(request) => {
+                dialog.checking = true;
+                dialog.error = None;
+                self.effects.push(Effect::Administration(request));
+            }
+            Err(problem) => dialog.error = Some(problem),
+        }
+    }
+
+    /// The user left the password dialog. What the service had refused
+    /// counts as failed.
+    pub fn cancel_password(&mut self) {
+        if self.password.as_ref().is_none_or(|dialog| dialog.checking) {
+            return;
+        }
+        let Some(PasswordDialog {
+            purpose:
+                PasswordPurpose::Unlock {
+                    then: AfterUnlock::Retry { effect, refusal },
+                    ..
+                },
+            ..
+        }) = self.password.take()
+        else {
+            return;
+        };
+        match *effect {
+            Effect::SaveProfile(_) => self.profile_saved(Err(refusal)),
+            Effect::ChangeTree(_) => self.tree_changed(Err(refusal)),
+            Effect::Administration(_) => self.administration_changed(Err(refusal)),
+            _ => {}
+        }
+    }
+
+    /// The service refused to carry out `effect` without the password: the
+    /// window asks for it and tries again. An activation of the automation
+    /// fails instead, because nobody may be there.
+    pub fn password_needed(&mut self, effect: Effect, refusal: String) {
+        self.administration.set_locked();
+        self.reload_profiles();
+        let reason = sentence(refusal.strip_suffix(UNLOCK_HINT).unwrap_or(&refusal));
+        match effect {
+            Effect::Activate(_) if self.automatic => self.activation_finished(Err(refusal)),
+            Effect::Activate(id) => {
+                self.activation = None;
+                self.ask_password(reason, AfterUnlock::Activate(id));
+            }
+            effect => self.ask_password(
+                reason,
+                AfterUnlock::Retry {
+                    effect: Box::new(effect),
+                    refusal,
+                },
+            ),
+        }
+    }
+
+    /// The state of the administration mode read with the profiles.
+    pub fn administration_loaded(&mut self, result: Result<AdministrationInfo, String>) {
+        match result {
+            Ok(info) => self.administration.set_info(info),
+            Err(error) => self.administration.set_error(Some(format!(
+                "The administration mode cannot be read: {error}"
+            ))),
+        }
+    }
+
+    /// The answer to [`Effect::Administration`].
+    pub fn administration_changed(&mut self, result: Result<AdministrationInfo, String>) {
+        self.administration.set_running(false);
+        if std::mem::take(&mut self.quit_after_lock) {
+            // Without an answer the mode locks by itself after a while.
+            self.quit();
+            return;
+        }
+        let checking = self.password.as_ref().is_some_and(|dialog| dialog.checking);
+        match result {
+            Ok(info) => {
+                self.administration.set_info(info);
+                if checking && let Some(dialog) = self.password.take() {
+                    self.after_password(dialog.purpose);
+                }
+            }
+            Err(error) => match self.password.as_mut().filter(|_| checking) {
+                Some(dialog) => {
+                    dialog.checking = false;
+                    dialog.error = Some(sentence(&error));
+                }
+                None => self
+                    .administration
+                    .set_error(Some(format!("The change was not saved: {error}"))),
+            },
+        }
+    }
+
+    fn after_password(&mut self, purpose: PasswordPurpose) {
+        let PasswordPurpose::Unlock { then, .. } = purpose else {
+            return;
+        };
+        match then {
+            AfterUnlock::Nothing => {}
+            AfterUnlock::Retry { effect, .. } => {
+                if matches!(*effect, Effect::Administration(_)) {
+                    self.administration.set_running(true);
+                }
+                self.effects.push(*effect);
+            }
+            AfterUnlock::Activate(id) => {
+                self.activate_profile(id);
+            }
+            AfterUnlock::Quit => self.go(Pending::Quit),
+        }
     }
 
     // --- log and status line ------------------------------------------
@@ -2401,7 +2716,14 @@ impl MainWindowState {
         }
         // An ended activation dialog does not keep the program open.
         self.activation = None;
-        self.go(Pending::Quit);
+        if self.password.is_none() && !self.asks_password(Protection::Exit, AfterUnlock::Quit) {
+            self.go(Pending::Quit);
+        }
+    }
+
+    fn quit(&mut self) {
+        self.quitting = true;
+        self.effects.push(Effect::Quit);
     }
 
     /// Marks the application as quitting, so that closing the window closes it.
@@ -2438,7 +2760,8 @@ mod tests {
     use netmorph_core::ipv4::Mode;
     use netmorph_core::profile::{ProfileDocument, ProfileGroup, Subprofile};
     use netmorph_core::setting::SettingKind;
-    use netmorph_protocol::message::{StepReport, StoreState};
+    use netmorph_protocol::ServiceUnavailable;
+    use netmorph_protocol::message::{AdministrationState, Password, StepReport, StoreState};
 
     fn connected() -> MainWindowState {
         let mut state = MainWindowState::default();
@@ -3458,9 +3781,7 @@ mod tests {
         let mut state = MainWindowState::default();
         state.reload_profiles();
         assert!(state.take_effects().is_empty());
-        state.set_service(ServiceStatus::Unavailable(
-            netmorph_protocol::ServiceUnavailable::Stopped,
-        ));
+        state.set_service(ServiceStatus::Unavailable(ServiceUnavailable::Stopped));
         state.reload_profiles();
         assert_eq!(state.take_effects(), [Effect::CheckService]);
     }
@@ -3469,9 +3790,7 @@ mod tests {
     fn profiles_are_read_again_when_the_service_returns() {
         let (mut state, ..) = editing();
         state.take_effects();
-        state.set_service(ServiceStatus::Unavailable(
-            netmorph_protocol::ServiceUnavailable::Stopped,
-        ));
+        state.set_service(ServiceStatus::Unavailable(ServiceUnavailable::Stopped));
         assert!(state.take_effects().is_empty());
         state.set_service(ServiceStatus::Available {
             store: StoreState::Loaded { profiles: 2 },
@@ -4010,5 +4329,244 @@ mod tests {
             "DHCP\nCabinet left\nApplies nothing\nNever activated"
         );
         assert_eq!(row(&state, "DHCP"), first);
+    }
+
+    fn administration(state: AdministrationState, rules: Rules) -> AdministrationInfo {
+        AdministrationInfo { state, rules }
+    }
+
+    fn protecting(protection: Protection) -> Rules {
+        Rules {
+            protected: [protection].into(),
+            ..Rules::default()
+        }
+    }
+
+    /// [`editing`] with the action protected and the mode locked.
+    fn locked(protection: Protection) -> (MainWindowState, ItemId, ItemId) {
+        let (mut state, first, second) = editing();
+        state.administration_loaded(Ok(administration(
+            AdministrationState::Locked,
+            protecting(protection),
+        )));
+        (state, first, second)
+    }
+
+    /// Types the password and lets the service unlock the mode.
+    fn unlock(state: &mut MainWindowState) {
+        let rules = state.administration().rules().cloned().unwrap();
+        state.submit_password("correct horse", "");
+        assert_eq!(
+            state.take_effects().last(),
+            Some(&Effect::Administration(AdministrationRequest::Unlock(
+                Password::new("correct horse")
+            )))
+        );
+        state.administration_changed(Ok(administration(AdministrationState::Unlocked, rules)));
+        assert!(state.password_dialog().is_none());
+    }
+
+    #[test]
+    fn a_protected_activation_starts_after_the_password() {
+        let (mut state, first, _) = locked(Protection::Activate);
+        state.take_effects();
+        assert!(!state.activate_profile(first));
+        assert!(state.password_dialog().is_some());
+        assert!(state.activation().is_none());
+        assert_eq!(state.take_effects(), []);
+
+        unlock(&mut state);
+        assert!(state.activation().is_some());
+        assert_eq!(state.take_effects(), [Effect::Activate(first)]);
+    }
+
+    #[test]
+    fn a_wrong_password_keeps_the_dialog() {
+        let (mut state, first, _) = locked(Protection::Activate);
+        state.activate_profile(first);
+        state.submit_password("", "");
+        assert_eq!(
+            state.password_dialog().unwrap().error(),
+            Some("Type the password")
+        );
+        state.take_effects();
+
+        state.submit_password("wrong", "");
+        assert!(state.password_dialog().unwrap().is_checking());
+        // Neither a second try nor "Cancel" while the service checks.
+        state.submit_password("wrong", "");
+        state.cancel_password();
+        assert_eq!(state.take_effects().len(), 1);
+
+        state.administration_changed(Err("the password is wrong".to_owned()));
+        let dialog = state.password_dialog().unwrap();
+        assert_eq!(dialog.error(), Some("The password is wrong."));
+        assert!(!dialog.is_checking());
+        state.cancel_password();
+        assert!(!state.waits_for_answer());
+        assert_eq!(state.take_effects(), []);
+    }
+
+    #[test]
+    fn a_refused_save_is_repeated_after_the_password() {
+        let (mut state, _, _) = locked(Protection::EditProfiles);
+        change(&mut state);
+        state.save();
+        let save = state.take_effects().pop().unwrap();
+        state.password_needed(save.clone(), format!("editing is protected{UNLOCK_HINT}"));
+        assert_eq!(
+            state.password_dialog().unwrap().text(),
+            "Editing is protected."
+        );
+        unlock(&mut state);
+        assert_eq!(state.take_effects(), std::slice::from_ref(&save));
+
+        // "Cancel" ends the save with the refusal and keeps the changes.
+        state.password_needed(save, "editing is protected".to_owned());
+        state.cancel_password();
+        assert!(state.is_dirty());
+        assert!(!state.is_saving());
+    }
+
+    #[test]
+    fn the_automation_never_asks_for_the_password() {
+        let (mut state, first, _) = locked(Protection::Activate);
+        assert!(state.activate_automatically(first).is_err());
+        assert!(state.password_dialog().is_none());
+
+        // The app did not know the rules yet.
+        let (mut state, first, _) = editing();
+        state.activate_automatically(first).unwrap();
+        state.password_needed(
+            Effect::Activate(first),
+            "activating is protected".to_owned(),
+        );
+        assert!(state.password_dialog().is_none());
+        assert!(!state.activation().unwrap().is_running());
+    }
+
+    #[test]
+    fn exit_asks_for_the_password_and_locks_again() {
+        let (mut state, _, _) = locked(Protection::Exit);
+        state.take_effects();
+        state.request_quit();
+        assert!(state.password_dialog().is_some());
+        assert_eq!(state.take_effects(), []);
+
+        unlock(&mut state);
+        assert_eq!(
+            state.take_effects(),
+            [Effect::Administration(AdministrationRequest::Lock)]
+        );
+        state.administration_changed(Err("the service does not answer".to_owned()));
+        assert_eq!(state.take_effects(), [Effect::Quit]);
+    }
+
+    #[test]
+    fn without_the_service_exit_is_free() {
+        let (mut state, _, _) = locked(Protection::Exit);
+        state.set_service(ServiceStatus::Unavailable(ServiceUnavailable::Stopped));
+        state.take_effects();
+        state.request_quit();
+        assert_eq!(state.take_effects(), [Effect::Quit]);
+    }
+
+    #[test]
+    fn a_new_password_is_typed_twice() {
+        let (mut state, _, _) = editing();
+        state.administration_loaded(Ok(administration(
+            AdministrationState::Off,
+            Rules::default(),
+        )));
+        state.take_effects();
+        state.request_new_password();
+        assert!(state.password_dialog().unwrap().asks_twice());
+        state.submit_password("short", "short");
+        assert!(state.password_dialog().unwrap().error().is_some());
+        state.submit_password("long enough", "long enouhg");
+        assert_eq!(
+            state.password_dialog().unwrap().error(),
+            Some("The passwords differ")
+        );
+        assert_eq!(state.take_effects(), []);
+        state.submit_password("long enough", "long enough");
+        assert_eq!(
+            state.take_effects(),
+            [Effect::Administration(AdministrationRequest::SetPassword(
+                Password::new("long enough")
+            ))]
+        );
+        state.administration_changed(Ok(administration(
+            AdministrationState::Unlocked,
+            Rules::default(),
+        )));
+        assert!(state.password_dialog().is_none());
+        assert!(state.administration().is_unlocked());
+    }
+
+    #[test]
+    fn rules_change_only_while_unlocked() {
+        let (mut state, first, _) = locked(Protection::Activate);
+        state.take_effects();
+        state.set_profile_locked(first, true);
+        state.set_protected(Protection::Exit, true);
+        state.request_new_password();
+        state.request_remove_password();
+        assert_eq!(state.take_effects(), []);
+        assert!(!state.waits_for_answer());
+
+        state.administration_loaded(Ok(administration(
+            AdministrationState::Unlocked,
+            Rules::default(),
+        )));
+        state.set_profile_locked(first, true);
+        // One change at a time.
+        state.set_restricted(Category::Proxy, true);
+        let rules = Rules {
+            locked_profiles: [first].into(),
+            ..Rules::default()
+        };
+        assert_eq!(
+            state.take_effects(),
+            [Effect::Administration(AdministrationRequest::SaveRules(
+                rules.clone()
+            ))]
+        );
+        state.administration_changed(Ok(administration(AdministrationState::Unlocked, rules)));
+        assert!(state.administration().locks(first));
+        assert_eq!(state.profile_note(), None);
+
+        state.request_remove_password();
+        assert_eq!(state.question(), Some(&Question::RemovePassword));
+        state.answer(Answer::Remove);
+        assert_eq!(
+            state.take_effects(),
+            [Effect::Administration(
+                AdministrationRequest::RemovePassword
+            )]
+        );
+    }
+
+    #[test]
+    fn the_editor_tells_what_is_locked() {
+        let (mut state, first, _) = editing();
+        assert_eq!(state.profile_note(), None);
+        let mut rules = Rules {
+            restricted_categories: [Category::Proxy].into(),
+            ..Rules::default()
+        };
+        state.administration_loaded(Ok(administration(
+            AdministrationState::Locked,
+            rules.clone(),
+        )));
+        assert!(
+            state
+                .profile_note()
+                .unwrap()
+                .contains(Category::Proxy.label())
+        );
+        rules.locked_profiles.insert(first);
+        state.administration_loaded(Ok(administration(AdministrationState::Locked, rules)));
+        assert!(state.profile_note().unwrap().contains("is locked"));
     }
 }

@@ -4,8 +4,8 @@
 //! Area "Settings": what clicks on the tray icon do, the start with
 //! Windows, the main switch of the automatic activation with what it tells
 //! the user, the switch for the automatic activation before sign-in, which
-//! the service keeps, and the options for the Wi-Fi adapters. Every change
-//! is saved at once.
+//! the service keeps, the options for the Wi-Fi adapters and the
+//! administration mode. Every change is saved at once.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -16,6 +16,7 @@ use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use netmorph_core::administration::Protection;
 use netmorph_core::preferences::{AutomationNotice, TrayAction};
 use netmorph_core::wifi_options::WifiOptions;
 use netmorph_ui::{
@@ -173,7 +174,7 @@ impl MainView {
     /// refuses.
     fn set_before_sign_in(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.before_sign_in.switch(on) {
-            let _ = self.workers.service.try_send(Job::SaveBeforeSignIn(on));
+            self.workers.service.send(Job::SaveBeforeSignIn(on));
         }
         cx.notify();
     }
@@ -194,6 +195,7 @@ impl MainView {
         let entity = cx.entity();
         Button::new("automation-notice")
             .outline()
+            .disabled(self.state.is_locked_for(Protection::Settings))
             .label(notice_label(current))
             .icon(IconName::ChevronDown)
             .dropdown_menu(move |menu, _, _| {
@@ -224,6 +226,7 @@ impl MainView {
         };
         Button::new(id)
             .outline()
+            .disabled(self.state.is_locked_for(Protection::Settings))
             .label(action_label(current))
             .icon(IconName::ChevronDown)
             .dropdown_menu(move |menu, _, _| {
@@ -254,6 +257,7 @@ impl MainView {
         let heading =
             |text: &'static str| div().pt_2().font_weight(FontWeight::SEMIBOLD).child(text);
         let autostart_on = self.autostart.is_on();
+        let locked = self.state.is_locked_for(Protection::Settings);
         v_flex()
             .id("settings")
             .flex_1()
@@ -268,6 +272,7 @@ impl MainView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Settings"),
             )
+            .children(self.render_settings_note(cx))
             .child(heading("Tray icon"))
             .child(row(
                 "Click",
@@ -289,6 +294,7 @@ impl MainView {
                 "Start with Windows",
                 Switch::new("autostart")
                     .checked(autostart_on)
+                    .disabled(locked)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.set_autostart(*checked, cx);
                     }))
@@ -312,6 +318,7 @@ impl MainView {
                 AUTOMATION_LABEL,
                 Switch::new("automation")
                     .checked(self.automation_on)
+                    .disabled(locked)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.set_automation(*checked, cx);
                     }))
@@ -336,7 +343,7 @@ impl MainView {
                 BEFORE_SIGN_IN_LABEL,
                 Switch::new("before-sign-in")
                     .checked(self.before_sign_in.is_on())
-                    .disabled(!self.before_sign_in.is_ready())
+                    .disabled(locked || !self.before_sign_in.is_ready())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.set_before_sign_in(*checked, cx);
                     }))
@@ -361,6 +368,7 @@ impl MainView {
                         option.label(),
                         Switch::new(option.id())
                             .checked(option.get(self.wifi_options))
+                            .disabled(locked)
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                 this.set_wifi_option(option, *checked, cx);
                             }))
@@ -379,6 +387,8 @@ impl MainView {
                     .clone()
                     .map(|error| div().text_sm().text_color(theme.danger).child(error)),
             )
+            .child(heading("Administration"))
+            .children(self.render_administration(cx))
             .into_any_element()
     }
 }

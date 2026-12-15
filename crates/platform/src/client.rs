@@ -16,15 +16,17 @@ use std::time::Duration;
 
 use netmorph_core::activation::{SettingHandler, StepOutcome, StepStatus};
 use netmorph_core::adapter::AdapterReference;
+use netmorph_core::administration::Rules;
 use netmorph_core::command_line::{ExitStatus, SelectError, SelectedProfile, select_profiles};
 use netmorph_core::exchange::Decision;
 use netmorph_core::format::Format;
 use netmorph_core::profile::{ItemId, ProfileDocument};
 use netmorph_core::setting::{self, SettingKind};
 use netmorph_protocol::ServiceUnavailable;
-use netmorph_protocol::connection::{Callbacks, Connection};
+use netmorph_protocol::connection::{CallError, Callbacks, Connection};
 use netmorph_protocol::message::{
-    self, ActivationReport, ConflictDecision, Event, ImportItems, UserStep, UserStepResult,
+    self, ActivationReport, Administration, ConflictDecision, Event, ImportItems, UserStep,
+    UserStepResult,
 };
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -228,6 +230,13 @@ pub fn read_document(document: &Map<String, Value>) -> Result<ProfileDocument, S
         .map_err(|error| error.to_string())
 }
 
+/// Reads the rules of the administration mode the service sent, with the
+/// strict rules of their file.
+pub fn read_rules(administration: &Administration) -> Result<Rules, String> {
+    serde_json::from_value(Value::Object(administration.rules.clone()))
+        .map_err(|error| error.to_string())
+}
+
 /// The arguments of [`ServiceConnection::import_items`]: the content as a
 /// profile file and the decisions by the ID of the imported item.
 pub fn import_args(
@@ -303,6 +312,33 @@ pub async fn find_profiles(
     select_profiles(&document, arguments).map_err(NotActivated::NotFound)
 }
 
+/// Why an activation did not run to its end.
+#[derive(Debug)]
+pub enum ActivateError {
+    /// The service is not available.
+    Unavailable(ServiceUnavailable),
+    /// The service refused the activation or the connection failed.
+    Call(CallError),
+}
+
+impl ActivateError {
+    /// Whether activating needs the administrator password.
+    pub fn is_protected(&self) -> bool {
+        matches!(self, Self::Call(error) if error.is_protected())
+    }
+}
+
+impl fmt::Display for ActivateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(unavailable) => write!(f, "{unavailable}"),
+            Self::Call(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ActivateError {}
+
 /// Activates a saved profile on a connection of its own, without time
 /// limit. When `cancel` completes, the service cancels after the current
 /// step and still sends its report.
@@ -310,14 +346,12 @@ pub async fn activate(
     profile_id: ItemId,
     callbacks: &mut impl Callbacks,
     cancel: impl Future<Output = ()>,
-) -> Result<ActivationReport, String> {
-    let mut connection = connect()
-        .await
-        .map_err(|unavailable| unavailable.to_string())?;
+) -> Result<ActivationReport, ActivateError> {
+    let mut connection = connect().await.map_err(ActivateError::Unavailable)?;
     connection
         .activate_profile(&profile_id.to_string(), callbacks, cancel)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(ActivateError::Call)
 }
 
 fn failed(message: String) -> UserStepResult {

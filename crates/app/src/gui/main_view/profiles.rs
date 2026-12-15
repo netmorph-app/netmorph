@@ -592,6 +592,12 @@ impl MainView {
                 .gap_2()
                 .items_center()
                 .child(div().flex_1().min_w_0().child(Label::new(name.clone())))
+                .children(self.state.administration().locks(id).then(|| {
+                    div()
+                        .flex_none()
+                        .text_color(theme.muted_foreground)
+                        .child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
+                }))
                 .children(row.automatic.then(|| {
                     div()
                         .flex_none()
@@ -612,6 +618,7 @@ impl MainView {
             .then(|| self.state.profile_tooltip(id))
             .flatten();
         let menu_entity = entity.clone();
+        let lock_entity = entity.clone();
         let move_targets: Vec<(Option<ItemId>, String, bool)> =
             std::iter::once((None, "Top level".to_owned()))
                 .chain(
@@ -625,6 +632,9 @@ impl MainView {
                 })
                 .collect();
         let has_profiles = profiles.has_profiles();
+        // Only the administrator sees the entry.
+        let lock_entry = (!is_group && self.state.administration().is_unlocked())
+            .then(|| self.state.administration().locks(id));
 
         div()
             .id(("tree-row", index))
@@ -733,6 +743,20 @@ impl MainView {
                     menu
                 })
                 .item(item("Export…", ItemAction::Export))
+                .when_some(lock_entry, |menu, locked| {
+                    let entity = lock_entity.clone();
+                    let label = if locked {
+                        "Unlock profile"
+                    } else {
+                        "Lock profile"
+                    };
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.state.set_profile_locked(id, !locked);
+                            this.flush(cx);
+                        });
+                    }))
+                })
                 .separator()
                 .item(item("Delete", ItemAction::Delete).danger())
             })

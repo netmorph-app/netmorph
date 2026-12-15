@@ -11,6 +11,7 @@
 
 mod activation;
 mod adapters;
+mod administration;
 mod automation;
 mod automation_overview;
 mod chrome;
@@ -60,12 +61,12 @@ use super::adapters::AdapterResult;
 use super::capture::{self, Captured};
 use super::console::ConsoleWorker;
 use super::scanner::ScannerWorker;
-use super::service::{Job, Reply};
+use super::service::{Job, Jobs, Reply};
 
 /// Channels to the threads that do the work of the window.
 pub struct Workers {
     /// Jobs for the service.
-    pub service: async_channel::Sender<Job>,
+    pub service: Jobs,
     /// Requests for another reading of the adapters.
     pub adapters: async_channel::Sender<()>,
     /// Requests to read the details of the adapters.
@@ -191,6 +192,10 @@ pub struct MainView {
     connections_filter: Entity<InputState>,
     /// Reads the connections again while their tab is shown.
     connections_watch: Option<Task<()>>,
+    /// Fields of the dialog for the administrator password.
+    password_inputs: administration::PasswordInputs,
+    /// Reads the state of the administration mode while it is unlocked.
+    administration_watch: Option<Task<()>>,
     /// The area of the last flush, to notice when an area is entered.
     shown_area: Area,
     _subscriptions: Vec<Subscription>,
@@ -342,6 +347,8 @@ impl MainView {
         subscriptions.extend(scanner_subscriptions);
         let (connections_filter, filter_subscription) = connections::filter_input(window, cx);
         subscriptions.push(filter_subscription);
+        let (password_inputs, password_subscriptions) = administration::inputs(window, cx);
+        subscriptions.extend(password_subscriptions);
         let preferences_path = netmorph_platform::preferences_path()
             .inspect_err(|error| eprintln!("netmorph-app: no preferences file: {error}"))
             .ok();
@@ -417,6 +424,8 @@ impl MainView {
             scanner_inputs,
             connections_filter,
             connections_watch: None,
+            password_inputs,
+            administration_watch: None,
             shown_area: Area::default(),
             _subscriptions: subscriptions,
         }
@@ -460,7 +469,12 @@ impl MainView {
     }
 
     /// Switches the automatic activation on or off and saves the choice.
+    /// Asks for the administrator password first if the settings are
+    /// protected.
     pub fn set_automation(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.settings_locked(cx) {
+            return;
+        }
         self.automation_on = on;
         self.settings_error = self
             .change_preferences(|preferences| preferences.automation = on)
@@ -502,7 +516,7 @@ impl MainView {
     pub fn request_quit(&mut self, cx: &mut Context<Self>) -> bool {
         self.state.request_quit();
         self.flush(cx);
-        self.state.question().is_some()
+        self.state.waits_for_answer()
     }
 
     /// Shows an area, e.g. "Settings" from the tray menu.
@@ -514,7 +528,11 @@ impl MainView {
     fn flush(&mut self, cx: &mut Context<Self>) {
         for effect in self.state.take_effects() {
             let job = match effect {
-                Effect::LoadProfiles => Job::LoadProfiles,
+                Effect::LoadProfiles => {
+                    self.workers.service.send(Job::LoadAdministration);
+                    Job::LoadProfiles
+                }
+                Effect::Administration(request) => Job::Administration(request),
                 Effect::SaveProfile(profile) => Job::Save(profile),
                 Effect::ChangeTree(change) => Job::Change(change),
                 Effect::WriteClipboard(text) => {
@@ -623,7 +641,7 @@ impl MainView {
                     continue;
                 }
             };
-            let _ = self.workers.service.try_send(job);
+            self.workers.service.send(job);
         }
         // The start with Windows can change in Windows; it is read whenever
         // the area is entered.
@@ -634,7 +652,8 @@ impl MainView {
                 // session or the command line.
                 Area::Settings => {
                     self.read_autostart();
-                    let _ = self.workers.service.try_send(Job::LoadBeforeSignIn);
+                    self.workers.service.send(Job::LoadBeforeSignIn);
+                    self.workers.service.send(Job::LoadAdministration);
                 }
                 // The details are read only while they can be seen.
                 Area::Adapters => {
@@ -667,7 +686,28 @@ impl MainView {
             Reply::Log(result) => self.state.log_loaded(result),
             Reply::ActivationLog(id, result) => self.state.activation_log_loaded(&id, result),
             Reply::BeforeSignIn(result) => self.before_sign_in.loaded(result),
-            Reply::BeforeSignInSaved(result) => self.before_sign_in.saved(result),
+            Reply::BeforeSignInSaved(result) => {
+                // The service may have refused because the administration
+                // mode is locked again.
+                if result.is_err() {
+                    self.workers.service.send(Job::LoadAdministration);
+                }
+                self.before_sign_in.saved(result);
+            }
+            Reply::Administration(result) => {
+                self.state.administration_loaded(result);
+                self.watch_administration(cx);
+            }
+            Reply::AdministrationChanged(result) => {
+                self.state.administration_changed(result);
+                self.watch_administration(cx);
+            }
+            Reply::Protected(effect, refusal) => {
+                if matches!(effect, Effect::Activate(_)) {
+                    self.cancel_activation = None;
+                }
+                self.state.password_needed(effect, refusal);
+            }
         }
         self.flush(cx);
     }
@@ -721,7 +761,7 @@ impl MainView {
                 ServiceAction::Start => Job::Start,
                 ServiceAction::Retry => Job::Check,
             };
-            let _ = self.workers.service.try_send(job);
+            self.workers.service.send(job);
         }
         cx.notify();
     }
@@ -764,6 +804,7 @@ impl MainView {
             self.search_input
                 .update(cx, |input, cx| input.focus(window, cx));
         }
+        self.sync_password_inputs(window, cx);
         self.sync_wifi_description(window, cx);
         self.sync_wifi_form(window, cx);
         let Some(editor) = self.state.editor() else {
@@ -942,7 +983,8 @@ impl Render for MainView {
             .child(self.render_status_bar(cx))
             .children(self.render_activation(cx))
             .children(self.render_import(cx))
-            .children(self.render_question(cx));
+            .children(self.render_question(cx))
+            .children(self.render_password_dialog(cx));
         let theme = cx.theme();
         v_flex()
             .size_full()

@@ -112,7 +112,7 @@ Phases `First` (`script-before`), `Early` (`stop-programs`), `Late` (`start-prog
 - On cancellation a step is not interrupted; each type limits its own duration. An open UAC prompt is not limited.
 - `path`, `arguments`, `workingDirectory`, `process`: environment variables are expanded (`ExpandEnvironmentStringsW`). Errors: texts over 2048 characters or with control characters (`the path of program 1 is too long`, `… contains a control character`), `more than 32 programs`.
 - Security: A profile runs code with the rights of whoever activates it; every interactive user may change and import profiles. No confirmation prompt; the steps appear in the activation dialog and in the log. An elevated user process runs everything elevated. Script text and parameters are part of the export, `remove_secrets` removes nothing.
-- Limits: Permissions and a prompt before foreign scripts follow with R-42. No scripts or programs run before sign-in.
+- Limits: No prompt before foreign scripts; the category "Scripts and programs" of the [administration mode](service.md#administration-mode) restricts who enters them into profiles. No scripts or programs run before sign-in.
 
 ## Setting script-before
 

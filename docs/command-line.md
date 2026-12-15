@@ -30,6 +30,7 @@ Both need the running service ([service.md](service.md)), no admin rights.
 | `automation log [--limit <count>]` | Log of the automatic activation with local time, oldest first ([automation.md](automation.md)) |
 | `automation check` | Per profile and condition "met", "not met" or "unknown", and the profile the automatic activation would choose. Scans and pings, activates nothing ([automation.md](automation.md)) |
 | `automation before-sign-in [on\|off]` | Shows the activation before sign-in, or switches it with `on`/`off` ([service.md](service.md#before-sign-in)) |
+| `admin status\|unlock\|lock\|set-password\|remove-password` | [Administration mode](service.md#administration-mode): state and rules, unlocking for the user in this session, the password. The password is typed without echo, a new one twice; without a console it is read from stdin |
 | `capture <profile name> [<adapter name> …]` | Profile from the current state of the adapters as a profile file on stdout, the result per setting on stderr (`ipv4 captured: Ethernet 5`). Without adapter names, the connected, not hidden LAN and Wi-Fi adapters are used ([network.md](network.md#capturing-the-current-settings)). Empty profile name: wrong argument |
 | `info` | Version, protocol version, platform, data folder |
 | `--version`, `--help` | Version, help with the exit codes |
@@ -153,7 +154,7 @@ Tested are the selection of profiles, exit codes, sequence, texts and arguments 
 ## Limits
 
 - A click on the notification opens nothing; that would need a COM activator.
-- No lock on activation from the command line in administration mode (R-42).
+- With a protected action, the command line does not ask for the administrator password but reports the error; `netmorph admin unlock` beforehand. The rules are changed only in the app.
 - `capture` does not save in the service, only to stdout.
 - All texts in English (R-45).
 

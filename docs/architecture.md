@@ -54,10 +54,10 @@ The IP Helper API does not create addresses persistently, so IPv4 and IPv6 are w
 
 | Crate | Platform | Content |
 |---|---|---|
-| `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), connections of the computer (`connections`), pages of the Windows settings (`windows_pages`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
+| `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), rules of the administration mode (`administration`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), connections of the computer (`connections`), pages of the Windows settings (`windows_pages`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
 | `netmorph-protocol` | neutral | Messages, protocol version, handshake and framing, both ends over any byte stream (`Connection` for the client, `accept` and `serve` for the service), `ServiceUnavailable` |
 | `netmorph-platform` | one module per system | System access: one facade `src/<topic>.rs` per topic, implementation in `src/windows/`, otherwise `src/unsupported.rs` with "not supported". In addition data folder, connection to the service and user steps (`client`); on Windows pipe with ACL, caller identification, server verification, service control, securing of the data folder and start with UAC |
-| `netmorph-service` | Windows | Program `netmorph-service` ([service.md](service.md)): pipe server, operations (`handler`, tested platform-neutrally), activation, system steps (`system`), automatic activation before sign-in (`prelogon`, `automation`), log |
+| `netmorph-service` | Windows | Program `netmorph-service` ([service.md](service.md)): pipe server, operations (`handler`, tested platform-neutrally), activation, system steps (`system`), automatic activation before sign-in (`prelogon`, `automation`), administration mode with password hash (`administration`, crate `argon2`), log |
 | `netmorph-cli` | Windows | Program `netmorph` ([command-line.md](command-line.md)) |
 | `netmorph-ui` | neutral | State and logic of the user interface without GPUI ([user-interface.md](user-interface.md)), automatic activation sequence (`AutomationRunner`), service notice (`ServiceStatus`), activation sequence of the command line |
 | `netmorph-app` | Windows | Program `netmorph-app`: GPUI views, tray, single instance, notifications, background threads, `--activate`; on other systems a placeholder that reports "not supported" |
@@ -88,6 +88,7 @@ Operation in [user-interface.md](user-interface.md).
 | Thread | Task |
 |---|---|
 | `netmorph-service-client` | Checking and starting the service, requests over the pipe |
+| `netmorph-administration` | Requests of the [administration mode](service.md#administration-mode), so that the pause after a wrong password and a running activation do not block each other |
 | `netmorph-adapters`, `netmorph-adapter-details` | Adapter list and details ([network.md](network.md#adapter-list), [tools.md](tools.md#adapter-details)) |
 | `netmorph-addresses` | Current addresses for tooltip and info window ([user-interface.md](user-interface.md#tray-icon)) |
 | `netmorph-capture` | Capturing the current state ([network.md](network.md#capturing-the-current-settings)) |
@@ -155,7 +156,7 @@ Own envelope, defined exhaustively as Rust enums in `netmorph-protocol::message`
 
 ```json
 {"type":"request","id":7,"request":{"op":"getServiceInfo"}}
-{"type":"response","id":7,"outcome":{"ok":{"op":"getServiceInfo","result":{"version":"0.1.0","protocolVersion":8,"caller":{…},"store":{"state":"loaded","profiles":3}}}}}
+{"type":"response","id":7,"outcome":{"ok":{"op":"getServiceInfo","result":{"version":"0.1.0","protocolVersion":9,"caller":{…},"store":{"state":"loaded","profiles":3}}}}}
 {"type":"event","event":{"kind":"stepCompleted","activationId":"…","step":{"index":0,"status":"warning","message":"…","durationMs":12}}}
 {"type":"request","id":1,"request":{"op":"runUserStep","args":{"activationId":"…","index":1,"title":"…","setting":{"kind":"…"}}}}
 {"type":"cancel","id":2}
@@ -170,9 +171,10 @@ Own envelope, defined exhaustively as Rust enums in `netmorph-protocol::message`
 | `getServiceInfo` | Version and protocol version of the service, caller as seen by the service (account, SID, elevated, session, process), state of the profile store |
 | `getProfiles`, `saveProfile`, `saveGroup`, `addProfiles`, `moveItems`, `deleteItems`, `importItems` | Read and change the profile tree ([profile-store.md](profile-store.md)) |
 | `getComputerSettings`, `saveComputerSettings` | Computer settings ([automation.md](automation.md#computer-setting)) |
+| `getAdministration`, `unlockAdministration`, `lockAdministration`, `setAdministratorPassword`, `removeAdministratorPassword`, `saveAdministrationRules` | [Administration mode](service.md#administration-mode); each answers with the state (`off`, `locked`, `unlocked`, `damaged`) and the rules |
 | `activateProfile`, `getLog`, `cancel` | [Activation messages](#activation-messages) |
 
-Error codes: `invalidArguments`, `unavailable` (profile store not available), `notFound` (profile missing), `busy` (activation running or connection occupied), `internal`.
+Error codes: `invalidArguments`, `unavailable` (profile store not available), `notFound` (profile missing), `busy` (activation running or connection occupied), `protected` (needs the administrator password), `internal`.
 
 ### Without a running service
 
@@ -196,7 +198,7 @@ The client does not throw an error but returns `ServiceUnavailable`:
 ### Limits of the service
 
 - Processes without an interactive logon, for example scheduled tasks without a signed-in user, lack `INTERACTIVE` and can use the command line only elevated.
-- Every interactive user can read the log via `getLog`; it also contains the user names of other callers. Permissions per operation and a restriction of the pipe to a local group are open (R-42).
+- Every interactive user can read the log via `getLog`; it also contains the user names of other callers. The [administration mode](service.md#administration-mode) restricts changes and activations, not reading. The pipe cannot be restricted to a local group.
 - Profiles cannot be restored from a backup via the IPC.
 
 **Not chosen:**

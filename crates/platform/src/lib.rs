@@ -26,7 +26,8 @@
 //! the automatic activation ask for, [`sessions`] tells who is signed in,
 //! [`console`] runs the diagnostic programs of the console,
 //! [`connections`] lists the TCP connections and UDP endpoints,
-//! [`capture`] reads the state for capturing it as settings. [`client`]
+//! [`capture`] reads the state for capturing it as settings,
+//! [`password_prompt`] asks for a password in the console. [`client`]
 //! is the platform neutral way for the app and the command line to reach the
 //! service. The modules the service itself needs (pipe server, service
 //! control manager, security) exist only under Windows.
@@ -57,6 +58,7 @@ pub mod mac_address;
 pub mod netbios;
 pub mod network_category;
 pub mod network_drives;
+pub mod password_prompt;
 pub mod programs;
 pub mod proxy;
 pub mod routes;
