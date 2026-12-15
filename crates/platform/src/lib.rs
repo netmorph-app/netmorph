@@ -27,8 +27,8 @@
 //! [`console`] runs the diagnostic programs of the console,
 //! [`connections`] lists the TCP connections and UDP endpoints,
 //! [`capture`] reads the state for capturing it as settings,
-//! [`password_prompt`] asks for a password in the console. [`client`]
-//! is the platform neutral way for the app and the command line to reach the
+//! [`password_prompt`] asks for a password in the console,
+//! [`data_protection`] encrypts the files of the service. [`client`] is the platform neutral way for the app and the command line to reach the
 //! service. The modules the service itself needs (pipe server, service
 //! control manager, security) exist only under Windows.
 
@@ -47,6 +47,7 @@ pub mod client;
 pub mod conditions;
 pub mod connections;
 pub mod console;
+pub mod data_protection;
 pub mod default_printer;
 pub mod dns;
 pub mod driver;

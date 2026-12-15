@@ -23,7 +23,7 @@ use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::connection::CallError;
 use netmorph_protocol::message::{
     ActivationReport, AddProfiles, Administration, ComputerSettings, Event, LogEntry, MoveItems,
-    Profiles, SaveGroup,
+    ProfileEncryption, Profiles, SaveGroup,
 };
 use netmorph_ui::{
     AdministrationInfo, AdministrationRequest, Effect, ProfileData, ServiceStatus, TreeChange,
@@ -70,6 +70,10 @@ pub enum Job {
     LoadBeforeSignIn,
     /// Set whether the service activates profiles before sign-in.
     SaveBeforeSignIn(bool),
+    /// Read whether the profile file is encrypted.
+    LoadEncryption,
+    /// Encrypt the profile file or decrypt it.
+    SaveEncryption(bool),
     /// Read the state of the administration mode.
     LoadAdministration,
     /// Change the administration mode.
@@ -99,6 +103,10 @@ pub enum Reply {
     BeforeSignIn(Result<bool, String>),
     /// Result of [`Job::SaveBeforeSignIn`]: the setting as saved.
     BeforeSignInSaved(Result<bool, String>),
+    /// Result of [`Job::LoadEncryption`].
+    Encryption(Result<bool, String>),
+    /// Result of [`Job::SaveEncryption`]: the state afterwards.
+    EncryptionSaved(Result<bool, String>),
     /// Result of [`Job::LoadAdministration`].
     Administration(Result<AdministrationInfo, String>),
     /// Result of [`Job::Administration`].
@@ -274,6 +282,22 @@ async fn execute(job: Job, replies: &Sender<Reply>) -> Reply {
                 .map_err(Failure::into_text),
             )
         }
+        Job::LoadEncryption => Reply::Encryption(
+            request(|mut connection| async move { connection.profile_encryption().await })
+                .await
+                .map(|encryption| encryption.enabled)
+                .map_err(Failure::into_text),
+        ),
+        Job::SaveEncryption(enabled) => Reply::EncryptionSaved(
+            request(|mut connection| async move {
+                connection
+                    .save_profile_encryption(ProfileEncryption { enabled })
+                    .await
+            })
+            .await
+            .map(|encryption| encryption.enabled)
+            .map_err(Failure::into_text),
+        ),
         Job::LoadAdministration => Reply::Administration(
             request(|mut connection| async move { connection.administration().await })
                 .await

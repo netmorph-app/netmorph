@@ -45,7 +45,7 @@ netmorph-service help         Help
 
 ## Checking the status
 
-`netmorph status`, without administrator rights. If the service is running, it shows version and protocol version, the own user as seen by the service, the [state of the profiles](#data-folder) and whether activation before sign-in is switched on, exit code 0. Otherwise the reason goes to stderr, for a stopped service together with the start command, exit code 4 ([exit codes](command-line.md#exit-codes)). Possible states: [Without a running service](architecture.md#without-a-running-service). The user interface shows the same state as a notice in the main window.
+`netmorph status`, without administrator rights. If the service is running, it shows version and protocol version, the own user as seen by the service, the [state of the profiles](#data-folder) and whether activation before sign-in and the [encryption of the profiles](profile-store.md#encryption) are switched on, exit code 0. Otherwise the reason goes to stderr, for a stopped service together with the start command, exit code 4 ([exit codes](command-line.md#exit-codes)). Possible states: [Without a running service](architecture.md#without-a-running-service). The user interface shows the same state as a notice in the main window.
 
 ## Before sign-in
 
@@ -59,7 +59,7 @@ An administrator password protects parts of netmorph for all users of the comput
 |---|---|---|
 | Activate profiles | No activation from app, tray, command line or shortcut, nor by the automatic activation of the app | Service |
 | Edit profiles | No change of profiles and groups, no import | Service |
-| Program settings | No change of the [activation before sign-in](#before-sign-in) | Service |
+| Program settings | No change of the [activation before sign-in](#before-sign-in) and of the [encryption of the profiles](profile-store.md#encryption) | Service |
 | Program settings | Area "Settings" and the main switch of the automatic activation locked | App |
 | Exit | "Exit" in the tray menu asks for the password | App |
 | Updates | None yet; kept for the updates within netmorph (R-46) | – |
@@ -131,7 +131,7 @@ If the service cannot secure the folder or cannot read the profile file, it keep
 | State | Meaning | Remedy |
 |---|---|---|
 | `loaded` | Profile file read or not yet present | – |
-| `unreadable` | Profile file present but not readable | Repair the file or copy back a backup from `backup\`, then restart the service |
+| `unreadable` | Profile file present but not readable | Repair the file or copy back a backup from `backup\`, then restart the service. An [encrypted](profile-store.md#encryption) file or backup is readable only in the Windows installation it comes from; otherwise remove the file and import an export |
 | `unavailable` | Data folder could not be created or secured | Check the reason in the notice, restart the service |
 
 ## Troubleshooting
@@ -156,4 +156,5 @@ target\debug\netmorph-service.exe install --allow-unprotected-location
 
 - `--allow-unprotected-location` lifts the check for `%ProgramFiles%`. The service then runs files from a folder that the own user can change; this is acceptable only on development machines; remove it afterwards with `uninstall`.
 - The running service locks the program file: stop it with `stop` before a new build, then `start`.
+- The encryption of the profiles belongs to the account: a file encrypted by the service cannot be read by the program in the console, which runs as the own user, and the other way round.
 - Without an argument and outside the service control manager, the program runs in the console until Ctrl+C, with administrator rights so that it can secure the data folder. App and command line connect only to the installed, running service and report "not installed", "stopped" or "belongs to another process" against the console program. The pipe logic is therefore tested by unit tests in `netmorph-platform` and `netmorph-service`, which run server and client in the test process.

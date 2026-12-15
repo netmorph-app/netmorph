@@ -39,6 +39,30 @@ SPDX-License-Identifier: GPL-2.0-or-later
 - The newest 14 are kept. Backups made before migrations do not count.
 - Interval and count: `StoreOptions` (`DEFAULT_BACKUP_INTERVAL`, `DEFAULT_BACKUP_COUNT`).
 
+### Encryption
+
+Optional, off initially, for the whole computer: the service encrypts `profiles.json` and the backups it made (rotating and before migrations). Switch "Encrypt profiles" under "Settings", "Profiles", or `netmorph encryption on|off`.
+
+- On Windows DPAPI (`CryptProtectData` without `CRYPTPROTECT_LOCAL_MACHINE`) in `netmorph_platform::data_protection`, with the key of the service account LocalSystem. Other users and other computers cannot decrypt the files. `ProfileStore` gets the encryption as a `Cipher` (`netmorph-core::cipher`).
+- Encrypted file: the line `netmorph encrypted profiles 1`, then the DPAPI data of the content described below. The schema version counts for the content, not for the encryption.
+- The file itself says whether it is encrypted; there is no setting next to it that could contradict it. Switching on therefore writes the file even without profiles.
+- Every save, backup and migration keeps the state. Switching on encrypts the backups first and the profile file last; if one fails, the profile file stays readable and the switch off. Switching off decrypts the profile file first; a backup that cannot be decrypted stays encrypted, with a warning in the log.
+- Any interactive user may switch it, like the [computer settings](automation.md#computer-setting), unless the [administration mode](service.md#administration-mode) protects the settings.
+
+| Operation in the protocol | Effect |
+|---|---|
+| `getProfileEncryption` | Answers `{ "enabled": false }` |
+| `saveProfileEncryption` with `{ "enabled": true }` | Encrypts or decrypts, answers with the state. Not part of `saveComputerSettings`, so that a client saving one setting does not overwrite the other |
+
+It protects copies of the files, for example in a backup of the disk or on a removed drive. It does not protect against:
+
+- users of the computer: they read all profiles through the service
+- administrators: they can run programs as LocalSystem
+- exports, the [log](architecture.md#log) with names of profiles and steps, and `statistics.json`, which stay readable
+- remains of the readable files on the disk from before switching on
+
+Without the Windows installation the files are lost. An [export](#export-and-import) is the way to another computer or past a new installation.
+
 ## Structure
 
 ```json
@@ -159,14 +183,25 @@ Format of the profile file with the marker `"netmorph": "export"` before `schema
 
 - Exported are chosen groups with their content and chosen profiles in tree order, or everything. An element inside a chosen group comes only with that group.
 - The saved state is exported. No statistics; adapter assignments unchanged.
-- Read like the profile file: strict, older schema versions migrated, newer ones rejected. The import also accepts a profile file without marker (such as a backup) and profiles copied to the clipboard (marker `profiles`), otherwise `the file holds no profiles of netmorph`.
+- Read like the profile file: strict, older schema versions migrated, newer ones rejected. The import also accepts a profile file without marker (such as a backup) and profiles copied to the clipboard (marker `profiles`), otherwise `the file holds no profiles of netmorph`. An [encrypted](#encryption) profile file or backup is rejected with the hint that only the service reads it.
 - Files over 16 MiB (`MAX_FILE_SIZE`) are not read.
 
 ### Secrets
 
 `SettingKind::remove_secrets` removes the secret part of a setting and reports whether there was one. `exchange::to_text` calls it per setting and counts; command line and app show the number so that passwords are set again after the import.
 
-No type holds a secret yet. The function has no catch-all branch; a new type compiles only with its own branch. A test with a test type holding a secret checks that the secret is not in the file.
+No type holds a secret; every password is encrypted or hashed outside the profiles:
+
+| Password | Place |
+|---|---|
+| Network drives | Credential Manager of the user, which Windows encrypts with DPAPI ([workplace.md](workplace.md#passwords)) |
+| Proxy | Not stored; Windows asks on access. A server with a password is an error, a setup script address with one a warning ([workplace.md](workplace.md#setting-proxy)) |
+| Wi-Fi | Wi-Fi profile of Windows ([wifi.md](wifi.md)) |
+| Administrator password | Argon2id hash in `administration.json` ([service.md](service.md#file)) |
+
+Passwords typed into scripts, program arguments or notes are free text. Only the [encryption](#encryption) of the whole file covers them, and they are part of an export.
+
+A type with a secret of its own has to keep it out of the profile file or encrypt it through `data_protection`. The function has no catch-all branch; a new type compiles only with its own branch. A test with a test type holding a secret checks that the secret is not in the file.
 
 ### Import
 
@@ -214,6 +249,7 @@ The content goes into a group or the top level: groups after the existing groups
 | `setting` | `Setting`, `SettingKind` with details and validation per type (`SettingIssue`), `apply_changes` |
 | `format` | Reading and writing JSON, `SCHEMA_VERSION`, migrations |
 | `store` | `ProfileStore`: load, save immediately and atomically, backups; `StoreOptions` |
+| `cipher` | `Cipher` for the [encryption](#encryption), header of an encrypted file |
 | `exchange` | Export and import: file without secrets, selection, conflicts, merging |
 | `clipboard` | Profiles and settings as text, read with the rules of the profile file |
 | `tree` | Tree operations ([user-interface.md](user-interface.md)) |
@@ -248,13 +284,16 @@ Migration steps that have been shipped are not changed any more. Two open pull r
 
 - After a downgrade, the older version does not load the profiles; the backup made before the migration holds the old state.
 - No restore from a backup within netmorph.
-- No secrets in settings yet, no encrypted export (R-43).
+- No encrypted export.
 - On another computer, an exported adapter assignment takes effect via MAC address and name or not at all; the subprofile then reports the missing adapter.
 
 ## Not chosen
 
 | Approach | Reason |
 |---|---|
+| `CRYPTPROTECT_LOCAL_MACHINE` for the encryption | Every user of the computer could decrypt a copy of the file |
+| Encryption with a password | The service needs the profiles before anybody has signed in |
+| Switch for the encryption in `settings.json` | The file is read leniently; a damaged one would switch the encryption off at the next save |
 | One file per profile | Groups and order would need an index file; changes across several profiles would not be atomic |
 | Setting types as trait objects registered at runtime (`typetag`) | The compiler checks an `enum` exhaustively; every place that handles all types shows up when a type is added |
 | Keeping unknown types and properties and writing them back | New properties of known types would still be lost |

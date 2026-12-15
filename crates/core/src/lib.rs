@@ -18,6 +18,7 @@ pub mod administration;
 pub mod automation;
 pub mod bindings;
 pub mod capture;
+pub mod cipher;
 pub mod clipboard;
 pub mod command_line;
 pub mod computer_settings;

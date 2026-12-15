@@ -175,6 +175,11 @@ impl ProxySetting {
             issues.push(SettingIssue::error(format!(
                 "the address of the setup script is longer than {MAX_SCRIPT_LENGTH} characters"
             )));
+        } else if has_password(script) {
+            issues.push(SettingIssue::warning(
+                "the address of the setup script contains a password, which every user of the \
+                 computer and every export shows",
+            ));
         }
         issues.extend(server_issues(
             &self.server,
@@ -311,6 +316,15 @@ fn server_issues(server: &str, exceptions: &[String], bypass_local: bool) -> Vec
         ));
     }
     issues
+}
+
+/// Whether an address names a password, as in `http://user:password@host/`.
+fn has_password(address: &str) -> bool {
+    address
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .and_then(|authority| authority.rsplit_once('@'))
+        .is_some_and(|(user, _)| user.contains(':'))
 }
 
 /// Checks a proxy server in the notation of Windows: `host`, `host:port`,
@@ -972,5 +986,30 @@ mod tests {
                     .to_owned()
             )
         );
+    }
+
+    #[test]
+    fn a_password_in_the_script_address_is_a_warning() {
+        let issues = |script: &str| {
+            ProxySetting {
+                script: script.to_owned(),
+                ..ProxySetting::default()
+            }
+            .validate()
+        };
+        for script in [
+            "http://proxy.example/proxy.pac",
+            "http://user@proxy.example/proxy.pac",
+            "http://proxy.example:8080/a:b@c",
+        ] {
+            assert!(issues(script).is_empty(), "{script}");
+        }
+        let found = issues("http://user:word@proxy.example/proxy.pac");
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].is_error());
+        assert!(found[0].message.contains("password"));
+        // A server with a password is an error.
+        assert!(check_server("user:word@proxy.example:8080").is_err());
+        assert!(check_server("http=http://user:word@proxy.example:8080").is_err());
     }
 }

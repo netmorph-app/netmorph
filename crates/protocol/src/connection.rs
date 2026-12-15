@@ -28,8 +28,8 @@ use crate::message::{
     self, ActivateProfile, ActivationReport, AddProfiles, Administration, AdministrationRules,
     AdministratorPassword, CallbackOutcome, CallbackResponse, ClientMessage, ComputerSettings,
     DeleteItems, Event, Fault, FaultCode, ImportItems, LogEntry, LogQuery, MoveItems, Outcome,
-    Password, Profiles, Request, RequestId, Response, SaveGroup, SaveProfile, ServiceInfo,
-    ServiceMessage, ServiceRequest, StepStatus, UserStep, UserStepResult,
+    Password, ProfileEncryption, Profiles, Request, RequestId, Response, SaveGroup, SaveProfile,
+    ServiceInfo, ServiceMessage, ServiceRequest, StepStatus, UserStep, UserStepResult,
 };
 
 /// Client end of a connection to the service.
@@ -276,6 +276,29 @@ where
     ) -> Result<ComputerSettings, CallError> {
         match self.call(Request::SaveComputerSettings(settings)).await? {
             Response::SaveComputerSettings(settings) => Ok(settings),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::GetProfileEncryption`].
+    pub async fn profile_encryption(&mut self) -> Result<ProfileEncryption, CallError> {
+        match self.call(Request::GetProfileEncryption).await? {
+            Response::GetProfileEncryption(encryption) => Ok(encryption),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::SaveProfileEncryption`] and returns the state
+    /// afterwards.
+    pub async fn save_profile_encryption(
+        &mut self,
+        encryption: ProfileEncryption,
+    ) -> Result<ProfileEncryption, CallError> {
+        match self
+            .call(Request::SaveProfileEncryption(encryption))
+            .await?
+        {
+            Response::SaveProfileEncryption(encryption) => Ok(encryption),
             other => Err(unexpected(&other)),
         }
     }

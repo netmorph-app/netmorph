@@ -97,8 +97,8 @@ pub use run_form::{RunField, RunForm, RunSetting, StartRow, StopRow};
 pub use scanner::{ScanMethod, Scanner, ScannerField, ScannerRow, ScannerView, VendorList};
 pub use service_status::{HintKind, ServiceAction, ServiceHint, ServiceStatus};
 pub use settings::{
-    AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, BeforeSignIn, action_label,
-    notice_hint, notice_label,
+    AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, ENCRYPTION_HINT, ENCRYPTION_LABEL,
+    ServiceSwitch, action_label, notice_hint, notice_label,
 };
 pub use tcpip_form::{
     DriveRow, HostsRow, MAX_DRIVES, MAX_HOSTS_ENTRIES, MAX_ROUTES, RouteRow, TcpipError,

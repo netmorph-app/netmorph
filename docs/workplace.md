@@ -39,6 +39,7 @@ Network drives, default printer, proxy, scripts and programs of the user session
 
 - Generic credential per path and user name: `netmorph:drive=\\server\freigabe;user=plant\operator` (lower case, without trailing `\`), `CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`, at most 256 characters.
 - The app writes it directly from the password field (`CredWriteW`); the password reaches neither editor state, service, profile nor export. When connecting, the user process reads it (`CredReadW`) and overwrites the copy afterwards. Without a password the sign-in fails (5, 86, 1326) with a hint about the missing password.
+- The Credential Manager encrypts the entries with DPAPI for the account; only programs of this user read them.
 - Windows entries for a server (`cmdkey`) stay untouched.
 
 ### Validation and editor
@@ -92,7 +93,7 @@ Applies also to [winhttp-proxy](#setting-winhttp-proxy): read, write on deviatio
 ### Validation and editor
 
 - Errors: `the address of the setup script contains a space or control character`, `… is longer than 2083 characters`; `the proxy server contains a space or control character`; `the proxy server names the unknown protocol 'gopher'; known are http, https, ftp, socks`; `'<entry>' is not a proxy server like proxy:8080` (for IPv6 without brackets with `; an IPv6 address goes in brackets`); `the port of the proxy server '<entry>' is not a number from 1 to 65535`; `the exception '<exception>' contains a space, semicolon or control character`; `the exception <local> is the property bypassLocal`.
-- Warning: `the exceptions are not used without a proxy server`. Reachability is not checked.
+- Warnings: `the exceptions are not used without a proxy server`; `the address of the setup script contains a password, which every user of the computer and every export shows` (`http://user:password@…`). A server with a password is an error. Reachability is not checked.
 - Side panel (`main_view/proxy.rs`): "Detect the settings automatically", "Setup script", "Proxy server" and "Port" (stored as `Server:Port`; a server per protocol goes entirely into the first field), "Exceptions" (semicolon, comma or space), "Reach names without a dot without the proxy server". An empty field switches the part off.
 - Limits: Only the proxy of the local network; proxies of dial-up and VPN connections stay. No Firefox proxy.
 
