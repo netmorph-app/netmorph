@@ -17,7 +17,7 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 | Wi-Fi | Network list and Wi-Fi profiles ([wifi.md](wifi.md)) |
 | Network adapters | Adapter list with detail bar ([network.md](network.md), [tools.md](tools.md)) |
 | Automation | Overview of the automatic activation ([automation.md](automation.md)) |
-| Tools | Tabs "Console", "Network scanner" and "Connections" ([tools.md](tools.md)) |
+| Tools | Tabs "Console", "Network scanner" and "Connections", menu "Windows settings" ([tools.md](tools.md)) |
 | Settings | [Settings area](#settings-area) |
 
 - **Status line:** service connected or not, last message or status of the activation, "Active: <profile>, <time>" or "Last activation <status>: <profile>", "Log" on the right.
@@ -241,7 +241,7 @@ Number, title, subprofile, for user steps "runs in this program", message; the s
 
 ### Menu
 
-Entries from `MainWindowState::tray_menu`: "Activating "<profile>"…" (only during an activation, not selectable), profiles in group submenus in the order of the file (empty groups omitted, the active one with a check mark, a click activates), "Wi-Fi" ([wifi.md](wifi.md)), "Open netmorph", "Network info" (on/off), "Settings", "Exit". Profiles and "Exit" are disabled during an activation.
+Entries from `MainWindowState::tray_menu`: "Activating "<profile>"…" (only during an activation, not selectable), profiles in group submenus in the order of the file (empty groups omitted, the active one with a check mark, a click activates), "Wi-Fi" ([wifi.md](wifi.md)), "Open netmorph", "Network info" (on/off), "Windows settings" ([tools.md](tools.md#windows-settings)), "Settings", "Exit". Profiles and "Exit" are disabled during an activation.
 
 - Read again as soon as the mouse reaches the icon or the right button is pressed. Without the service, the service is checked. Otherwise, instead of the profiles, not selectable: "Connecting to the service…", "Starting the service…", "The service is not available", "The service does not respond", "The profiles cannot be read", "Reading the profiles…" or "No profiles".
 - `&` and tab characters in profile names escaped. Rebuilt only when an entry changed.

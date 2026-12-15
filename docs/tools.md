@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # Tools
 
-Diagnosis without a profile: details of the network adapters, a console for the diagnostic programs of Windows, a network scanner and the connections of the computer. All run in the user process without admin rights and without the service.
+Diagnosis without a profile: details of the network adapters, a console for the diagnostic programs of Windows, a network scanner, the connections of the computer and a menu with pages of the Windows settings. All run in the user process without admin rights and without the service.
 
 ## Adapter details
 
@@ -116,7 +116,7 @@ The [network scanner](#network-scanner) sets the target and shows the console fo
 
 The tab "Network scanner" in the area "Tools" finds the hosts of an IPv4 range or those in the neighbor cache, with name, MAC address, vendor, response time and optionally shares; besides, favorites, Wake-on-LAN and the free addresses of a range. Everything runs in the user process without admin rights and without the service. State in `netmorph-ui::Scanner`, view in `main_view/scanner.rs`.
 
-The area "Tools" has the tabs "Console", "Network scanner" and "Connections" (`ToolsTab`); it starts with the console.
+The area "Tools" has the tabs "Console", "Network scanner" and "Connections" (`ToolsTab`); it starts with the console. On the right of the tabs stands the menu ["Windows settings"](#windows-settings).
 
 ### Form
 
@@ -220,13 +220,29 @@ The tab "Connections" in the area "Tools" shows the TCP connections, listening T
 - Services in `svchost.exe` show only this name; no path of the program, no names for addresses and ports.
 - No choice of the order, no closing of connections, no ending of processes. Texts only in English (R-45).
 
+## Windows settings
+
+The menu "Windows settings" opens the pages of Windows that belong to the network. It stands on the right of the tabs in the area "Tools" and as a submenu in the [tray menu](user-interface.md#menu), there also without the service and during an activation.
+
+| Entry | Opens |
+|---|---|
+| Network connections | `ncpa.cpl` |
+| Network settings | `ms-settings:network` |
+| Firewall | `firewall.cpl` |
+| Device Manager | `devmgmt.msc` |
+| Proxy settings | `ms-settings:network-proxy` |
+
+- Entries and targets in `netmorph-core::windows_pages::WindowsPage`. `netmorph_platform::windows_pages::open` opens them through the shell like the [programs of a profile](workplace.md#scripts-and-programs), files with their full path in the system folder (`GetSystemDirectoryW`), on a background thread.
+- The pages run with the rights of the user; Windows itself asks for elevation where a page needs it.
+- An error, also declined administrator rights, stands in the status line; from the tray a notification reports it.
+
 ## Tests
 
 No environment variable needed; parts "under Windows" run only there.
 
-| Crate | Adapter details | Console | Network scanner | Connections |
-|---|---|---|---|
-| `netmorph-core` | sections and order, rows, lease in local time, origin of IPv6 addresses, missing IP configuration, failed and empty parts, speed, text | arguments per program, number ranges, "Don't fragment" with IPv6, targets with characters of the command processor or as an option, further options before the target, targets of the adapters | forms of ranges and errors, scan against a fake network (ARP, echo request, neighbor cache, name after the host, many at once, stop), free ranges, subnets of the adapters, targets and packet of Wake-on-LAN, favorites, CSV and tabs, merging; vendor list from the CSV of the IEEE, compact form, locally administered addresses; favorites in the preferences | values as text, filter with several words, order, text |
-| `netmorph-platform` | fields of `IP_ADAPTER_INFO`, lease only with DHCP and server, CIM rows, assignment; under Windows every adapter has an index and a LUID, every connected one an address and bindings | lines from pieces (incomplete lines, multiple carriage returns, OEM characters with code page 850); under Windows `ipconfig` with exit code 0, `ping` to the loopback address, unknown name with exit code 1 (also on stop after the end), stop of `ping -t` | packet of Wake-on-LAN to the loopback address (skipped if port 9 is taken), no targets; under Windows echo request to the loopback address, unicast neighbors, a gateway answers ARP (skipped without one) | byte order of addresses and ports, listening port without a remote address, table that grows; under Windows own TCP connection and UDP endpoint over IPv4 and IPv6 with the name of the process, zone of a link-local address (skipped without one) |
-| `netmorph-ui` | selection and panel, messages, hidden or removed adapter, text | command line, marked fields, course of a run, replaced lines, stop, failed start, line limit, remembered targets | marked fields, course of a scan, filter, favorites without an answer and under another address, selection, free addresses, export, vendor list read once and downloaded; address into the console | protocol and filter together, filter after a new reading, list after an error, list kept, rows copied |
-| `netmorph-cli` | `--details`, names and hidden adapters | – | – | – |
+| Crate | Adapter details | Console | Network scanner | Connections | Windows settings |
+|---|---|---|---|---|---|
+| `netmorph-core` | sections and order, rows, lease in local time, origin of IPv6 addresses, missing IP configuration, failed and empty parts, speed, text | arguments per program, number ranges, "Don't fragment" with IPv6, targets with characters of the command processor or as an option, further options before the target, targets of the adapters | forms of ranges and errors, scan against a fake network (ARP, echo request, neighbor cache, name after the host, many at once, stop), free ranges, subnets of the adapters, targets and packet of Wake-on-LAN, favorites, CSV and tabs, merging; vendor list from the CSV of the IEEE, compact form, locally administered addresses; favorites in the preferences | values as text, filter with several words, order, text | identifiers, targets |
+| `netmorph-platform` | fields of `IP_ADAPTER_INFO`, lease only with DHCP and server, CIM rows, assignment; under Windows every adapter has an index and a LUID, every connected one an address and bindings | lines from pieces (incomplete lines, multiple carriage returns, OEM characters with code page 850); under Windows `ipconfig` with exit code 0, `ping` to the loopback address, unknown name with exit code 1 (also on stop after the end), stop of `ping -t` | packet of Wake-on-LAN to the loopback address (skipped if port 9 is taken), no targets; under Windows echo request to the loopback address, unicast neighbors, a gateway answers ARP (skipped without one) | byte order of addresses and ports, listening port without a remote address, table that grows; under Windows own TCP connection and UDP endpoint over IPv4 and IPv6 with the name of the process, zone of a link-local address (skipped without one) | under Windows the files exist |
+| `netmorph-ui` | selection and panel, messages, hidden or removed adapter, text | command line, marked fields, course of a run, replaced lines, stop, failed start, line limit, remembered targets | marked fields, course of a scan, filter, favorites without an answer and under another address, selection, free addresses, export, vendor list read once and downloaded; address into the console | protocol and filter together, filter after a new reading, list after an error, list kept, rows copied | submenu of the tray |
+| `netmorph-cli` | `--details`, names and hidden adapters | – | – | – | – |

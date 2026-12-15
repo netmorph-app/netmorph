@@ -42,6 +42,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, QuitMode, Size,
     SystemNotification, Task, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
+use netmorph_core::windows_pages::WindowsPage;
 use netmorph_ui::{AppCommand, CloseAction, Notice, TrayEvent};
 
 use main_view::{MainView, Workers};
@@ -312,6 +313,15 @@ fn initial_bounds(cx: &App) -> Bounds<Pixels> {
         None => WINDOW_SIZE,
     };
     Bounds::centered(None, wanted, cx)
+}
+
+/// Opens a page of the Windows settings on a background thread; the error
+/// is the message for the user.
+fn open_windows_page(page: WindowsPage, cx: &App) -> Task<Result<(), String>> {
+    cx.background_executor().spawn(async move {
+        netmorph_platform::windows_pages::open(page)
+            .map_err(|error| page.failure(&error.to_string()))
+    })
 }
 
 /// Shows a notice as a Windows notification.

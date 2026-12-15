@@ -73,6 +73,7 @@ pub mod wifi_options;
 pub mod wifi_profiles;
 #[cfg(windows)]
 mod windows;
+pub mod windows_pages;
 
 #[cfg(not(windows))]
 use unsupported as imp;

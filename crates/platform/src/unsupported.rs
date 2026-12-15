@@ -688,3 +688,15 @@ pub(crate) mod wifi {
         }
     }
 }
+
+pub(crate) mod windows_pages {
+    use std::io;
+
+    use netmorph_core::windows_pages::WindowsPage;
+
+    pub(crate) fn open(_page: WindowsPage) -> io::Result<()> {
+        Err(super::unsupported(
+            "opening the Windows settings is not implemented",
+        ))
+    }
+}

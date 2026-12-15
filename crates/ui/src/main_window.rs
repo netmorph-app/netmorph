@@ -1488,6 +1488,11 @@ impl MainWindowState {
         }
     }
 
+    /// A page of the Windows settings did not open.
+    pub fn windows_page_failed(&mut self, text: String) {
+        self.fail(text);
+    }
+
     /// "Import": asks for a file, after the question about unsaved
     /// changes.
     pub fn request_import(&mut self) {

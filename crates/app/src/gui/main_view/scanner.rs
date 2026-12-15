@@ -24,7 +24,10 @@ use gpui_kit::{
 };
 use netmorph_core::console::Tool;
 use netmorph_core::scanner::{TextFormat, subnets, wake_targets};
-use netmorph_ui::{ScanMethod, ScannerField, ScannerView, ToolsTab, VendorList};
+use netmorph_core::windows_pages::WindowsPage;
+use netmorph_ui::{
+    ScanMethod, ScannerField, ScannerView, ToolsTab, VendorList, WINDOWS_PAGES_LABEL,
+};
 
 use super::MainView;
 use crate::gui::scanner::{ScannerReply, VendorJob};
@@ -266,7 +269,8 @@ impl MainView {
                     this.show_tools_tab(tab, cx);
                 }
             }))
-            .children(ToolsTab::ALL.map(ToolsTab::label));
+            .children(ToolsTab::ALL.map(ToolsTab::label))
+            .suffix(self.render_windows_pages(cx));
         let content = match tab {
             ToolsTab::Console => self.render_console(cx),
             ToolsTab::Scanner => self.render_scanner(cx),
@@ -287,6 +291,40 @@ impl MainView {
             )
             .child(content)
             .into_any_element()
+    }
+
+    /// The menu with the pages of the Windows settings.
+    fn render_windows_pages(&self, cx: &mut Context<Self>) -> AnyElement {
+        let entity = cx.entity();
+        Button::new("windows-pages")
+            .ghost()
+            .small()
+            .label(WINDOWS_PAGES_LABEL)
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                WindowsPage::ALL.into_iter().fold(menu, |menu, page| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(page.label()).on_click(move |_, _, cx| {
+                        entity.update(cx, |this, cx| this.open_windows_page(page, cx));
+                    }))
+                })
+            })
+            .into_any_element()
+    }
+
+    /// Opens a page of the Windows settings; the status line reports an
+    /// error.
+    fn open_windows_page(&mut self, page: WindowsPage, cx: &mut Context<Self>) {
+        let opened = crate::gui::open_windows_page(page, cx);
+        cx.spawn(async move |this, cx| {
+            if let Err(text) = opened.await {
+                let _ = this.update(cx, |view, cx| {
+                    view.state.windows_page_failed(text);
+                    view.flush(cx);
+                });
+            }
+        })
+        .detach();
     }
 
     fn render_scanner(&self, cx: &mut Context<Self>) -> AnyElement {
