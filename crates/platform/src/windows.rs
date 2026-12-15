@@ -28,6 +28,7 @@ pub(crate) mod mac_address;
 pub(crate) mod netbios;
 pub(crate) mod network_category;
 pub(crate) mod network_drives;
+pub(crate) mod password_prompt;
 pub mod pipe;
 mod processes;
 pub(crate) mod programs;

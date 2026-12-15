@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
+mod admin;
 mod automation;
 mod wifi_profiles;
 use netmorph_core::activation::StepStatus as CoreStatus;
@@ -136,6 +137,12 @@ enum Command {
     Automation {
         #[command(subcommand)]
         action: AutomationAction,
+    },
+    /// Administration mode: shows what the administrator password protects,
+    /// unlocks and locks it, sets and removes the password.
+    Admin {
+        #[command(subcommand)]
+        action: admin::AdminAction,
     },
     /// Lists the network adapters with type, status and MAC address. Reads
     /// them directly, the service is not needed.
@@ -350,6 +357,7 @@ fn main() -> ExitCode {
         Command::Automation {
             action: AutomationAction::BeforeSignIn { state },
         } => before_sign_in(state),
+        Command::Admin { action } => admin::run(action),
         Command::Wifi {
             action: Some(action),
             ..

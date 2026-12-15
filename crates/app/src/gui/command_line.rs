@@ -24,7 +24,7 @@ use netmorph_ui::{
 
 use super::activation_panel::{self, DialogAction, OnAction, PanelOptions};
 use super::activation_window::{self, ActivationView};
-use super::service::{self, Job, Reply};
+use super::service::{self, Job, Jobs, Reply};
 use super::{MessageKind, assets, placement, shell, show_message};
 
 /// How long reading the profiles waits for the service.
@@ -99,7 +99,7 @@ async fn activate_all(profiles: &[SelectedProfile]) -> Vec<ProfileResult> {
         let result = client::activate(profile.id, &mut callbacks, std::future::pending()).await;
         let result = ProfileResult {
             name: profile.name.clone(),
-            result,
+            result: result.map_err(|error| error.to_string()),
         };
         let go_on = continues_after(&result);
         results.push(result);
@@ -144,7 +144,7 @@ fn run_dialogs(profiles: Vec<SelectedProfile>) -> ExitStatus {
 /// Carries out the [`ActivationSequence`] and shows its dialog.
 struct Runner {
     sequence: ActivationSequence,
-    jobs: Sender<Job>,
+    jobs: Jobs,
     /// Cancels the running activation.
     cancel: Option<Sender<()>>,
     /// The window, `None` until it is open, and the position of the
@@ -155,7 +155,7 @@ struct Runner {
 }
 
 impl Runner {
-    fn new(profiles: Vec<SelectedProfile>, jobs: Sender<Job>, exit: Rc<Cell<ExitStatus>>) -> Self {
+    fn new(profiles: Vec<SelectedProfile>, jobs: Jobs, exit: Rc<Cell<ExitStatus>>) -> Self {
         let preferences_path = netmorph_platform::preferences_path().ok();
         let close_on_success = preferences_path
             .as_deref()
@@ -183,6 +183,11 @@ impl Runner {
                 self.cancel = None;
                 self.sequence.activation_finished(result);
             }
+            // This window does not ask for the password.
+            Reply::Protected(Effect::Activate(_), refusal) => {
+                self.cancel = None;
+                self.sequence.activation_finished(Err(refusal));
+            }
             Reply::ActivationLog(id, result) => self.sequence.activation_log_loaded(&id, result),
             Reply::Status(_)
             | Reply::Profiles(_)
@@ -190,7 +195,10 @@ impl Runner {
             | Reply::Changed(_)
             | Reply::Log(_)
             | Reply::BeforeSignIn(_)
-            | Reply::BeforeSignInSaved(_) => {}
+            | Reply::BeforeSignInSaved(_)
+            | Reply::Administration(_)
+            | Reply::AdministrationChanged(_)
+            | Reply::Protected(..) => {}
         }
         self.flush(cx);
     }
@@ -214,7 +222,7 @@ impl Runner {
                 Effect::Activate(id) => {
                     let (sender, cancel) = async_channel::bounded(1);
                     self.cancel = Some(sender);
-                    let _ = self.jobs.try_send(Job::Activate { id, cancel });
+                    self.jobs.send(Job::Activate { id, cancel });
                 }
                 Effect::CancelActivation => {
                     if let Some(cancel) = &self.cancel {
@@ -222,7 +230,7 @@ impl Runner {
                     }
                 }
                 Effect::LoadActivationLog(id) => {
-                    let _ = self.jobs.try_send(Job::LoadActivationLog(id));
+                    self.jobs.send(Job::LoadActivationLog(id));
                 }
                 Effect::CloseActivationLater(run) => {
                     cx.spawn(async move |this, cx| {

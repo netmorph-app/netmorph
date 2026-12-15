@@ -172,6 +172,18 @@ impl MainView {
                     .children(message),
             )
             .children(last)
+            .children(self.state.administration().is_unlocked().then(|| {
+                Button::new("lock-administration")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::LockOpen)
+                    .label("Administration unlocked")
+                    .tooltip("Lock the administration mode")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.lock_administration();
+                        this.flush(cx);
+                    }))
+            }))
             .child(
                 Button::new("toggle-log")
                     .ghost()
@@ -288,7 +300,7 @@ impl MainView {
                 let button = Button::new(("answer", index)).label(answer.label());
                 let button = match answer {
                     Answer::Cancel => button.ghost(),
-                    Answer::Delete => button.danger(),
+                    Answer::Delete | Answer::Remove => button.danger(),
                     _ if index == 0 => button.primary(),
                     _ => button,
                 };

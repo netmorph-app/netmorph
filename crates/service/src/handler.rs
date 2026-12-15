@@ -18,6 +18,7 @@ use netmorph_core::activation::{
     self, ActivationId, ActivationObserver, Cancellation, Report, SettingHandler, Step,
     StepExecutor, StepOutcome, StepResult, StepStatus,
 };
+use netmorph_core::administration::{self, Protection};
 use netmorph_core::computer_settings::{self, ComputerSettings};
 use netmorph_core::exchange::{self, Decision, MergeError};
 use netmorph_core::format::Format;
@@ -35,6 +36,7 @@ use netmorph_protocol::message::{
     ServiceRequest, StepContext, StepInfo, StepReport, StoreState, UserStep,
 };
 
+use crate::administration::Administration;
 use crate::system::SystemSettings;
 
 /// Start of the names of the log files of the service.
@@ -59,6 +61,8 @@ pub struct Shared<H = SystemSettings> {
     /// Settings of the computer, kept next to the profile file; without
     /// data folder the defaults, which cannot be changed.
     settings: Mutex<SettingsFile>,
+    /// What needs the administrator password.
+    administration: Administration,
     logger: Logger,
     system: Arc<H>,
     activation: tokio::sync::Mutex<()>,
@@ -147,6 +151,13 @@ impl<H> Shared<H> {
                 settings: ComputerSettings::default(),
             },
         });
+        let administration = Administration::open(
+            data_dir
+                .as_ref()
+                .ok()
+                .map(|dir| dir.join(administration::FILE_NAME)),
+            &logger,
+        );
         let store = match data_dir {
             Err(error) => Store::Unavailable(error.to_string()),
             Ok(dir) => {
@@ -168,6 +179,7 @@ impl<H> Shared<H> {
             store,
             statistics,
             settings,
+            administration,
             logger,
             system: Arc::new(system),
             activation: tokio::sync::Mutex::new(()),
@@ -206,6 +218,7 @@ impl<H> Shared<H> {
         caller: &Caller,
         wanted: msg::ComputerSettings,
     ) -> Result<msg::ComputerSettings, Fault> {
+        self.administration.check(caller, Protection::Settings)?;
         let mut file = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(path) = file.path.clone() else {
             return Err(Fault::new(
@@ -361,6 +374,12 @@ impl<H> Shared<H> {
             document
                 .validate()
                 .map_err(|error| Fault::new(FaultCode::InvalidArguments, format!("{error}")))?;
+            // Compares the result, so it covers every operation.
+            self.administration.check_change(
+                caller,
+                store.document().ok_or_else(not_loaded)?,
+                &document,
+            )?;
             store.update(|stored| *stored = document).map_err(|error| {
                 Fault::new(
                     FaultCode::Unavailable,
@@ -662,6 +681,45 @@ where
                 self.shared.save_computer_settings(&self.caller, settings),
                 Response::SaveComputerSettings,
             ),
+            Request::GetAdministration => outcome(
+                self.shared.administration.view(&self.caller),
+                Response::GetAdministration,
+            ),
+            Request::UnlockAdministration(args) => outcome(
+                self.shared
+                    .administration
+                    .unlock(&self.shared.logger, &self.caller, args.password)
+                    .await,
+                Response::UnlockAdministration,
+            ),
+            Request::LockAdministration => outcome(
+                self.shared
+                    .administration
+                    .lock(&self.shared.logger, &self.caller),
+                Response::LockAdministration,
+            ),
+            Request::SetAdministratorPassword(args) => outcome(
+                self.shared
+                    .administration
+                    .set_password(&self.shared.logger, &self.caller, args.password)
+                    .await,
+                Response::SetAdministratorPassword,
+            ),
+            Request::RemoveAdministratorPassword => outcome(
+                self.shared
+                    .administration
+                    .remove_password(&self.shared.logger, &self.caller),
+                Response::RemoveAdministratorPassword,
+            ),
+            Request::SaveAdministrationRules(args) => outcome(
+                self.shared.administration.save_rules(
+                    &self.shared.logger,
+                    &self.caller,
+                    args.rules,
+                    self.shared.document().as_ref(),
+                ),
+                Response::SaveAdministrationRules,
+            ),
         }
     }
 }
@@ -675,6 +733,19 @@ where
         args: ActivateProfile,
         peer: &Peer,
     ) -> Result<ActivationReport, Fault> {
+        self.shared
+            .administration
+            .check(&self.caller, Protection::Activate)
+            .inspect_err(|fault| {
+                self.shared.logger.log(
+                    LogEntry::new(
+                        Level::Warning,
+                        ACTIVATION,
+                        format!("Activation refused: {}", fault.message),
+                    )
+                    .field("caller", self.caller.account.as_str()),
+                );
+            })?;
         let profile_id: ItemId = args.profile_id.parse().map_err(|_| {
             Fault::new(
                 FaultCode::InvalidArguments,
@@ -1746,6 +1817,173 @@ mod tests {
             FaultCode::Unavailable
         );
         assert!(!handler.shared.computer_settings().automation_before_sign_in);
+    }
+
+    /// Sets a password with these rules and locks the administration mode.
+    fn protect(handler: &ConnectionHandler<FakeSystem>, rules: serde_json::Value) {
+        let serde_json::Value::Object(rules) = rules else {
+            panic!("rules are an object");
+        };
+        for request_ in [
+            Request::SetAdministratorPassword(password("correct horse")),
+            Request::SaveAdministrationRules(msg::AdministrationRules { rules }),
+            Request::LockAdministration,
+        ] {
+            administration_of(request(handler, request_));
+        }
+    }
+
+    fn password(text: &str) -> msg::AdministratorPassword {
+        msg::AdministratorPassword {
+            password: msg::Password::new(text),
+        }
+    }
+
+    fn administration_of(outcome: Outcome) -> msg::Administration {
+        match outcome {
+            Outcome::Ok(
+                Response::GetAdministration(administration)
+                | Response::UnlockAdministration(administration)
+                | Response::LockAdministration(administration)
+                | Response::SetAdministratorPassword(administration)
+                | Response::RemoveAdministratorPassword(administration)
+                | Response::SaveAdministrationRules(administration),
+            ) => administration,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn protected_operations_need_the_administrator_password() {
+        let (dir, id) = folder_with(vec![service_setting(0)]);
+        let handler = handler_for(&dir);
+        let before = document_of(request(&handler, Request::GetProfiles));
+        protect(
+            &handler,
+            serde_json::json!({"protected": ["activate", "editProfiles", "settings"]}),
+        );
+        let settings = Request::SaveComputerSettings(msg::ComputerSettings {
+            automation_before_sign_in: true,
+        });
+        let group = Request::SaveGroup(SaveGroup {
+            group_id: ItemId::random().to_string(),
+            name: "Hall".to_owned(),
+            parent_id: None,
+        });
+        let content = ProfileDocument {
+            groups: Vec::new(),
+            profiles: vec![Profile::new("Office")],
+        };
+        let mut renamed = before.profiles[0].clone();
+        renamed.name = "Machine 2".to_owned();
+        let changes = [
+            Request::SaveProfile(SaveProfile {
+                profile: to_map(&renamed),
+            }),
+            group,
+            Request::AddProfiles(AddProfiles {
+                profiles: vec![to_map(&Profile::new("Line"))],
+                group_id: None,
+            }),
+            import(&content, None, &[]),
+            delete(&[id]),
+            settings,
+        ];
+        assert_eq!(
+            fault_of(activate(&handler, &id.to_string())),
+            FaultCode::Protected
+        );
+        for change in &changes {
+            assert_eq!(
+                fault_of(request(&handler, change.clone())),
+                FaultCode::Protected,
+                "{change:?}"
+            );
+        }
+        // Nothing changed; reading stays possible.
+        assert_eq!(document_of(request(&handler, Request::GetProfiles)), before);
+        assert!(!handler.shared.computer_settings().automation_before_sign_in);
+        // The service itself still activates before sign-in.
+        block_on(handler.shared.activate_before_sign_in(id, || {})).unwrap();
+
+        assert_eq!(
+            fault_of(request(
+                &handler,
+                Request::UnlockAdministration(password("wrong horse"))
+            )),
+            FaultCode::Protected
+        );
+        let administration = administration_of(request(
+            &handler,
+            Request::UnlockAdministration(password("correct horse")),
+        ));
+        assert_eq!(administration.state, msg::AdministrationState::Unlocked);
+        report_of(activate(&handler, &id.to_string()));
+        for change in changes {
+            let outcome = request(&handler, change.clone());
+            assert!(matches!(outcome, Outcome::Ok(_)), "{change:?}: {outcome:?}");
+        }
+    }
+
+    #[test]
+    fn locked_profiles_are_activated_but_not_changed() {
+        let (dir, id) = folder_with(vec![service_setting(0)]);
+        let handler = handler_for(&dir);
+        protect(
+            &handler,
+            serde_json::json!({"lockedProfiles": [id.to_string(), ItemId::random().to_string()]}),
+        );
+        // A lock of a profile that does not exist is not kept.
+        let administration = administration_of(request(&handler, Request::GetAdministration));
+        assert_eq!(administration.state, msg::AdministrationState::Locked);
+        assert_eq!(
+            serde_json::Value::Object(administration.rules),
+            serde_json::json!({"lockedProfiles": [id.to_string()]})
+        );
+        report_of(activate(&handler, &id.to_string()));
+        assert_eq!(
+            fault_of(request(&handler, delete(&[id]))),
+            FaultCode::Protected
+        );
+        let mut changed = document_of(request(&handler, Request::GetProfiles)).profiles[0].clone();
+        changed.note = Some("note".to_owned());
+        assert_eq!(fault_of(save(&handler, &changed)), FaultCode::Protected);
+        // Replacing it with an import is a change, too.
+        let replacement = Profile::new("Machine 1");
+        let content = ProfileDocument {
+            groups: Vec::new(),
+            profiles: vec![replacement.clone()],
+        };
+        assert_eq!(
+            fault_of(request(
+                &handler,
+                import(
+                    &content,
+                    None,
+                    &[(replacement.id, ConflictDecision::Replace)]
+                )
+            )),
+            FaultCode::Protected
+        );
+        // Other profiles are free.
+        document_of(save(&handler, &Profile::new("Office")));
+    }
+
+    #[test]
+    fn restricted_categories_are_not_changed() {
+        let (dir, _) = folder_with(vec![service_setting(0), user_setting(0)]);
+        let handler = handler_for(&dir);
+        protect(
+            &handler,
+            serde_json::json!({"restrictedCategories": ["programs"]}),
+        );
+        let profile = document_of(request(&handler, Request::GetProfiles)).profiles[0].clone();
+        let mut network = profile.clone();
+        network.subprofiles[0].settings[0] = service_setting(5);
+        document_of(save(&handler, &network));
+        let mut program = profile;
+        program.subprofiles[0].settings[1] = user_setting(5);
+        assert_eq!(fault_of(save(&handler, &program)), FaultCode::Protected);
     }
 
     #[test]

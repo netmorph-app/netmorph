@@ -314,6 +314,7 @@ impl MainView {
         v_flex()
             .size_full()
             .child(self.render_head(editor, window, cx))
+            .children(self.render_profile_note(cx))
             .child(self.render_tabs(editor, cx))
             .child(
                 h_flex()

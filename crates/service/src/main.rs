@@ -15,6 +15,8 @@ use clap::{Parser, Subcommand};
 
 // Used by the Windows service only; tested on every system.
 #[cfg_attr(not(windows), allow(dead_code))]
+mod administration;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod automation;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod handler;

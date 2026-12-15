@@ -109,6 +109,22 @@ pub enum Request {
     GetComputerSettings,
     /// Changes the settings of the computer.
     SaveComputerSettings(ComputerSettings),
+    /// State and rules of the administration mode.
+    GetAdministration,
+    /// Unlocks the administration mode for the user and session of the
+    /// caller with the administrator password.
+    UnlockAdministration(AdministratorPassword),
+    /// Locks the administration mode again for the user and session of the
+    /// caller.
+    LockAdministration,
+    /// Sets the administrator password, which switches the administration
+    /// mode on, or replaces it.
+    SetAdministratorPassword(AdministratorPassword),
+    /// Removes the administrator password and all rules, which switches the
+    /// administration mode off.
+    RemoveAdministratorPassword,
+    /// Changes the rules of the administration mode.
+    SaveAdministrationRules(AdministrationRules),
 }
 
 /// Result of an operation.
@@ -154,6 +170,18 @@ pub enum Response {
     GetComputerSettings(ComputerSettings),
     /// Result of [`Request::SaveComputerSettings`]: the settings as saved.
     SaveComputerSettings(ComputerSettings),
+    /// Result of [`Request::GetAdministration`].
+    GetAdministration(Administration),
+    /// Result of [`Request::UnlockAdministration`].
+    UnlockAdministration(Administration),
+    /// Result of [`Request::LockAdministration`].
+    LockAdministration(Administration),
+    /// Result of [`Request::SetAdministratorPassword`].
+    SetAdministratorPassword(Administration),
+    /// Result of [`Request::RemoveAdministratorPassword`].
+    RemoveAdministratorPassword(Administration),
+    /// Result of [`Request::SaveAdministrationRules`]: the rules as saved.
+    SaveAdministrationRules(Administration),
 }
 
 /// Why an operation failed.
@@ -197,6 +225,9 @@ pub enum FaultCode {
     /// Another activation is running, or the connection is busy with another
     /// request.
     Busy,
+    /// The operation needs the administrator password: the administration
+    /// mode is locked for the caller, or the password is wrong.
+    Protected,
     /// An unexpected error in the service.
     Internal,
 }
@@ -364,6 +395,76 @@ pub struct ComputerSettings {
     /// Whether the service activates profiles automatically while nobody is
     /// signed in. It then runs the steps of the service only.
     pub automation_before_sign_in: bool,
+}
+
+/// The administrator password as typed. `Debug` does not show it, so that it
+/// never reaches a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Password(String);
+
+impl Password {
+    /// The password with this text.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
+    /// The text of the password.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Password(…)")
+    }
+}
+
+/// Arguments of [`Request::UnlockAdministration`] and
+/// [`Request::SetAdministratorPassword`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdministratorPassword {
+    /// The password.
+    pub password: Password,
+}
+
+/// Arguments of [`Request::SaveAdministrationRules`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdministrationRules {
+    /// The rules as in the file `administration.json`, read strictly.
+    pub rules: Map<String, Value>,
+}
+
+/// The administration mode as the caller sees it, the answer to its
+/// operations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Administration {
+    /// Whether the mode is on and locked for the caller.
+    pub state: AdministrationState,
+    /// The rules as in the file `administration.json`, read strictly.
+    pub rules: Map<String, Value>,
+}
+
+/// State of the administration mode for a caller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum AdministrationState {
+    /// No administrator password is set; nothing is protected.
+    Off,
+    /// The rules apply to the caller.
+    Locked,
+    /// The caller gave the password; the rules do not apply.
+    Unlocked,
+    /// The file with the password cannot be read. Everything is protected
+    /// and no password unlocks it.
+    Damaged {
+        /// What is wrong.
+        reason: String,
+    },
 }
 
 /// What an import does with an item whose name is taken.
@@ -985,6 +1086,47 @@ mod tests {
         let json =
             br#"{"type":"request","id":1,"request":{"op":"saveComputerSettings","args":{}}}"#;
         assert!(decode::<ClientMessage>(json).is_err());
+    }
+
+    #[test]
+    fn administration_messages_have_the_documented_form() {
+        let password = AdministratorPassword {
+            password: Password::new("secret words"),
+        };
+        let unlock = ClientMessage::Request {
+            id: 9,
+            request: Request::UnlockAdministration(password.clone()),
+        };
+        assert_eq!(
+            String::from_utf8(encode(&unlock)).unwrap(),
+            r#"{"type":"request","id":9,"request":{"op":"unlockAdministration","args":{"password":"secret words"}}}"#
+        );
+        // The password does not show in debug output.
+        assert!(!format!("{unlock:?}").contains("secret"));
+        let mut rules = Map::new();
+        rules.insert("protected".to_owned(), vec!["exit"].into());
+        let answer = ServiceMessage::Response {
+            id: 9,
+            outcome: Outcome::Ok(Response::UnlockAdministration(Administration {
+                state: AdministrationState::Unlocked,
+                rules: rules.clone(),
+            })),
+        };
+        assert_eq!(
+            String::from_utf8(encode(&answer)).unwrap(),
+            r#"{"type":"response","id":9,"outcome":{"ok":{"op":"unlockAdministration","result":{"state":"unlocked","rules":{"protected":["exit"]}}}}}"#
+        );
+        assert_eq!(decode::<ServiceMessage>(&encode(&answer)).unwrap(), answer);
+        for request in [
+            Request::GetAdministration,
+            Request::LockAdministration,
+            Request::SetAdministratorPassword(password),
+            Request::RemoveAdministratorPassword,
+            Request::SaveAdministrationRules(AdministrationRules { rules }),
+        ] {
+            let message = ClientMessage::Request { id: 1, request };
+            assert_eq!(decode::<ClientMessage>(&encode(&message)).unwrap(), message);
+        }
     }
 
     #[test]

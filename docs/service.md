@@ -51,6 +51,51 @@ netmorph-service help         Help
 
 `netmorph automation before-sign-in [on|off]`, without administrator rights, shows or switches for the computer whether the service activates profiles according to their conditions while nobody is signed in; off initially, in the app in the area "Settings". The service then applies only settings with context "service" and writes its decisions with the category `automation` to the [log](#log). Stored in `%ProgramData%\netmorph\settings.json`. Behavior: [Activation before sign-in](automation.md#activation-before-sign-in).
 
+## Administration mode
+
+An administrator password protects parts of netmorph for all users of the computer. Without a password the mode is off and every interactive user may do everything, as before. Set in the app under "Settings", "Administration", or with `netmorph admin set-password`; what is protected is chosen in the app.
+
+| Rule | Effect without the password | Checked by |
+|---|---|---|
+| Activate profiles | No activation from app, tray, command line or shortcut, nor by the automatic activation of the app | Service |
+| Edit profiles | No change of profiles and groups, no import | Service |
+| Program settings | No change of the [activation before sign-in](#before-sign-in) | Service |
+| Program settings | Area "Settings" and the main switch of the automatic activation locked | App |
+| Exit | "Exit" in the tray menu asks for the password | App |
+| Updates | None yet; kept for the updates within netmorph (R-46) | – |
+| Locked profile | Can be activated and moved, neither changed nor deleted | Service |
+| Restricted category | Settings of the category are neither added, changed nor removed, and new or imported profiles must not contain any. Activating, and deleting a whole profile, stay possible | Service |
+
+Categories: TCP/IP, adapter and driver, hosts file, Wi-Fi connection, network drives and printer, proxy, scripts and programs. `SettingKind::category` assigns every setting type; the adapter and the switch of a subprofile count as part of its settings.
+
+### Unlocking
+
+- `unlockAdministration` with the password unlocks the mode for the account in its session, in app and command line alike. It locks again with "Lock", `netmorph admin lock`, "Exit", the end of the service, or 10 minutes after the last operation that needed it.
+- A wrong password is answered after 1 s, one request after the other for all callers. A client that disconnects does not shorten the pause.
+- Administrator rights do not lift the rules, so that an administrator signed in with the own account does not change protected profiles by accident. They only allow changing or removing the password without knowing the old one, the way out of a forgotten password: `netmorph admin remove-password`, elevated.
+- The first password may be set by every interactive user, just as they may change the profiles until then. An administrator can replace it.
+- A new password locks the mode for everybody else.
+
+### Enforcement
+
+- The service compares the profiles before and after every change (`Rules::check_change` in `netmorph-core::administration`); all operations that change profiles pass this check. It refuses with the error code `protected` and writes the refusal to the [log](#log).
+- App and command line know the rules only for display. When the service refuses, the app asks for the password and repeats the operation. The automatic activation never asks; it logs the refusal. `netmorph` and `--activate` report the error.
+- Activation [before sign-in](#before-sign-in) is done by the service itself and is not refused.
+
+### File
+
+`%ProgramData%\netmorph\administration.json`, accessible only for SYSTEM and administrators ([data folder](#data-folder)):
+
+- `passwordHash`: Argon2id (19 MiB, 2 passes, random salt per password) in PHC format. The password itself is neither stored nor logged; messages with a password hide it in debug output.
+- `rules`: `protected`, `lockedProfiles` (IDs), `restrictedCategories`.
+- The file is read strictly. If it is damaged, everything counts as protected and no password unlocks it; an administrator sets or removes the password elevated, which also resets the rules.
+
+### Limits
+
+- Exit and the settings of the user are protected only in the app: the process and `%LocalAppData%\netmorph\preferences.json` belong to the user. Whoever ends the app in Task Manager or edits the file bypasses this part. While the service is not connected, the app does not ask for the password.
+- Protecting "Activate profiles" also stops the automatic activation of the app, because the service cannot tell the two apart.
+- The rules apply to the whole computer, not per user or group. Wi-Fi profiles of Windows and the tools are not covered; they need no rights of netmorph.
+
 ## Log
 
 `%ProgramData%\netmorph\logs\service-<yyyyMMdd>.jsonl`; structure, retention and content in [architecture.md](architecture.md#log). Reading without administrator rights via the service:
@@ -70,6 +115,7 @@ If the service cannot secure the data folder, it writes no log; `netmorph status
 |---|---|
 | `profiles.json`, `backup\`, `statistics.json` | Profiles, backups and activation counters ([profile-store.md](profile-store.md)) |
 | `settings.json` | Computer settings ([Computer setting](automation.md#computer-setting)) |
+| `administration.json` | Hash of the administrator password and rules ([Administration mode](#administration-mode)) |
 | `routes.json` | Routes created by netmorph ([Removing only own routes](network.md#removing-only-own-routes)) |
 | `logs\` | [Log](#log) |
 

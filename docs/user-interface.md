@@ -20,7 +20,7 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 | Tools | Tabs "Console", "Network scanner" and "Connections", menu "Windows settings" ([tools.md](tools.md)) |
 | Settings | [Settings area](#settings-area) |
 
-- **Status line:** service connected or not, last message or status of the activation, "Active: <profile>, <time>" or "Last activation <status>: <profile>", "Log" on the right.
+- **Status line:** service connected or not, last message or status of the activation, "Active: <profile>, <time>" or "Last activation <status>: <profile>", "Administration unlocked" to lock it again, "Log" on the right.
 - Without the service, a notice appears above the content. Changes in the editor stay and can be saved as soon as the service answers. After every failed request the app checks the service again.
 - State in `MainWindowState` (`netmorph-ui`) with `ProfileList`, `ProfileEditor`, `LogView`, `ActivationDialog` and confirmation prompt (`question`), forms per type in `*_form.rs`. Flows with confirmation prompts are thus tested without a window.
 
@@ -121,7 +121,7 @@ Only the service reads and writes the profile file. `importItems`: [profile-stor
 - Every answer contains `document` (with `schemaVersion`) and `statistics`, so the app also sees changes by other clients. Profile and document travel as a JSON object, so `netmorph-protocol` does not depend on `netmorph-core`. Both sides read strictly.
 - Before saving, `ProfileDocument::validate`. Invalid (unknown property, duplicate ID, setting with an error, empty group name, existing ID with `addProfiles`): `invalidArguments`, file unchanged. Unknown ID `notFound`, store not loaded `unavailable`.
 - Service log, category `store`, with name, ID and caller, e.g. `Group 'Plant A' (<ID>) added to the top level`. Rejections as warnings.
-- Every interactive user may change profiles, just as they may activate them.
+- Every interactive user may change profiles, just as they may activate them, unless the [administration mode](service.md#administration-mode) protects it: error code `protected`.
 
 ### Activation counters
 
@@ -194,8 +194,19 @@ Errors disable "Save" and "Activate"; the tooltip names the first one ("Address 
 | Change of selection or area, create, duplicate, paste with unsaved changes | "Unsaved changes" | Save, Discard, Cancel |
 | "Activate" with unsaved changes | "Unsaved changes" | Save and activate, Activate saved state, Cancel |
 | "Delete" | "Delete profile" | Delete, Cancel |
+| "Remove password…" in the settings | "Remove the administrator password" | Remove, Cancel |
 
 Modal overlay. "Save" only proceeds once the service confirms. Otherwise the changes stay and the status line names the reason. A saved state is always what gets activated, because the service reads the profiles.
+
+### Administrator password
+
+`PasswordDialog`, modal like the confirmation prompts, Enter confirms, Escape cancels. The typed text stays in the fields of the view, which are emptied once the service has checked it and when the dialog closes. Rules and enforcement: [Administration mode](service.md#administration-mode).
+
+- **Before the action** if the known rules protect it: "Activate", "Exit", the settings. **After a refusal** of the service otherwise: the window keeps the job (`Effect`) and sends it again once unlocked (`MainWindowState::password_needed`). "Cancel" counts as a failed job; unsaved changes stay.
+- An action of the tray menu that needs the password brings the main window to the front.
+- The automatic activation never opens the dialog.
+- Profile tree: lock symbol at locked profiles; "Lock profile" and "Unlock profile" in the context menu while the mode is unlocked. Editor: note with "Unlock…" about what the password is needed for. The fields stay editable; the service decides on "Save".
+- While the mode is unlocked, the app reads its state every 30 s, because the service locks it by itself. "Exit" locks it before the program ends.
 
 ## Activation dialog
 
@@ -248,7 +259,7 @@ Entries from `MainWindowState::tray_menu`: "Activating "<profile>"…" (only dur
 
 ### Activation from the tray
 
-`MainWindowState::activate_profile` with the same dialog. The saved state is activated; unsaved changes stay without a confirmation prompt. If the main window is visible, the dialog appears there and the window comes to the front. Otherwise a separate window at the tray icon (`ActivationView`, 520 × 460 effective pixels), which closes with the dialog. If a confirmation prompt is waiting in the main window, nothing starts and the main window comes to the front.
+`MainWindowState::activate_profile` with the same dialog. The saved state is activated; unsaved changes stay without a confirmation prompt. If the main window is visible, the dialog appears there and the window comes to the front. Otherwise a separate window at the tray icon (`ActivationView`, 520 × 460 effective pixels), which closes with the dialog. If a confirmation prompt is waiting in the main window or the [administrator password](#administrator-password) is needed, nothing starts and the main window comes to the front.
 
 ### Click behavior
 
@@ -269,7 +280,7 @@ Not hidden adapters: all connected ones (at the top), LAN and Wi-Fi also when di
 
 ## Settings area
 
-Groups "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)). Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
+Groups "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
 
 ### Autostart
 
@@ -296,7 +307,7 @@ Further values: [network.md](network.md), [wifi.md](wifi.md), [automation.md](au
 
 With Windows (`--tray`) only the tray icon, otherwise also the main window ([command-line.md](command-line.md)). A second instance without `--tray` hands over to the first, which brings its main window to the foreground. With `--tray` it ends without a message. Closing only hides the main window.
 
-"Exit" with unsaved changes first shows the main window with the confirmation prompt; "Cancel" does not exit. Disabled during an activation, because user steps need the process. End of the session: [installer.md](installer.md).
+"Exit" with unsaved changes first shows the main window with the confirmation prompt; "Cancel" does not exit. It can need the [administrator password](#administrator-password). Disabled during an activation, because user steps need the process. End of the session: [installer.md](installer.md).
 
 ## Icon
 
@@ -349,4 +360,4 @@ General interaction patterns are allowed (area bar, tree with editor, tab per su
 - Local time in the log with the current offset from UTC: entries from the other half of the year are off by one hour.
 - Activation dialog without keyboard operation (Escape, Enter), message of a step not copyable, no time limit for user steps.
 - Tray icon without keyboard operation (Enter, Shift+F10), because `tray-icon` does not set `NOTIFYICON_VERSION_4`. Double-click entry not bold, because `muda` has no default entry. If the system scaling changes, Windows scales the icon until restart.
-- Open: compact mode (R-47), translation (R-45), permissions per operation (R-42), logo with lettering.
+- Open: compact mode (R-47), translation (R-45), logo with lettering.

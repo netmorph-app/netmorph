@@ -700,3 +700,15 @@ pub(crate) mod windows_pages {
         ))
     }
 }
+
+pub(crate) mod password_prompt {
+    use std::io;
+
+    pub(crate) struct EchoOff;
+
+    impl EchoOff {
+        pub(crate) fn new() -> io::Result<Self> {
+            Err(super::unsupported("no hidden input"))
+        }
+    }
+}

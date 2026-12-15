@@ -14,6 +14,7 @@ pub mod adapter;
 pub mod adapter_details;
 pub mod adapter_state;
 pub mod addresses;
+pub mod administration;
 pub mod automation;
 pub mod bindings;
 pub mod capture;

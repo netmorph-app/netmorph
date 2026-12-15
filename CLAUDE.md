@@ -16,7 +16,7 @@ netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …)
 
 ## Status
 
-R-01 to R-25, R-29 to R-41 and R-48 are done. Open work is in the issues, details in the reference of the topic.
+R-01 to R-25, R-29 to R-42 and R-48 are done. Open work is in the issues, details in the reference of the topic.
 
 ## Documentation
 
@@ -58,7 +58,7 @@ Activation is described in [activation](docs/architecture.md#activation-sequence
 ### New setting type
 
 1. `crates/core/src/<type>.rs`: data, `validate`, comparison and `apply` against a trait of the platform (pattern: `hosts.rs` with `HostsFile`, `setting::apply_changes`), tests with a fake.
-2. Variant in `SettingKind` (`crates/core/src/setting.rs`) with arms in `name`, `context`, `describe`, `uses_adapter`, `validate`, `remove_secrets`, `stage` and `phase`.
+2. Variant in `SettingKind` (`crates/core/src/setting.rs`) with arms in `name`, `context`, `describe`, `uses_adapter`, `validate`, `remove_secrets`, `stage`, `phase` and `category`.
 3. `crates/platform/src/<type>.rs`, implementation in `src/windows/<type>.rs`, counterpart in `src/unsupported.rs`.
 4. Arm in `SystemSettings` or `UserSettings`.
 5. Reading the state in `crates/core/src/capture.rs`.

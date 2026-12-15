@@ -22,6 +22,7 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - The main window shows profiles changed on the command line or by another user as soon as it is opened or comes to the front. Unsaved changes stay.
 - Programs and documents to start are chosen in the file dialog of Windows or typed.
 - TCP connections, listening ports and UDP endpoints of the computer with process, addresses, state and a filter, in the tab "Connections" under "Tools".
+- Administration mode: an administrator password protects exiting, activating, editing profiles and the settings, locks single profiles and restricts categories of settings. Command `netmorph admin`.
 - Menu "Windows settings" under "Tools" and in the tray: network connections, network settings, firewall, Device Manager and proxy settings.
 
 ### Fixed

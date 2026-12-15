@@ -229,7 +229,7 @@ The tests run without admin rights, files with `tempfile` in a folder of their o
 
 1. Struct with `#[serde(rename_all = "camelCase", deny_unknown_fields)]`.
 2. Variant in `SettingKind`. The short name is the variant name in kebab-case (`Ipv4` → `ipv4`) and stays fixed after release.
-3. Branches in `SettingKind::name`, `context`, `describe`, `uses_adapter`, `validate`, `remove_secrets` ([Secrets](#secrets)), `stage` (mostly `Configure`, [network.md](network.md)) and `phase`. Context according to [architecture.md](architecture.md#execution-context-of-the-settings).
+3. Branches in `SettingKind::name`, `context`, `describe`, `uses_adapter`, `validate`, `remove_secrets` ([Secrets](#secrets)), `stage` (mostly `Configure`, [network.md](network.md)), `phase` and `category` ([administration mode](service.md#administration-mode)). Context according to [architecture.md](architecture.md#execution-context-of-the-settings).
 4. Branch in `SettingHandler::apply` of the context: `SystemSettings` (`crates/service/src/system.rs`) or `UserSettings` (`crates/platform/src/client.rs`). Adapter types via `adapter::apply_to_adapter`, those that switch the adapter via `apply_to_present_adapter` ([network.md](network.md)).
 5. Capturing from the state: branch in `capture_with` (`crates/core/src/capture.rs`), reading in `StateReader` and `netmorph_platform::capture::LocalState`, adapter types in `adapter_kinds` or `driver_kinds`; otherwise `NotSupported` ([network.md](network.md)).
 6. Increase `SCHEMA_VERSION`, extend the tables [Setting types](#setting-types) and [Schema versions](#schema-versions).

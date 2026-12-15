@@ -25,10 +25,11 @@ use crate::ServiceUnavailable;
 use crate::frame::{self, FrameError, FrameReader, MAX_CLIENT_MESSAGE, MAX_SERVICE_MESSAGE};
 use crate::handshake::{ClientHello, HANDSHAKE_TIMEOUT, HandshakeStatus, ServiceHello};
 use crate::message::{
-    self, ActivateProfile, ActivationReport, AddProfiles, CallbackOutcome, CallbackResponse,
-    ClientMessage, ComputerSettings, DeleteItems, Event, Fault, FaultCode, ImportItems, LogEntry,
-    LogQuery, MoveItems, Outcome, Profiles, Request, RequestId, Response, SaveGroup, SaveProfile,
-    ServiceInfo, ServiceMessage, ServiceRequest, StepStatus, UserStep, UserStepResult,
+    self, ActivateProfile, ActivationReport, AddProfiles, Administration, AdministrationRules,
+    AdministratorPassword, CallbackOutcome, CallbackResponse, ClientMessage, ComputerSettings,
+    DeleteItems, Event, Fault, FaultCode, ImportItems, LogEntry, LogQuery, MoveItems, Outcome,
+    Password, Profiles, Request, RequestId, Response, SaveGroup, SaveProfile, ServiceInfo,
+    ServiceMessage, ServiceRequest, StepStatus, UserStep, UserStepResult,
 };
 
 /// Client end of a connection to the service.
@@ -279,6 +280,68 @@ where
         }
     }
 
+    /// Calls [`Request::GetAdministration`].
+    pub async fn administration(&mut self) -> Result<Administration, CallError> {
+        match self.call(Request::GetAdministration).await? {
+            Response::GetAdministration(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::UnlockAdministration`]. A wrong password is a
+    /// [`FaultCode::Protected`].
+    pub async fn unlock_administration(
+        &mut self,
+        password: Password,
+    ) -> Result<Administration, CallError> {
+        let request = Request::UnlockAdministration(AdministratorPassword { password });
+        match self.call(request).await? {
+            Response::UnlockAdministration(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::LockAdministration`].
+    pub async fn lock_administration(&mut self) -> Result<Administration, CallError> {
+        match self.call(Request::LockAdministration).await? {
+            Response::LockAdministration(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::SetAdministratorPassword`].
+    pub async fn set_administrator_password(
+        &mut self,
+        password: Password,
+    ) -> Result<Administration, CallError> {
+        let request = Request::SetAdministratorPassword(AdministratorPassword { password });
+        match self.call(request).await? {
+            Response::SetAdministratorPassword(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::RemoveAdministratorPassword`].
+    pub async fn remove_administrator_password(&mut self) -> Result<Administration, CallError> {
+        match self.call(Request::RemoveAdministratorPassword).await? {
+            Response::RemoveAdministratorPassword(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::SaveAdministrationRules`] with the rules as in the
+    /// file `administration.json`.
+    pub async fn save_administration_rules(
+        &mut self,
+        rules: Map<String, Value>,
+    ) -> Result<Administration, CallError> {
+        let request = Request::SaveAdministrationRules(AdministrationRules { rules });
+        match self.call(request).await? {
+            Response::SaveAdministrationRules(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     async fn send(&mut self, message: &ClientMessage) -> Result<(), CallError> {
         frame::write_frame(&mut self.stream, &message::encode(message))
             .await
@@ -335,6 +398,13 @@ impl fmt::Display for CallError {
             Self::Io(error) => write!(f, "connection to the service failed: {error}"),
             Self::Protocol(reason) => write!(f, "unexpected message from the service: {reason}"),
         }
+    }
+}
+
+impl CallError {
+    /// Whether the operation needs the administrator password.
+    pub fn is_protected(&self) -> bool {
+        matches!(self, Self::Fault(fault) if fault.code == FaultCode::Protected)
     }
 }
 

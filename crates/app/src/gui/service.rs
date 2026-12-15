@@ -6,7 +6,9 @@
 //!
 //! The thread runs a small tokio runtime for the pipe and blocks during the
 //! UAC prompt, so the GPUI thread never waits for the service. Every job
-//! opens its own connection; jobs run one after the other.
+//! opens its own connection; jobs run one after the other. The administration
+//! mode has a second thread: the service answers a wrong password late, and
+//! an activation can take long.
 
 use std::io;
 use std::time::Duration;
@@ -15,18 +17,26 @@ use async_channel::{Receiver, Sender};
 use netmorph_core::profile::{ItemId, Profile};
 use netmorph_core::statistics::Statistics;
 use netmorph_platform::client::{
-    ActivationCallbacks, ServiceConnection, UserSettings, import_args, read_document,
+    ActivationCallbacks, ServiceConnection, UserSettings, import_args, read_document, read_rules,
 };
 use netmorph_protocol::ServiceUnavailable;
+use netmorph_protocol::connection::CallError;
 use netmorph_protocol::message::{
-    ActivationReport, AddProfiles, ComputerSettings, Event, LogEntry, MoveItems, Profiles,
-    SaveGroup,
+    ActivationReport, AddProfiles, Administration, ComputerSettings, Event, LogEntry, MoveItems,
+    Profiles, SaveGroup,
 };
-use netmorph_ui::{ProfileData, ServiceStatus, TreeChange, activation_log_query, log_query};
+use netmorph_ui::{
+    AdministrationInfo, AdministrationRequest, Effect, ProfileData, ServiceStatus, TreeChange,
+    activation_log_query, log_query,
+};
 use serde_json::{Map, Value};
 
 /// How long a request other than an activation waits for the answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The same for the administration mode: the service checks passwords one
+/// after the other and answers a wrong one after a pause.
+const ADMINISTRATION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `ERROR_CANCELLED`: the user declined the UAC prompt.
 const ERROR_CANCELLED: i32 = 1223;
@@ -60,6 +70,10 @@ pub enum Job {
     LoadBeforeSignIn,
     /// Set whether the service activates profiles before sign-in.
     SaveBeforeSignIn(bool),
+    /// Read the state of the administration mode.
+    LoadAdministration,
+    /// Change the administration mode.
+    Administration(AdministrationRequest),
 }
 
 /// Answer of the service thread.
@@ -85,26 +99,102 @@ pub enum Reply {
     BeforeSignIn(Result<bool, String>),
     /// Result of [`Job::SaveBeforeSignIn`]: the setting as saved.
     BeforeSignInSaved(Result<bool, String>),
+    /// Result of [`Job::LoadAdministration`].
+    Administration(Result<AdministrationInfo, String>),
+    /// Result of [`Job::Administration`].
+    AdministrationChanged(Result<AdministrationInfo, String>),
+    /// The service carries out the effect only after the administrator
+    /// password, with its message.
+    Protected(Effect, String),
 }
 
-/// Starts the thread and its first check. Jobs go in through the sender,
-/// the replies come out of the receiver.
-pub fn spawn() -> (Sender<Job>, Receiver<Reply>) {
-    let (jobs, job_queue) = async_channel::unbounded();
+/// Queues of the two threads.
+#[derive(Debug, Clone)]
+pub struct Jobs {
+    service: Sender<Job>,
+    administration: Sender<Job>,
+}
+
+impl Jobs {
+    /// Hands the job to its thread.
+    pub fn send(&self, job: Job) {
+        let queue = match job {
+            Job::LoadAdministration | Job::Administration(_) => &self.administration,
+            _ => &self.service,
+        };
+        let _ = queue.try_send(job);
+    }
+}
+
+/// Why a request failed.
+enum Failure {
+    /// It needs the administrator password.
+    Protected(String),
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(text: String) -> Self {
+        Self::Other(text)
+    }
+}
+
+impl From<CallError> for Failure {
+    fn from(error: CallError) -> Self {
+        let text = error.to_string();
+        if error.is_protected() {
+            Self::Protected(text)
+        } else {
+            Self::Other(text)
+        }
+    }
+}
+
+impl Failure {
+    fn into_text(self) -> String {
+        match self {
+            Self::Protected(text) | Self::Other(text) => text,
+        }
+    }
+}
+
+/// The reply for the result of `effect`: a refusal for the lack of the
+/// password goes back with the effect.
+fn reply<T>(
+    effect: Effect,
+    result: Result<T, Failure>,
+    done: impl FnOnce(Result<T, String>) -> Reply,
+) -> Reply {
+    match result {
+        Err(Failure::Protected(text)) => Reply::Protected(effect, text),
+        result => done(result.map_err(Failure::into_text)),
+    }
+}
+
+/// Starts the threads and the first check. The replies of both come out of
+/// the receiver.
+pub fn spawn() -> (Jobs, Receiver<Reply>) {
     let (reply_sender, replies) = async_channel::unbounded();
-    let spawned = std::thread::Builder::new()
-        .name("netmorph-service-client".to_owned())
-        .spawn({
-            let reply_sender = reply_sender.clone();
-            move || run(&job_queue, &reply_sender)
-        });
+    let jobs = Jobs {
+        service: spawn_thread("netmorph-service-client", &reply_sender),
+        administration: spawn_thread("netmorph-administration", &reply_sender),
+    };
+    jobs.send(Job::Check);
+    (jobs, replies)
+}
+
+fn spawn_thread(name: &str, replies: &Sender<Reply>) -> Sender<Job> {
+    let (jobs, job_queue) = async_channel::unbounded();
+    let spawned = std::thread::Builder::new().name(name.to_owned()).spawn({
+        let replies = replies.clone();
+        move || run(&job_queue, &replies)
+    });
     if let Err(error) = spawned {
-        let _ = reply_sender.try_send(Reply::Status(ServiceStatus::Unavailable(
+        let _ = replies.try_send(Reply::Status(ServiceStatus::Unavailable(
             ServiceUnavailable::Failed(error.to_string()),
         )));
     }
-    let _ = jobs.try_send(Job::Check);
-    (jobs, replies)
+    jobs
 }
 
 fn run(jobs: &Receiver<Job>, replies: &Sender<Reply>) {
@@ -138,23 +228,38 @@ async fn execute(job: Job, replies: &Sender<Reply>) -> Reply {
         Job::LoadProfiles => Reply::Profiles(
             request(|mut connection| async move { connection.profiles().await })
                 .await
+                .map_err(Failure::into_text)
                 .and_then(|profiles| read_data(&profiles)),
         ),
-        Job::Save(profile) => Reply::Saved(save(&profile).await),
-        Job::Change(change) => Reply::Changed(change_tree(change).await),
-        Job::Activate { id, cancel } => Reply::Activated(activate(id, cancel, replies).await),
+        Job::Save(profile) => {
+            let result = save(&profile).await;
+            reply(Effect::SaveProfile(profile), result, Reply::Saved)
+        }
+        Job::Change(change) => {
+            let result = change_tree(change.clone()).await;
+            reply(Effect::ChangeTree(change), result, Reply::Changed)
+        }
+        Job::Activate { id, cancel } => {
+            let result = activate(id, cancel, replies).await;
+            reply(Effect::Activate(id), result, Reply::Activated)
+        }
         Job::LoadLog => Reply::Log(
-            request(|mut connection| async move { connection.log(log_query()).await }).await,
+            request(|mut connection| async move { connection.log(log_query()).await })
+                .await
+                .map_err(Failure::into_text),
         ),
         Job::LoadActivationLog(activation_id) => {
             let query = activation_log_query(&activation_id);
-            let result = request(|mut connection| async move { connection.log(query).await }).await;
+            let result = request(|mut connection| async move { connection.log(query).await })
+                .await
+                .map_err(Failure::into_text);
             Reply::ActivationLog(activation_id, result)
         }
         Job::LoadBeforeSignIn => Reply::BeforeSignIn(
             request(|mut connection| async move { connection.computer_settings().await })
                 .await
-                .map(|settings| settings.automation_before_sign_in),
+                .map(|settings| settings.automation_before_sign_in)
+                .map_err(Failure::into_text),
         ),
         Job::SaveBeforeSignIn(on) => {
             let settings = ComputerSettings {
@@ -165,8 +270,24 @@ async fn execute(job: Job, replies: &Sender<Reply>) -> Reply {
                     connection.save_computer_settings(settings).await
                 })
                 .await
-                .map(|settings| settings.automation_before_sign_in),
+                .map(|settings| settings.automation_before_sign_in)
+                .map_err(Failure::into_text),
             )
+        }
+        Job::LoadAdministration => Reply::Administration(
+            request(|mut connection| async move { connection.administration().await })
+                .await
+                .map_err(Failure::into_text)
+                .and_then(|administration| read_administration(&administration)),
+        ),
+        Job::Administration(request) => {
+            let result = change_administration(request.clone()).await;
+            let answer = Reply::AdministrationChanged;
+            match request {
+                // A wrong password is no reason to ask for it again.
+                AdministrationRequest::Unlock(_) => answer(result.map_err(Failure::into_text)),
+                request => reply(Effect::Administration(request), result, answer),
+            }
         }
     }
 }
@@ -184,18 +305,62 @@ async fn check() -> ServiceStatus {
 }
 
 /// Connects and runs one request with the usual time limit.
-async fn request<T, E, F>(call: impl FnOnce(ServiceConnection) -> F) -> Result<T, String>
+async fn request<T, F>(call: impl FnOnce(ServiceConnection) -> F) -> Result<T, Failure>
 where
-    F: Future<Output = Result<T, E>>,
-    E: std::fmt::Display,
+    F: Future<Output = Result<T, CallError>>,
+{
+    request_within(REQUEST_TIMEOUT, call).await
+}
+
+async fn request_within<T, F>(
+    limit: Duration,
+    call: impl FnOnce(ServiceConnection) -> F,
+) -> Result<T, Failure>
+where
+    F: Future<Output = Result<T, CallError>>,
 {
     let connection = netmorph_platform::client::connect()
         .await
         .map_err(|unavailable| unavailable.to_string())?;
-    match tokio::time::timeout(REQUEST_TIMEOUT, call(connection)).await {
-        Err(_) => Err(ServiceUnavailable::NotResponding.to_string()),
-        Ok(result) => result.map_err(|error| error.to_string()),
+    match tokio::time::timeout(limit, call(connection)).await {
+        Err(_) => Err(ServiceUnavailable::NotResponding.to_string().into()),
+        Ok(result) => result.map_err(Failure::from),
     }
+}
+
+fn read_administration(administration: &Administration) -> Result<AdministrationInfo, String> {
+    Ok(AdministrationInfo {
+        state: administration.state.clone(),
+        rules: read_rules(administration)?,
+    })
+}
+
+async fn change_administration(
+    request: AdministrationRequest,
+) -> Result<AdministrationInfo, Failure> {
+    let rules = match &request {
+        AdministrationRequest::SaveRules(rules) => to_map(serde_json::to_value(rules))?,
+        _ => Map::new(),
+    };
+    let administration = request_within(ADMINISTRATION_TIMEOUT, |mut connection| async move {
+        match request {
+            AdministrationRequest::Unlock(password) => {
+                connection.unlock_administration(password).await
+            }
+            AdministrationRequest::Lock => connection.lock_administration().await,
+            AdministrationRequest::SetPassword(password) => {
+                connection.set_administrator_password(password).await
+            }
+            AdministrationRequest::RemovePassword => {
+                connection.remove_administrator_password().await
+            }
+            AdministrationRequest::SaveRules(_) => {
+                connection.save_administration_rules(rules).await
+            }
+        }
+    })
+    .await?;
+    Ok(read_administration(&administration)?)
 }
 
 /// The profiles and statistics of an answer: the profiles with the strict
@@ -207,21 +372,21 @@ fn read_data(profiles: &Profiles) -> Result<ProfileData, String> {
     })
 }
 
-fn to_map(profile: &Profile) -> Result<Map<String, Value>, String> {
-    match serde_json::to_value(profile).map_err(|e| e.to_string())? {
-        Value::Object(profile) => Ok(profile),
-        _ => Err("a profile is no JSON object".to_owned()),
+fn to_map(content: serde_json::Result<Value>) -> Result<Map<String, Value>, String> {
+    match content.map_err(|e| e.to_string())? {
+        Value::Object(content) => Ok(content),
+        _ => Err("the content is no JSON object".to_owned()),
     }
 }
 
-async fn save(profile: &Profile) -> Result<ProfileData, String> {
-    let profile = to_map(profile)?;
+async fn save(profile: &Profile) -> Result<ProfileData, Failure> {
+    let profile = to_map(serde_json::to_value(profile))?;
     let profiles =
         request(|mut connection| async move { connection.save_profile(profile).await }).await?;
-    read_data(&profiles)
+    Ok(read_data(&profiles)?)
 }
 
-async fn change_tree(change: TreeChange) -> Result<ProfileData, String> {
+async fn change_tree(change: TreeChange) -> Result<ProfileData, Failure> {
     let id = |id: Option<ItemId>| id.map(|id| id.to_string());
     let ids = |ids: &[ItemId]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
     let profiles = match change {
@@ -239,7 +404,10 @@ async fn change_tree(change: TreeChange) -> Result<ProfileData, String> {
         }
         TreeChange::AddProfiles { profiles, group } => {
             let args = AddProfiles {
-                profiles: profiles.iter().map(to_map).collect::<Result<_, _>>()?,
+                profiles: profiles
+                    .iter()
+                    .map(|profile| to_map(serde_json::to_value(profile)))
+                    .collect::<Result<_, _>>()?,
                 group_id: id(group),
             };
             request(|mut connection| async move { connection.add_profiles(args).await }).await?
@@ -269,7 +437,7 @@ async fn change_tree(change: TreeChange) -> Result<ProfileData, String> {
             request(|mut connection| async move { connection.import_items(args).await }).await?
         }
     };
-    read_data(&profiles)
+    Ok(read_data(&profiles)?)
 }
 
 /// Activates without time limit: the steps can wait and take long. User
@@ -279,7 +447,7 @@ async fn activate(
     id: ItemId,
     cancel: Receiver<()>,
     replies: &Sender<Reply>,
-) -> Result<ActivationReport, String> {
+) -> Result<ActivationReport, Failure> {
     let mut callbacks = ActivationCallbacks::new(UserSettings, |event| {
         let _ = replies.try_send(Reply::Event(event));
     });
@@ -290,6 +458,13 @@ async fn activate(
         }
     })
     .await
+    .map_err(|error| {
+        if error.is_protected() {
+            Failure::Protected(error.to_string())
+        } else {
+            Failure::Other(error.to_string())
+        }
+    })
 }
 
 fn describe(error: &io::Error) -> String {

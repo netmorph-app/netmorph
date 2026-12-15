@@ -17,6 +17,8 @@ icon_assets!(
         Download,
         EthernetPort,
         ListTree,
+        Lock,
+        LockOpen,
         PanelBottomClose,
         RefreshCw,
         Save,

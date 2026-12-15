@@ -13,6 +13,7 @@ mod activation;
 mod adapter_choice;
 mod adapter_form;
 mod adapter_list;
+mod administration;
 mod automation;
 mod automation_form;
 mod automation_overview;
@@ -50,6 +51,10 @@ pub use adapter_form::{
     WifiChoice, wifi_choices,
 };
 pub use adapter_list::{AdapterList, AdapterRow, DetailsPanel};
+pub use administration::{
+    ADMINISTRATION_HINT, AdministrationInfo, AdministrationMode, AdministrationRequest,
+    LOCKED_PROFILES_HINT, PasswordDialog, protection_hint,
+};
 pub use automation::{
     AUTOMATION_INTERVAL_MS, AUTOMATION_LABEL, AUTOMATION_TAG, AutomationInputs, AutomationRunner,
     AutomationStep, COUNTDOWN_MS, ConditionAdapter, Countdown, UNKNOWN_LOG_MS, condition_adapters,

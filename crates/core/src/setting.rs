@@ -13,6 +13,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter_state::{AdapterAction, AdapterStateSetting};
+use crate::administration::Category;
 use crate::bindings::BindingsSetting;
 use crate::default_printer::DefaultPrinterSetting;
 use crate::dns::{DnsSearchListSetting, DnsSuffixSetting, PrimaryDnsSuffixSetting};
@@ -215,6 +216,37 @@ impl SettingKind {
             Self::Test(_) => "test",
             #[cfg(any(test, feature = "test-kinds"))]
             Self::TestUser(_) => "test-user",
+        }
+    }
+
+    /// Category of the kind, which the administration mode can restrict.
+    pub fn category(&self) -> Category {
+        match self {
+            Self::Ipv4(_)
+            | Self::Ipv6(_)
+            | Self::DnsSuffix(_)
+            | Self::PrimaryDnsSuffix(_)
+            | Self::DnsSearchList(_)
+            | Self::Netbios(_)
+            | Self::InterfaceMetric(_)
+            | Self::Routes(_) => Category::TcpIp,
+            Self::AdapterState(_)
+            | Self::DriverProperties(_)
+            | Self::MacAddress(_)
+            | Self::Bindings(_)
+            | Self::NetworkCategory(_) => Category::Adapter,
+            Self::Hosts(_) => Category::Hosts,
+            Self::WifiConnection(_) => Category::Wifi,
+            Self::NetworkDrives(_) | Self::DefaultPrinter(_) => Category::DrivesAndPrinter,
+            Self::Proxy(_) | Self::WinhttpProxy(_) => Category::Proxy,
+            Self::ScriptBefore(_)
+            | Self::ScriptAfter(_)
+            | Self::StopPrograms(_)
+            | Self::StartPrograms(_) => Category::Programs,
+            #[cfg(any(test, feature = "test-kinds"))]
+            Self::Test(_) => Category::TcpIp,
+            #[cfg(any(test, feature = "test-kinds"))]
+            Self::TestUser(_) => Category::Programs,
         }
     }
 
