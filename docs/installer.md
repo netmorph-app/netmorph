@@ -39,7 +39,7 @@ After the info page with the [license notice](#license-notice), Setup offers on 
 With administrator rights:
 
 ```text
-netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/MERGETASKS="!autostart"] [/PROFILES=<file>] [/SETTINGS=<file>] [/LOG="C:\Temp\netmorph-setup.log"]
+netmorph-0.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/MERGETASKS="!autostart"] [/PROFILES=<file>] [/SETTINGS=<file>] [/LOG="C:\Temp\netmorph-setup.log"]
 ```
 
 `/PROFILES` and `/SETTINGS` take over prepared profiles and settings ([deployment.md](deployment.md#silent-installation)): Setup checks before copying that the files exist, and after setting up the service runs `netmorph deploy apply`. Both also work without the silent mode.

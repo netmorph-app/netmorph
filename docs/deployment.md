@@ -65,7 +65,7 @@ JSON, read strictly: an unknown property or a wrong value is an error and change
 With administrator rights, or as LocalSystem:
 
 ```text
-netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=autostartall /PROFILES=profiles.json /SETTINGS=settings.json
+netmorph-0.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=autostartall /PROFILES=profiles.json /SETTINGS=settings.json
 ```
 
 | Parameter | Effect |
@@ -148,7 +148,7 @@ The software installation of group policies takes [Windows Installer packages](h
 2. Add the script under Computer Configuration, Policies, Windows Settings, Scripts, Startup:
 
 ```powershell
-$version = '0.1.0'
+$version = '0.2.0'
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{3C9E5B1A-7D42-4F0E-B6A8-2E91D4C07F35}_is1'
 if ((Get-ItemProperty $key -ErrorAction Ignore).DisplayVersion -eq $version) { exit 0 }
 
@@ -168,12 +168,12 @@ As a [Win32 app](https://learn.microsoft.com/en-us/intune/intune-service/apps/ap
 
 | Field | Value |
 |---|---|
-| Install command | `netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=autostartall /PROFILES=profiles.json /SETTINGS=settings.json` |
+| Install command | `netmorph-0.2.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=autostartall /PROFILES=profiles.json /SETTINGS=settings.json` |
 | Uninstall command | `"C:\Program Files\netmorph\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` |
 | Install behavior | System |
 | Return codes | 0 success; 7, 100 and 101 failed |
 | Requirements | x64, Windows 11 24H2 |
-| Detection rule | Registry, key `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{3C9E5B1A-7D42-4F0E-B6A8-2E91D4C07F35}_is1`, value `DisplayVersion`, version comparison, greater than or equal to `0.1.0`, not associated with a 32-bit app |
+| Detection rule | Registry, key `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{3C9E5B1A-7D42-4F0E-B6A8-2E91D4C07F35}_is1`, value `DisplayVersion`, version comparison, greater than or equal to `0.2.0`, not associated with a 32-bit app |
 
 For central profiles either import `netmorph.admx` with `en-US\netmorph.adml` as a [custom template](https://learn.microsoft.com/en-us/intune/intune-service/configuration/administrative-templates-import-custom) (a preview of Intune that takes only `en-US`), or set the value under [Policies](#policies) with a PowerShell script. A computer that does not belong to the domain of the share cannot sign in to it; there the file goes to the computer, into a folder only administrators can write to, for example as a further Win32 app.
 
