@@ -25,6 +25,7 @@ mod overview;
 mod printer;
 mod profiles;
 mod proxy;
+mod read_only;
 mod run;
 mod scanner;
 mod settings;

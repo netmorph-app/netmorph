@@ -45,7 +45,7 @@ netmorph-service help         Help
 
 ## Checking the status
 
-`netmorph status`, without administrator rights. If the service is running, it shows version and protocol version, the own user as seen by the service, the [state of the profiles](#data-folder) and whether activation before sign-in and the [encryption of the profiles](profile-store.md#encryption) are switched on, exit code 0. Otherwise the reason goes to stderr, for a stopped service together with the start command, exit code 4 ([exit codes](command-line.md#exit-codes)). Possible states: [Without a running service](architecture.md#without-a-running-service). The user interface shows the same state as a notice in the main window.
+`netmorph status`, without administrator rights. If the service is running, it shows version and protocol version, the own user as seen by the service, the [state of the profiles](#data-folder) and whether activation before sign-in and the [encryption of the profiles](profile-store.md#encryption) are switched on, with [central profiles](profile-store.md#central-profiles) also their file, number and last reading or the problem, exit code 0. Otherwise the reason goes to stderr, for a stopped service together with the start command, exit code 4 ([exit codes](command-line.md#exit-codes)). Possible states: [Without a running service](architecture.md#without-a-running-service). The user interface shows the same state as a notice in the main window.
 
 ## Before sign-in
 
@@ -72,7 +72,7 @@ Categories: TCP/IP, adapter and driver, hosts file, Wi-Fi connection, network dr
 
 - `unlockAdministration` with the password unlocks the mode for the account in its session, in app and command line alike. It locks again with "Lock", `netmorph admin lock`, "Exit", the end of the service, or 10 minutes after the last operation that needed it.
 - A wrong password is answered after 1 s, one request after the other for all callers. A client that disconnects does not shorten the pause.
-- Administrator rights do not lift the rules, so that an administrator signed in with the own account does not change protected profiles by accident. They only allow changing or removing the password without knowing the old one, the way out of a forgotten password: `netmorph admin remove-password`, elevated.
+- Administrator rights do not lift the rules, so that an administrator signed in with the own account does not change protected profiles by accident. They only allow changing or removing the password without knowing the old one, the way out of a forgotten password: `netmorph admin remove-password`, elevated. `netmorph deploy apply` replaces password and rules in the same way ([deployment.md](deployment.md#settings-file)).
 - The first password may be set by every interactive user, just as they may change the profiles until then. An administrator can replace it.
 - A new password locks the mode for everybody else.
 
@@ -114,6 +114,7 @@ If the service cannot secure the data folder, it writes no log; `netmorph status
 | File under `%ProgramData%\netmorph\` | Content |
 |---|---|
 | `profiles.json`, `backup\`, `statistics.json` | Profiles, backups and activation counters ([profile-store.md](profile-store.md)) |
+| `central.json` | Copy of the [central profiles](profile-store.md#central-profiles) |
 | `settings.json` | Computer settings ([Computer setting](automation.md#computer-setting)) |
 | `administration.json` | Hash of the administrator password and rules ([Administration mode](#administration-mode)) |
 | `routes.json` | Routes created by netmorph ([Removing only own routes](network.md#removing-only-own-routes)) |

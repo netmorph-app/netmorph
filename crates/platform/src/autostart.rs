@@ -37,6 +37,12 @@ pub fn read() -> io::Result<Option<AutostartEntry>> {
     imp::autostart::read(&imp::autostart::Keys::current_user())
 }
 
+/// The entry for all users of the computer, which Setup writes on request;
+/// `None` if there is none.
+pub fn read_all_users() -> io::Result<Option<AutostartEntry>> {
+    imp::autostart::read_all_users(&imp::autostart::Keys::current_user())
+}
+
 /// Writes the entry with this command line and clears a switch-off in the
 /// startup apps of Windows.
 pub fn enable(command: &str) -> io::Result<()> {
@@ -65,6 +71,13 @@ mod tests {
             command_line(path, "--tray"),
             r#""C:\Program Files\netmorph\netmorph-app.exe" --tray"#
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_entry_for_all_users_is_readable() {
+        // Whether there is one depends on the computer.
+        read_all_users().unwrap();
     }
 
     #[test]
@@ -111,5 +124,9 @@ mod tests {
     #[cfg(not(windows))]
     fn unsupported_on_other_systems() {
         assert_eq!(read().unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(
+            read_all_users().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
     }
 }

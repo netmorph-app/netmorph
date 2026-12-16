@@ -395,6 +395,12 @@ pub(crate) mod autostart {
         ))
     }
 
+    pub(crate) fn read_all_users(_keys: &Keys) -> io::Result<Option<AutostartEntry>> {
+        Err(super::unsupported(
+            "the start with the system is not implemented",
+        ))
+    }
+
     pub(crate) fn enable(_keys: &Keys, _command: &str) -> io::Result<()> {
         Err(super::unsupported(
             "the start with the system is not implemented",
@@ -405,6 +411,14 @@ pub(crate) mod autostart {
         Err(super::unsupported(
             "the start with the system is not implemented",
         ))
+    }
+}
+
+pub(crate) mod policy {
+    use std::io;
+
+    pub(crate) fn read_text(_name: &str) -> io::Result<Option<String>> {
+        Err(super::unsupported("reading policies is not implemented"))
     }
 }
 

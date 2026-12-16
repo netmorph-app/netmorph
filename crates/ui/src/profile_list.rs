@@ -82,6 +82,9 @@ pub struct ProfileData {
     pub document: ProfileDocument,
     /// How often and when the profiles were activated and changed.
     pub statistics: Statistics,
+    /// IDs of the groups and profiles provided centrally, at any depth.
+    /// They cannot be changed.
+    pub central: BTreeSet<ItemId>,
 }
 
 impl From<ProfileDocument> for ProfileData {
@@ -89,6 +92,7 @@ impl From<ProfileDocument> for ProfileData {
         Self {
             document,
             statistics: Statistics::default(),
+            central: BTreeSet::new(),
         }
     }
 }
@@ -189,6 +193,8 @@ pub struct TreeRow {
     /// Whether the automation considers the profile: its conditions are
     /// switched on.
     pub automatic: bool,
+    /// Whether the item is provided centrally and cannot be changed.
+    pub central: bool,
 }
 
 impl TreeRow {
@@ -215,6 +221,30 @@ pub struct OverviewRow {
     pub last_activated: Option<String>,
 }
 
+/// What a profile does as text, for the view of one that cannot be changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileDetails {
+    /// Name of the profile.
+    pub name: String,
+    /// Its note; empty without one.
+    pub note: String,
+    /// The conditions, if the automation considers the profile.
+    pub automation: Option<String>,
+    /// The subprofiles in their order.
+    pub subprofiles: Vec<SubprofileDetails>,
+}
+
+/// A subprofile of [`ProfileDetails`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubprofileDetails {
+    /// Its name, with the adapter in parentheses.
+    pub title: String,
+    /// Whether the subprofile is applied.
+    pub applies: bool,
+    /// What each setting does and whether it is applied.
+    pub settings: Vec<(String, bool)>,
+}
+
 /// Where dragged items are dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropTarget {
@@ -232,6 +262,7 @@ pub enum DropTarget {
 pub struct ProfileList {
     document: Option<ProfileDocument>,
     statistics: Statistics,
+    central: BTreeSet<ItemId>,
     /// Selected groups and profiles in the order they were selected.
     selection: Vec<ItemId>,
     /// Start of a range selection.
@@ -255,15 +286,35 @@ impl ProfileList {
         }
         self.document = Some(data.document);
         self.statistics = data.statistics;
+        self.central = data.central;
     }
 
-    /// Takes the profiles from the service, keeping the statistics.
+    /// Takes the profiles from the service, keeping the statistics and
+    /// which items are provided centrally.
     pub fn set_document(&mut self, document: ProfileDocument) {
         let statistics = std::mem::take(&mut self.statistics);
+        let central = std::mem::take(&mut self.central);
         self.set_data(ProfileData {
             document,
             statistics,
+            central,
         });
+    }
+
+    /// Whether the group or profile is provided centrally and cannot be
+    /// changed.
+    pub fn is_central(&self, id: ItemId) -> bool {
+        self.central.contains(&id)
+    }
+
+    /// The groups and profiles of the computer, without the central ones.
+    fn own(&self) -> Option<ProfileDocument> {
+        let mut document = self.document.clone()?;
+        document.groups.retain(|group| !self.is_central(group.id));
+        document
+            .profiles
+            .retain(|profile| !self.is_central(profile.id));
+        Some(document)
     }
 
     /// Whether the profiles have been read from the service.
@@ -457,6 +508,7 @@ impl ProfileList {
                 depth,
                 parent,
                 automatic: false,
+                central: self.is_central(group.id),
             });
             path.push(group.name.clone());
             let mut inner = Vec::new();
@@ -491,6 +543,7 @@ impl ProfileList {
                     .automation
                     .as_ref()
                     .is_some_and(|automation| automation.is_active()),
+                central: self.is_central(profile.id),
             }
         }));
         rows.len() > start
@@ -621,9 +674,12 @@ impl ProfileList {
     }
 
     /// The group new items go into: the group selected, or the group of the
-    /// item clicked last, or the top level.
+    /// item clicked last, or the top level. Nothing goes into a central
+    /// group.
     pub fn target_group(&self) -> Option<ItemId> {
-        let id = self.anchor.filter(|id| self.selection.contains(id))?;
+        let id = self
+            .anchor
+            .filter(|id| self.selection.contains(id) && !self.is_central(*id))?;
         if self.find_group(id).is_some() {
             Some(id)
         } else {
@@ -655,13 +711,14 @@ impl ProfileList {
     /// What dropping the dragged item moves where: the items (the
     /// selection if the item is part of it), the target group and the item
     /// to place them before. `None` if the drop changes nothing or is not
-    /// allowed, such as a group into itself.
+    /// allowed, such as a group into itself or anything central.
     pub fn plan_drop(
         &self,
         dragged: ItemId,
         target: DropTarget,
     ) -> Option<(Vec<ItemId>, Option<ItemId>, Option<ItemId>)> {
-        let document = self.document.as_ref()?;
+        // Central items are not in it, so they neither move nor take any.
+        let document = self.own()?;
         let items: Vec<ItemId> = if self.selection.contains(&dragged) {
             self.selection.clone()
         } else {
@@ -670,6 +727,10 @@ impl ProfileList {
         let (group, before) = match target {
             DropTarget::Into(group) => (Some(group), None),
             DropTarget::TopLevel => (None, None),
+            // The central items stand behind the own ones.
+            DropTarget::Before(item) if self.is_central(item) => {
+                self.parent_of(item)?.is_none().then_some((None, None))?
+            }
             DropTarget::Before(item) => {
                 let parent = document.parent_of(item)?;
                 // Without manual order the place within the group is given
@@ -683,14 +744,15 @@ impl ProfileList {
         };
         let mut moved = document.clone();
         moved.move_items(&items, group, before).ok()?;
-        (moved != *document).then_some((items, group, before))
+        (moved != document).then_some((items, group, before))
     }
 
     // --- names --------------------------------------------------------
 
     /// Checks a profile name and returns it trimmed. Names are unique among
     /// the profiles of a group; `group` is the group the profile is in or
-    /// goes to, `except` the profile being renamed.
+    /// goes to, `except` the profile being renamed. The names of central
+    /// profiles are free: one that arrives later must not block saving.
     pub fn validate(
         &self,
         name: &str,
@@ -698,7 +760,7 @@ impl ProfileList {
         except: Option<ItemId>,
     ) -> Result<String, NameError> {
         let name = check_name(name)?;
-        if self.profile_name_taken(&name, group, except) {
+        if self.profile_name_taken(&name, group, except, false) {
             return Err(NameError::Duplicate);
         }
         Ok(name)
@@ -713,7 +775,7 @@ impl ProfileList {
         except: Option<ItemId>,
     ) -> Result<String, NameError> {
         let name = check_name(name)?;
-        if self.group_name_taken(&name, parent, except) {
+        if self.group_name_taken(&name, parent, except, false) {
             return Err(NameError::DuplicateGroup);
         }
         Ok(name)
@@ -734,26 +796,37 @@ impl ProfileList {
         name: &str,
         group: Option<ItemId>,
         except: Option<ItemId>,
+        with_central: bool,
     ) -> bool {
         let lower = name.to_lowercase();
-        self.level(group)
-            .1
-            .iter()
-            .any(|profile| Some(profile.id) != except && profile.name.to_lowercase() == lower)
+        self.level(group).1.iter().any(|profile| {
+            Some(profile.id) != except
+                && (with_central || !self.is_central(profile.id))
+                && profile.name.to_lowercase() == lower
+        })
     }
 
-    fn group_name_taken(&self, name: &str, parent: Option<ItemId>, except: Option<ItemId>) -> bool {
+    fn group_name_taken(
+        &self,
+        name: &str,
+        parent: Option<ItemId>,
+        except: Option<ItemId>,
+        with_central: bool,
+    ) -> bool {
         let lower = name.to_lowercase();
-        self.level(parent)
-            .0
-            .iter()
-            .any(|group| Some(group.id) != except && group.name.to_lowercase() == lower)
+        self.level(parent).0.iter().any(|group| {
+            Some(group.id) != except
+                && (with_central || !self.is_central(group.id))
+                && group.name.to_lowercase() == lower
+        })
     }
 
     /// `base`, or `base 2`, `base 3` … if another profile of the group has
     /// the name.
     pub fn unique_name(&self, base: &str, group: Option<ItemId>) -> String {
-        unique(base, |name| self.profile_name_taken(name, group, None))
+        unique(base, |name| {
+            self.profile_name_taken(name, group, None, true)
+        })
     }
 
     /// Like [`ProfileList::unique_name`], also avoiding the names in `also`,
@@ -766,14 +839,14 @@ impl ProfileList {
     ) -> String {
         unique(base, |name| {
             let lower = name.to_lowercase();
-            self.profile_name_taken(name, group, None)
+            self.profile_name_taken(name, group, None, true)
                 || also.iter().any(|taken| taken.to_lowercase() == lower)
         })
     }
 
     /// Like [`ProfileList::unique_name`] for a group in `parent`.
     pub fn unique_group_name(&self, base: &str, parent: Option<ItemId>) -> String {
-        unique(base, |name| self.group_name_taken(name, parent, None))
+        unique(base, |name| self.group_name_taken(name, parent, None, true))
     }
 
     // --- texts --------------------------------------------------------
@@ -800,8 +873,48 @@ impl ProfileList {
         if let Some(automation) = profile.automation.as_ref().filter(|a| a.is_active()) {
             lines.push(format!("Automatic: {}", automation.describe()));
         }
+        if self.is_central(id) {
+            lines.push("Provided centrally, read-only".to_owned());
+        }
         lines.push(self.use_text(id, utc_offset_minutes));
         Some(lines.join("\n"))
+    }
+
+    /// What a profile does, for the view of one that cannot be changed.
+    pub fn details(&self, id: ItemId) -> Option<ProfileDetails> {
+        let profile = self.find(id)?;
+        Some(ProfileDetails {
+            name: profile.name.clone(),
+            note: profile
+                .note
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_owned(),
+            automation: profile
+                .automation
+                .as_ref()
+                .filter(|automation| automation.is_active())
+                .map(|automation| automation.describe()),
+            subprofiles: profile
+                .subprofiles
+                .iter()
+                .map(|subprofile| SubprofileDetails {
+                    title: match &subprofile.adapter {
+                        Some(adapter) => {
+                            format!("{} ({})", subprofile.name, adapter.describe())
+                        }
+                        None => subprofile.name.clone(),
+                    },
+                    applies: subprofile.apply,
+                    settings: subprofile
+                        .settings
+                        .iter()
+                        .map(|setting| (setting.kind.describe(), setting.apply))
+                        .collect(),
+                })
+                .collect(),
+        })
     }
 
     /// How often a profile was activated, e.g. `Activated 3 times, last
@@ -1163,6 +1276,7 @@ mod tests {
         list.set_data(ProfileData {
             document: document_with_ids(&list),
             statistics,
+            central: BTreeSet::new(),
         });
         let top = |list: &ProfileList| -> Vec<String> {
             list.rows()
@@ -1287,6 +1401,88 @@ mod tests {
             list.plan_drop(m2, DropTarget::Before(dhcp)),
             Some((vec![m2], None, None))
         );
+    }
+
+    #[test]
+    fn central_items_take_and_give_nothing() {
+        let mut list = list();
+        let customer = id(&list, "Customer");
+        let m1 = id(&list, "M1");
+        let hall = id(&list, "Hall 3");
+        let dhcp = id(&list, "DHCP");
+        let machine = id(&list, "Machine 192.168.0.x");
+        let own = ProfileGroup::new("Own");
+        let mut document = document_with_ids(&list);
+        document.groups.insert(0, own.clone());
+        list.set_data(ProfileData {
+            central: netmorph_core::central::items_below(
+                &document,
+                &BTreeSet::from([customer, machine]),
+            ),
+            document,
+            statistics: Statistics::default(),
+        });
+        let central = |id: ItemId| list.rows().iter().any(|row| row.id == id && row.central);
+        assert!(central(customer) && central(hall) && central(m1) && central(machine));
+        assert!(!central(dhcp) && !central(own.id));
+
+        for (dragged, target) in [
+            (customer, DropTarget::Into(own.id)),
+            (m1, DropTarget::TopLevel),
+            (dhcp, DropTarget::Into(customer)),
+            (dhcp, DropTarget::Before(m1)),
+            // It is the last of the own ones already.
+            (dhcp, DropTarget::Before(machine)),
+        ] {
+            assert_eq!(list.plan_drop(dragged, target), None, "{target:?}");
+        }
+        assert_eq!(
+            list.plan_drop(dhcp, DropTarget::Into(own.id)),
+            Some((vec![dhcp], Some(own.id), None))
+        );
+
+        list.select(m1, SelectMode::Single);
+        assert_eq!(list.target_group(), None);
+        list.select(own.id, SelectMode::Single);
+        assert_eq!(list.target_group(), Some(own.id));
+
+        // An own name may be one of a central profile, a new one avoids it.
+        let name = "Machine 192.168.0.x";
+        assert!(list.validate(name, None, Some(dhcp)).is_ok());
+        assert_ne!(list.unique_name(name, None), name);
+        assert!(list.tooltip(machine, 0).unwrap().contains("read-only"));
+        assert!(!list.tooltip(dhcp, 0).unwrap().contains("read-only"));
+    }
+
+    #[test]
+    fn details_tell_what_a_profile_does() {
+        let mut profile = Profile::new("Line 1");
+        profile.note = Some(" Cabinet left ".to_owned());
+        let mut lan = Subprofile::new("LAN");
+        lan.settings = vec![metric(5)];
+        let mut off = metric(6);
+        off.apply = false;
+        lan.settings.push(off);
+        profile.subprofiles.push(lan);
+        let mut list = ProfileList::default();
+        let id = profile.id;
+        list.set_document(ProfileDocument {
+            groups: Vec::new(),
+            profiles: vec![profile],
+        });
+        let details = list.details(id).unwrap();
+        assert_eq!(
+            (details.name.as_str(), details.note.as_str()),
+            ("Line 1", "Cabinet left")
+        );
+        assert_eq!(details.automation, None);
+        let [lan] = details.subprofiles.as_slice() else {
+            panic!("one subprofile");
+        };
+        assert_eq!((lan.title.as_str(), lan.applies), ("LAN", true));
+        let applied: Vec<bool> = lan.settings.iter().map(|setting| setting.1).collect();
+        assert_eq!(applied, [true, false]);
+        assert!(lan.settings[0].0.contains('5'));
     }
 
     #[test]

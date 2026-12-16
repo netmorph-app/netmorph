@@ -25,6 +25,9 @@ pub struct ConflictRow {
     pub place: String,
     /// What the import does with it.
     pub decision: Decision,
+    /// Whether the item that is there is provided centrally, so that it can
+    /// be neither replaced nor merged.
+    pub central: bool,
     /// Whether the decision counts. It does not inside a group that is
     /// kept twice or skipped.
     pub counts: bool,
@@ -49,23 +52,32 @@ pub struct ImportDialog {
     content: ProfileDocument,
     group: Option<ItemId>,
     conflicts: Vec<Conflict>,
+    /// Per conflict whether the item that is there is provided centrally.
+    central: Vec<bool>,
     choices: Vec<Decision>,
 }
 
 impl ImportDialog {
     /// A dialog for the content of the file with this name, to be imported
     /// into `group`. Nothing is lost with the first choices: groups are
-    /// merged, profiles kept twice.
+    /// merged, profiles kept twice. What `is_central` names by its ID
+    /// cannot be changed and is kept twice.
     pub fn new(
         file: impl Into<String>,
         content: ProfileDocument,
         group: Option<ItemId>,
         conflicts: Vec<Conflict>,
+        is_central: impl Fn(ItemId) -> bool,
     ) -> Self {
+        let central: Vec<bool> = conflicts
+            .iter()
+            .map(|conflict| is_central(conflict.existing))
+            .collect();
         let choices = conflicts
             .iter()
-            .map(|conflict| match conflict.kind {
-                ItemKind::Group => Decision::Replace,
+            .zip(&central)
+            .map(|(conflict, central)| match conflict.kind {
+                ItemKind::Group if !central => Decision::Replace,
                 _ => Decision::KeepBoth,
             })
             .collect();
@@ -74,6 +86,7 @@ impl ImportDialog {
             content,
             group,
             conflicts,
+            central,
             choices,
         }
     }
@@ -112,8 +125,9 @@ impl ImportDialog {
         self.conflicts
             .iter()
             .zip(&self.choices)
+            .zip(&self.central)
             .enumerate()
-            .map(|(index, (conflict, decision))| ConflictRow {
+            .map(|(index, ((conflict, decision), central))| ConflictRow {
                 index,
                 depth: self.depth(conflict),
                 is_group: conflict.kind == ItemKind::Group,
@@ -124,6 +138,7 @@ impl ImportDialog {
                     format!("in \"{}\"", conflict.place.join(" / "))
                 },
                 decision: *decision,
+                central: *central,
                 counts: decisions.contains_key(&conflict.id),
             })
             .collect()
@@ -143,16 +158,22 @@ impl ImportDialog {
         depth
     }
 
-    /// Chooses what to do with the conflict of a row.
+    /// Chooses what to do with the conflict of a row. Replacing a central
+    /// item is not possible.
     pub fn set_decision(&mut self, index: usize, decision: Decision) {
-        if let Some(choice) = self.choices.get_mut(index) {
+        let central = self.central.get(index).copied().unwrap_or_default();
+        if let Some(choice) = self.choices.get_mut(index)
+            && !(central && decision == Decision::Replace)
+        {
             *choice = decision;
         }
     }
 
-    /// Chooses the same for every conflict.
+    /// Chooses the same for every conflict where it is possible.
     pub fn set_all(&mut self, decision: Decision) {
-        self.choices.fill(decision);
+        for index in 0..self.choices.len() {
+            self.set_decision(index, decision);
+        }
     }
 
     /// The choice all rows share, if they do.
@@ -200,7 +221,29 @@ mod tests {
         let mut content = document.clone();
         exchange::renew_ids(&mut content);
         let conflicts = exchange::conflicts(&document, None, &content).unwrap();
-        ImportDialog::new("plant.json", content, None, conflicts)
+        ImportDialog::new("plant.json", content, None, conflicts, |_| false)
+    }
+
+    #[test]
+    fn central_items_are_neither_merged_nor_replaced() {
+        let document = document();
+        let mut content = document.clone();
+        exchange::renew_ids(&mut content);
+        let conflicts = exchange::conflicts(&document, None, &content).unwrap();
+        let central = document.groups[0].id;
+        let mut dialog =
+            ImportDialog::new("plant.json", content, None, conflicts, |id| id == central);
+        let first = |dialog: &ImportDialog| dialog.rows()[0].clone();
+        assert!(first(&dialog).central);
+        assert_eq!(first(&dialog).decision, Decision::KeepBoth);
+        // What is inside is not merged either.
+        assert!(!dialog.rows()[1].counts);
+
+        dialog.set_all(Decision::Replace);
+        assert_eq!(first(&dialog).decision, Decision::KeepBoth);
+        assert_eq!(dialog.rows()[3].decision, Decision::Replace);
+        dialog.set_decision(0, Decision::Skip);
+        assert_eq!(first(&dialog).decision, Decision::Skip);
     }
 
     #[test]

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Christopher Anders
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="netmorph" namespace="Netmorph.Policies" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Netmorph" displayName="$(string.SUPPORTED_Netmorph)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="Netmorph" displayName="$(string.Netmorph)" />
+  </categories>
+  <policies>
+    <!-- Read by netmorph-platform::policy. -->
+    <policy name="CentralProfiles" class="Machine" displayName="$(string.CentralProfiles)" explainText="$(string.CentralProfiles_Help)" presentation="$(presentation.CentralProfiles)" key="SOFTWARE\Policies\netmorph">
+      <parentCategory ref="Netmorph" />
+      <supportedOn ref="SUPPORTED_Netmorph" />
+      <elements>
+        <text id="CentralProfiles_File" valueName="CentralProfiles" required="true" expandable="true" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

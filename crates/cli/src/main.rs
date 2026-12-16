@@ -16,6 +16,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 mod admin;
 mod automation;
+mod deploy;
 mod wifi_profiles;
 use netmorph_core::activation::StepStatus as CoreStatus;
 use netmorph_core::adapter::NetworkAdapter;
@@ -152,6 +153,13 @@ enum Command {
     Admin {
         #[command(subcommand)]
         action: admin::AdminAction,
+    },
+    /// Deployment on many computers: takes over prepared profiles and
+    /// settings, exports the settings of this computer. Needs administrator
+    /// rights.
+    Deploy {
+        #[command(subcommand)]
+        action: deploy::DeployAction,
     },
     /// Lists the network adapters with type, status and MAC address. Reads
     /// them directly, the service is not needed.
@@ -368,6 +376,7 @@ fn main() -> ExitCode {
             action: AutomationAction::BeforeSignIn { state },
         } => before_sign_in(state),
         Command::Admin { action } => admin::run(action),
+        Command::Deploy { action } => deploy::run(&action),
         Command::Wifi {
             action: Some(action),
             ..
@@ -1276,7 +1285,7 @@ fn report_unavailable(unavailable: &ServiceUnavailable) -> ExitStatus {
 
 fn status_lines(info: &ServiceInfo) -> Vec<String> {
     let caller = &info.caller;
-    vec![
+    let mut lines = vec![
         format!(
             "Service: {} {} (protocol {})",
             netmorph_core::PRODUCT_NAME,
@@ -1304,7 +1313,26 @@ fn status_lines(info: &ServiceInfo) -> Vec<String> {
                 format!("Profiles: data folder unavailable: {reason}")
             }
         },
-    ]
+    ];
+    if let Some(central) = &info.central {
+        lines.push(format!(
+            "Central profiles: {} from {}",
+            central.profiles,
+            central.path.as_deref().unwrap_or("an earlier reading")
+        ));
+        match (&central.problem, &central.last_read) {
+            (Some(problem), _) => lines.push(format!("  Not readable now: {problem}")),
+            (None, Some(time)) => lines.push(format!("  Last read: {}", local_time(time))),
+            (None, None) => lines.push("  Not read yet since the start of the service".to_owned()),
+        }
+    }
+    lines
+}
+
+/// A time of the service in local time.
+fn local_time(time: &str) -> String {
+    netmorph_core::log::display_time(time, netmorph_platform::utc_offset_minutes())
+        .unwrap_or_else(|| time.to_owned())
 }
 
 #[cfg(test)]
@@ -1313,7 +1341,7 @@ mod tests {
     use clap::CommandFactory;
     use netmorph_core::adapter::{AdapterKind, AdapterStatus};
     use netmorph_core::profile::ItemId;
-    use netmorph_protocol::message::Caller;
+    use netmorph_protocol::message::{Caller, CentralState};
 
     #[test]
     fn command_line_definition_is_valid() {
@@ -1334,7 +1362,7 @@ mod tests {
 
     #[test]
     fn status_shows_service_caller_and_profiles() {
-        let info = ServiceInfo {
+        let mut info = ServiceInfo {
             version: "0.1.0".to_owned(),
             protocol_version: 2,
             caller: Caller {
@@ -1347,6 +1375,7 @@ mod tests {
             store: StoreState::Unreadable {
                 reason: "bad".to_owned(),
             },
+            central: None,
         };
         assert_eq!(
             status_lines(&info),
@@ -1354,6 +1383,20 @@ mod tests {
                 "Service: netmorph 0.1.0 (protocol 2)",
                 r"Caller: HOST\user (S-1-5-21-1), session 1, process 42, not elevated",
                 "Profiles: profile file unreadable, it is not overwritten: bad",
+            ]
+        );
+
+        info.central = Some(CentralState {
+            path: Some(r"\\server\share\profiles.json".to_owned()),
+            profiles: 2,
+            last_read: None,
+            problem: Some("not found".to_owned()),
+        });
+        assert_eq!(
+            status_lines(&info)[3..],
+            [
+                r"Central profiles: 2 from \\server\share\profiles.json",
+                "  Not readable now: not found",
             ]
         );
     }

@@ -16,7 +16,8 @@ use netmorph_protocol::connection;
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::{Semaphore, watch};
 
-use crate::automation::{self, SystemProbe, Timing};
+use crate::automation::{self, SystemProbe};
+use crate::central::{self, PolicySource};
 use crate::handler::{ConnectionHandler, Shared};
 use crate::prelogon::PreLogon;
 
@@ -118,8 +119,14 @@ async fn run_logged(
         Arc::clone(&shared),
         stop.clone(),
         Arc::new(SystemProbe),
-        Timing::default(),
+        automation::Timing::default(),
         PreLogon::new(Engine::default()),
+    ));
+    let central_profiles = tokio::spawn(central::run(
+        Arc::clone(&shared),
+        stop.clone(),
+        Arc::new(PolicySource),
+        central::Timing::default(),
     ));
     let result = serve(listener, Arc::clone(&shared), stop).await;
     if !shared.stop_activation(STOP_WAIT).await {
@@ -135,6 +142,7 @@ async fn run_logged(
     // like any other, after its running step. The task is ended here also
     // when the pipe failed and nobody sent the stop signal.
     before_sign_in.abort();
+    central_profiles.abort();
     result
 }
 

@@ -6,7 +6,8 @@
 ; Built by scripts/Build-Installer.ps1, which builds the programs, copies them into a staging folder and passes:
 ;   /DAppVersion=<version>    version of the programs, may carry a suffix such as 0.2.0-beta
 ;   /DFileVersion=<x.y.z>     numeric version for the version resource of Setup
-;   /DStagingDir=<path>       folder with netmorph-app.exe, netmorph.exe, netmorph-service.exe and the license texts
+;   /DStagingDir=<path>       folder with netmorph-app.exe, netmorph.exe, netmorph-service.exe, the policy templates and
+;                             the license texts
 
 #ifndef AppVersion
   #error AppVersion is not defined. Build with scripts/Build-Installer.ps1.
@@ -73,21 +74,31 @@ Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 [CustomMessages]
 en.AutostartTask=Start netmorph when I sign in to Windows
 de.AutostartTask=netmorph bei der Anmeldung an Windows starten
+en.AutostartAllTask=Start netmorph for all users of this computer
+de.AutostartAllTask=netmorph für alle Benutzer dieses Computers starten
 en.ServiceStatus=Setting up the netmorph service...
 de.ServiceStatus=Dienst von netmorph wird eingerichtet...
 en.ServiceFailed=The netmorph service could not be set up (exit code %1).%n%n%2%nThe programs are installed, but cannot change settings until the service runs. Run "netmorph-service install" as administrator in %3 to retry.
 de.ServiceFailed=Der Dienst von netmorph konnte nicht eingerichtet werden (Exit-Code %1).%n%n%2%nDie Programme sind installiert, können aber erst Einstellungen ändern, wenn der Dienst läuft. Zum erneuten Versuch "netmorph-service install" als Administrator in %3 ausführen.
+en.DeploymentStatus=Applying profiles and settings...
+de.DeploymentStatus=Profile und Einstellungen werden übernommen...
+en.DeploymentFailed=The profiles and settings could not be applied (exit code %1).%n%n%2%nThe programs and the service are installed.
+de.DeploymentFailed=Die Profile und Einstellungen konnten nicht übernommen werden (Exit-Code %1).%n%n%2%nDie Programme und der Dienst sind installiert.
+en.FileMissing=The file %1 does not exist. Nothing was installed.
+de.FileMissing=Die Datei %1 ist nicht vorhanden. Es wurde nichts installiert.
 en.LocationNotAllowed=netmorph can only be installed below %1, because its service runs with system rights.
 de.LocationNotAllowed=netmorph kann nur unterhalb von %1 installiert werden, weil sein Dienst mit Systemrechten läuft.
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutostartTask}"; Check: not IsUpgrade
+Name: "autostartall"; Description: "{cm:AutostartAllTask}"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "{#StagingDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\netmorph.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\{#ServiceExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StagingDir}\policy\*"; DestDir: "{app}\policy"; Flags: ignoreversion recursesubdirs
 Source: "{#StagingDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StagingDir}\RUST-LIBRARY-LICENSES.html"; DestDir: "{app}"; Flags: ignoreversion
@@ -99,7 +110,9 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Registry]
 ; Same value as the app's setting "Start with Windows" (netmorph-platform::autostart), for the account that runs Setup.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart and not autostartall
+; The same for every account. CurStepChanged removes it if the task is not selected.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --tray"; Flags: uninsdeletevalue; Tasks: autostartall
 ; The command line netmorph.exe is put on the system PATH; Uninstall removes it again (RemoveFromPath).
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}'))
 
@@ -117,12 +130,14 @@ const
   StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   NotificationKey = 'Software\Classes\AppUserModelId\{#AppUserModelId}';
   ServiceSetupFailedExitCode = 100;
+  DeploymentFailedExitCode = 101;
 
 var
   Upgrade: Boolean;
   ServiceStopped: Boolean;
   ServiceSetupStarted: Boolean;
   ServiceSetupFailed: Boolean;
+  DeploymentFailed: Boolean;
 
 function IsUpgrade: Boolean;
 begin
@@ -186,12 +201,34 @@ begin
   RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Path);
 end;
 
+{ The file of a parameter such as /PROFILES=<file>, empty without it. A relative path starts at the folder
+  of Setup, because software deployment does not set the current folder reliably. }
+function DeploymentFile(const Name: String): String;
+begin
+  Result := RemoveQuotes(Trim(ExpandConstant('{param:' + Name + '|}')));
+  if (Result <> '') and (Copy(Result, 2, 1) <> ':') and (Copy(Result, 1, 2) <> '\\') then
+    Result := AddBackslash(ExpandConstant('{src}')) + Result;
+end;
+
+{ Returns whether the file of the parameter exists or the parameter is missing. }
+function DeploymentFileIsThere(const Name: String; var Message: String): Boolean;
+var
+  Path: String;
+begin
+  Path := DeploymentFile(Name);
+  Result := (Path = '') or FileExists(Path);
+  if not Result then
+    Message := FmtMessage(CustomMessage('FileMissing'), [Path]);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ServicePath: String;
   ResultCode: Integer;
 begin
   Result := '';
+  if not DeploymentFileIsThere('PROFILES', Result) or not DeploymentFileIsThere('SETTINGS', Result) then
+    Exit;
   if not IsBelowProgramFiles(ExpandConstant('{app}')) then
   begin
     Result := FmtMessage(CustomMessage('LocationNotAllowed'), [ExpandConstant('{commonpf64}')]);
@@ -246,16 +283,55 @@ begin
     mbError, MB_OK, IDOK);
 end;
 
+{ Hands the files of /PROFILES and /SETTINGS to the service. }
+procedure ApplyDeployment;
+var
+  Profiles, Settings, Parameters: String;
+  ResultCode: Integer;
+  Output: TExecOutput;
+begin
+  Profiles := DeploymentFile('PROFILES');
+  Settings := DeploymentFile('SETTINGS');
+  if (Profiles = '') and (Settings = '') then
+    Exit;
+  Parameters := 'deploy apply';
+  if Profiles <> '' then
+    Parameters := Parameters + ' --profiles "' + Profiles + '"';
+  if Settings <> '' then
+    Parameters := Parameters + ' --settings "' + Settings + '"';
+
+  WizardForm.StatusLabel.Caption := CustomMessage('DeploymentStatus');
+  if ExecAndCaptureOutput(ExpandConstant('{app}\netmorph.exe'), Parameters, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode, Output)
+    and (ResultCode = 0) then
+  begin
+    Log('Deployment applied: ' + StringJoin('; ', Output.StdOut));
+    Exit;
+  end;
+
+  DeploymentFailed := True;
+  Log(Format('Applying the deployment failed with exit code %d: %s', [ResultCode, StringJoin(#13#10, Output.StdErr)]));
+  SuppressibleMsgBox(FmtMessage(CustomMessage('DeploymentFailed'), [IntToStr(ResultCode), StringJoin(#13#10, Output.StdErr)]),
+    mbError, MB_OK, IDOK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
+  begin
+    if not WizardIsTaskSelected('autostartall') then
+      RegDeleteValue(HKLM, RunKey, '{#AppName}');
     InstallService;
+    if not ServiceSetupFailed then
+      ApplyDeployment;
+  end;
 end;
 
 function GetCustomSetupExitCode: Integer;
 begin
   if ServiceSetupFailed then
     Result := ServiceSetupFailedExitCode
+  else if DeploymentFailed then
+    Result := DeploymentFailedExitCode
   else
     Result := 0;
 end;
@@ -279,6 +355,7 @@ begin
       points to a missing program and does nothing. }
     RegDeleteValue(HKCU, RunKey, '{#AppName}');
     RegDeleteValue(HKCU, StartupApprovedKey, '{#AppName}');
+    RegDeleteValue(HKLM, StartupApprovedKey, '{#AppName}');
     RegDeleteKeyIncludingSubkeys(HKCU, NotificationKey);
 
     if HasSwitch('/REMOVEDATA') then

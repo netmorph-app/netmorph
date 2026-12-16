@@ -4,7 +4,7 @@
 <#
 .SYNOPSIS
     Smoke test of the netmorph setup: silent install, service and command line, install over it, silent
-    uninstall with and without /REMOVEDATA.
+    uninstall with and without /REMOVEDATA, install with prepared profiles, settings and central profiles.
 
 .DESCRIPTION
     Needs administrator rights and a machine without netmorph: the script refuses to run if the service
@@ -71,6 +71,9 @@ function Test-Installed([string] $step) {
     foreach ($file in 'LICENSE.txt', 'THIRD-PARTY-LICENSES.txt', 'RUST-LIBRARY-LICENSES.html') {
         Assert-That (Test-Path "$installDir\$file") "$file is installed"
     }
+    foreach ($file in 'netmorph.admx', 'en-US\netmorph.adml', 'de-DE\netmorph.adml') {
+        Assert-That (Test-Path "$installDir\policy\$file") "policy\$file is installed"
+    }
     Assert-That (Test-OnPath) 'program folder is on the system PATH'
     Assert-That (Test-Path $shortcut) 'start menu shortcut exists'
 
@@ -86,6 +89,102 @@ function Test-Uninstalled([string] $step) {
     Assert-That (-not (Test-Path $installDir)) 'program folder is removed'
     Assert-That (-not (Test-OnPath)) 'program folder is removed from the system PATH'
     Assert-That (-not (Test-Path $shortcut)) 'start menu shortcut is removed'
+}
+
+function Get-AutostartForAll {
+    return (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties['netmorph']?.Value
+}
+
+# Every text the policy template names has to be in both languages.
+function Test-PolicyTemplate {
+    Write-Host 'Policy template'
+    $policy = Join-Path $root 'installer/policy'
+    $template = Get-Content (Join-Path $policy 'netmorph.admx') -Raw
+    $null = [xml] $template
+    foreach ($language in 'en-US', 'de-DE') {
+        $resources = ([xml] (Get-Content (Join-Path $policy "$language/netmorph.adml") -Raw)).policyDefinitionResources.resources
+        foreach ($match in [regex]::Matches($template, '\$\((string|presentation)\.(\w+)\)')) {
+            $table = $match.Groups[1].Value
+            $id = $match.Groups[2].Value
+            Assert-That ($resources."${table}Table".$table.id -contains $id) "$language has the $table $id"
+        }
+    }
+}
+
+# Installs with the files an administrator prepares: the profiles and settings of this computer, exported,
+# changed and deployed after removing everything, then central profiles through the policy.
+function Test-Deployment {
+    Write-Host 'Deployment'
+    $files = Join-Path ([IO.Path]::GetTempPath()) "netmorph deployment $PID"
+    New-Item -ItemType Directory $files | Out-Null
+    $profiles = Join-Path $files 'profiles.json'
+    $settings = Join-Path $files 'settings.json'
+    $central = Join-Path $files 'central.json'
+    $policyKey = 'HKLM:\SOFTWARE\Policies\netmorph'
+    $cli = "$installDir\netmorph.exe"
+    try {
+        $id = [guid]::NewGuid().ToString()
+        # The schema version of the build, taken from an export of the installed program.
+        $code = Invoke-Silently $Setup @() 'deployment-1.log'
+        Assert-That ($code -eq 0) "setup for the export succeeds (exit code $code)"
+        & $cli export $profiles | Out-Null
+        & $cli deploy export-settings $settings | Out-Null
+        Assert-That ($LASTEXITCODE -eq 0) "settings are exported (exit code $LASTEXITCODE)"
+        Invoke-Silently $uninstaller @('/REMOVEDATA') 'deployment-2.log' | Out-Null
+        Start-Sleep -Seconds 2
+
+        $content = Get-Content $profiles -Raw | ConvertFrom-Json -AsHashtable
+        $content['profiles'] = @(@{ id = $id; name = 'Deployed'; subprofiles = @() })
+        $content | ConvertTo-Json -Depth 10 | Set-Content $profiles
+        $content['profiles'] = @(@{ id = [guid]::NewGuid().ToString(); name = 'Central'; subprofiles = @() })
+        $content | ConvertTo-Json -Depth 10 | Set-Content $central
+        $content = Get-Content $settings -Raw | ConvertFrom-Json -AsHashtable
+        $content['automationBeforeSignIn'] = $true
+        $content['encryptProfiles'] = $true
+        $content | ConvertTo-Json -Depth 10 | Set-Content $settings
+
+        $missing = Invoke-Silently $Setup @("/PROFILES=`"$files\missing.json`"") 'deployment-3.log'
+        Assert-That ($missing -ne 0) "a missing file ends setup (exit code $missing)"
+        Assert-That (-not (Test-Path $installDir)) 'a missing file installs nothing'
+
+        $arguments = "/PROFILES=`"$profiles`"", "/SETTINGS=`"$settings`"", '/MERGETASKS=autostartall'
+        foreach ($run in 1, 2) {
+            $code = Invoke-Silently $Setup $arguments "deployment-apply-$run.log"
+            Assert-That ($code -eq 0) "setup with profiles and settings succeeds, run $run (exit code $code)"
+            $listing = & $cli profiles
+            Assert-That ([bool]($listing -match "^Deployed\s.*$id")) 'the profile is there with its ID'
+            $status = & $cli status
+            Assert-That ($status -contains 'Automatic activation before sign-in: on') 'activation before sign-in is on'
+            Assert-That ($status -contains 'Encryption of the profile file: on') 'the profile file is encrypted'
+            Assert-That ((Get-AutostartForAll) -eq "`"$installDir\netmorph-app.exe`" --tray") 'the app starts for all users'
+        }
+
+        New-Item -Force $policyKey | Out-Null
+        Set-ItemProperty $policyKey CentralProfiles $central
+        # The service reads the policy at its start.
+        Restart-Service netmorph
+        $listing = @()
+        foreach ($try in 1..20) {
+            $listing = & $cli profiles
+            if ($listing -match '^Central\s') { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Assert-That ([bool]($listing -match '^Central\s')) 'the central profile is there'
+        Assert-That ([bool]($listing -match '^Deployed\s')) 'the profile of the computer is still there'
+
+        Set-Content $settings '{"netmorph": "settings", "unknown": true}'
+        $code = Invoke-Silently $Setup @("/SETTINGS=`"$settings`"") 'deployment-invalid.log'
+        Assert-That ($code -eq 101) "invalid settings end with exit code 101 (exit code $code)"
+
+        Invoke-Silently $uninstaller @('/REMOVEDATA') 'deployment-uninstall.log' | Out-Null
+        Start-Sleep -Seconds 2
+        Test-Uninstalled 'after the deployment'
+        Assert-That ($null -eq (Get-AutostartForAll)) 'the start for all users is removed'
+    }
+    finally {
+        Remove-Item -Recurse -Force $policyKey -ErrorAction Ignore
+        Remove-Item -Recurse -Force $files -ErrorAction Ignore
+    }
 }
 
 $uninstaller = Join-Path $installDir 'unins000.exe'
@@ -115,6 +214,9 @@ try {
     Start-Sleep -Seconds 2
     Test-Uninstalled 'removing data'
     Assert-That (-not (Test-Path $dataDir)) 'data folder is removed'
+
+    Test-PolicyTemplate
+    Test-Deployment
 }
 finally {
     # Leaves the machine clean even if a step failed.

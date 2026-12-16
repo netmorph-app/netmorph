@@ -580,6 +580,12 @@ impl MainView {
                         .child(Label::new(name.clone()))
                         .into_any_element()
                 })
+                .children(row.central.then(|| {
+                    div()
+                        .flex_none()
+                        .text_color(theme.muted_foreground)
+                        .child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
+                }))
                 .child(
                     div()
                         .flex_none()
@@ -592,12 +598,14 @@ impl MainView {
                 .gap_2()
                 .items_center()
                 .child(div().flex_1().min_w_0().child(Label::new(name.clone())))
-                .children(self.state.administration().locks(id).then(|| {
-                    div()
-                        .flex_none()
-                        .text_color(theme.muted_foreground)
-                        .child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
-                }))
+                .children(
+                    (row.central || self.state.administration().locks(id)).then(|| {
+                        div()
+                            .flex_none()
+                            .text_color(theme.muted_foreground)
+                            .child(gpui_kit::component::Icon::new(IconName::Lock).xsmall())
+                    }),
+                )
                 .children(row.automatic.then(|| {
                     div()
                         .flex_none()
@@ -614,9 +622,12 @@ impl MainView {
         };
 
         let hint_here = hint.filter(|hint| hint.row == Some(id));
-        let tooltip = (!is_group)
-            .then(|| self.state.profile_tooltip(id))
-            .flatten();
+        let central = row.central;
+        let tooltip = if is_group {
+            central.then(|| "Provided centrally, read-only".to_owned())
+        } else {
+            self.state.profile_tooltip(id)
+        };
         let menu_entity = entity.clone();
         let lock_entity = entity.clone();
         let move_targets: Vec<(Option<ItemId>, String, bool)> =
@@ -632,8 +643,9 @@ impl MainView {
                 })
                 .collect();
         let has_profiles = profiles.has_profiles();
-        // Only the administrator sees the entry.
-        let lock_entry = (!is_group && self.state.administration().is_unlocked())
+        // Only the administrator sees the entry. A central profile cannot be
+        // changed anyway.
+        let lock_entry = (!is_group && !central && self.state.administration().is_unlocked())
             .then(|| self.state.administration().locks(id));
 
         div()
@@ -718,12 +730,12 @@ impl MainView {
                         .separator()
                 };
                 let menu = menu
-                    .item(item("Rename", ItemAction::Rename))
+                    .item(item("Rename", ItemAction::Rename).disabled(central))
                     .when(!is_group, |menu| {
                         menu.item(item("Duplicate", ItemAction::Duplicate))
                     })
                     .item(item("Copy", ItemAction::Copy).disabled(is_group && !has_profiles))
-                    .item(item("Paste", ItemAction::Paste));
+                    .item(item("Paste", ItemAction::Paste).disabled(central));
                 let targets = move_targets.clone();
                 let move_entity = menu_entity.clone();
                 menu.submenu("Move to", window, cx, move |mut menu, _, _| {
@@ -758,7 +770,11 @@ impl MainView {
                     }))
                 })
                 .separator()
-                .item(item("Delete", ItemAction::Delete).danger())
+                .item(
+                    item("Delete", ItemAction::Delete)
+                        .danger()
+                        .disabled(central),
+                )
             })
             .into_any_element()
     }

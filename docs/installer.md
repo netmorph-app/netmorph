@@ -14,9 +14,10 @@ SPDX-License-Identifier: GPL-2.0-or-later
 | Installation folder | `%ProgramFiles%\netmorph`, without a folder page. Another target (for example `/DIR=`) aborts before copying. The folder is in the system `PATH`. |
 | Programs | `netmorph-app.exe` (shortcut in the Start menu), `netmorph.exe`, `netmorph-service.exe`, with static C runtime ([development.md](development.md#layout)) |
 | Service | `netmorph`, installed and started by Setup ([service.md](service.md)) |
+| Policy templates | `policy\netmorph.admx` with `en-US` and `de-DE` from [installer/policy](../installer/policy) ([deployment.md](deployment.md#policies)) |
 | Uninstaller | `unins000.exe` in the installation folder, entry "netmorph" under Settings → Apps |
 
-Every version ships the same files (three programs, `LICENSE.txt`, two files with [license texts](#license-texts)); Setup deletes nothing before copying. Setups of the same version overwrite each other; for a release, `version` in `[workspace.package]` must increase.
+Every version ships the same files (three programs, policy templates, `LICENSE.txt`, two files with [license texts](#license-texts)); Setup deletes nothing before copying. Setups of the same version overwrite each other; for a release, `version` in `[workspace.package]` must increase.
 
 ## Installing
 
@@ -25,9 +26,11 @@ After the info page with the [license notice](#license-notice), Setup offers on 
 | Task | Name for `/TASKS` | Default |
 |---|---|---|
 | Start netmorph when I sign in to Windows | `autostart` | on |
+| Start netmorph for all users of this computer | `autostartall` | off |
 | Desktop shortcut | `desktopicon` | off |
 
 - The autostart applies to the account that runs Setup and is the same value as "Start with Windows" in the app. It is not offered on an update; the previous setting stays.
+- `autostartall` writes the same value below `HKLM` for every user and takes the place of `autostart`. It is also offered on an update, with the previous choice; without it, Setup removes the value.
 - After copying, Setup installs the service with `netmorph-service install`. If that fails, the programs stay installed, Setup shows the message (in silent mode only in the log) and ends with exit code 100. The service creates the data folder on its first start.
 - At the end Setup can start the app without administrator rights.
 
@@ -36,16 +39,19 @@ After the info page with the [license notice](#license-notice), Setup offers on 
 With administrator rights:
 
 ```text
-netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/MERGETASKS="!autostart"] [/LOG="C:\Temp\netmorph-setup.log"]
+netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/MERGETASKS="!autostart"] [/PROFILES=<file>] [/SETTINGS=<file>] [/LOG="C:\Temp\netmorph-setup.log"]
 ```
+
+`/PROFILES` and `/SETTINGS` take over prepared profiles and settings ([deployment.md](deployment.md#silent-installation)): Setup checks before copying that the files exist, and after setting up the service runs `netmorph deploy apply`. Both also work without the silent mode.
 
 `/SILENT` instead of `/VERYSILENT` shows the progress, `/MERGETASKS="desktopicon"` creates the desktop shortcut. Further parameters: [Setup Command Line Parameters](https://jrsoftware.org/ishelp/index.php?topic=setupcmdline).
 
 | Exit code | Meaning |
 |---|---|
 | 0 | success |
-| 1 to 8 | failed or cancelled ([Setup Exit Codes](https://jrsoftware.org/ishelp/index.php?topic=setupexitcodes)); 7 also for a target outside `%ProgramFiles%` |
+| 1 to 8 | failed or cancelled ([Setup Exit Codes](https://jrsoftware.org/ishelp/index.php?topic=setupexitcodes)); 7 also for a target outside `%ProgramFiles%` or a missing file of `/PROFILES` or `/SETTINGS` |
 | 100 | programs installed, service not installed; message in the log |
+| 101 | programs and service installed, profiles or settings not applied; message in the log |
 
 ## Updating
 
@@ -64,7 +70,7 @@ Through Settings → Apps → netmorph, or silently with administrator rights:
 "%ProgramFiles%\netmorph\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/REMOVEDATA]
 ```
 
-Uninstalling ends running instances of the app without a prompt (`taskkill /F`) and removes the service, programs, license texts, shortcuts and the `PATH` entry, and for the uninstalling account also the autostart and the notification registration (`HKCU\Software\Classes\AppUserModelId\netmorph.app`). In other accounts these entries remain; an orphaned autostart has no effect.
+Uninstalling ends running instances of the app without a prompt (`taskkill /F`) and removes the service, programs, license texts, shortcuts and the `PATH` entry, the autostart for all users, and for the uninstalling account also the autostart and the notification registration (`HKCU\Software\Classes\AppUserModelId\netmorph.app`). In other accounts these entries remain; an orphaned autostart has no effect.
 
 `%ProgramData%\netmorph` remains, and a later installation takes it over. `/REMOVEDATA` deletes it and `%LOCALAPPDATA%\netmorph` of the uninstalling account. There is no page to choose this, because uninstalling through the Windows settings runs without own pages.
 
@@ -91,7 +97,7 @@ In PowerShell 7 in the repository root: `.\scripts\Build-Installer.ps1`. The scr
 
 1. on the first call downloads Inno Setup in version `$InnoVersion` (currently 7.1.1) from the releases on GitHub as a portable copy to `.tools/innosetup-<version>` and checks SHA-256 and signature,
 2. builds the three programs with `cargo build --release --locked`,
-3. copies them to `artifacts/installer/staging` and creates `LICENSE.txt` and the [license texts](#license-texts) there,
+3. copies them and the policy templates to `artifacts/installer/staging` and creates `LICENSE.txt` and the [license texts](#license-texts) there,
 4. compiles [installer/netmorph.iss](../installer/netmorph.iss) to `artifacts/installer/netmorph-<version>-setup.exe`.
 
 | Parameter | Environment variable | Effect |
@@ -105,7 +111,7 @@ Version from `[workspace.package]` of the root `Cargo.toml`, commit from `GITHUB
 
 ### Smoke test
 
-`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Logs of Setup and uninstaller in `artifacts/installer/logs`.
+`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Then it exports the settings, changes them and installs with `/PROFILES`, `/SETTINGS` and `autostartall`, twice, sets the policy for central profiles and checks that a missing file and invalid settings are reported. It also checks that the policy templates have every text in both languages. Logs of Setup and uninstaller in `artifacts/installer/logs`.
 
 The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` exists, because it deletes the data folder. On development computers, the data folder must therefore be backed up and the own service removed first. In the CI both scripts run in the job `windows-build` ([development.md](development.md#ci)).
 
@@ -116,7 +122,7 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 ## Limits
 
 - Not signed: SmartScreen warns when a downloaded setup file is started.
-- Silently only `/TASKS` and `/MERGETASKS` can be set; Setup does not ship preconfigured profiles (R-44). The autostart belongs to the user; the [administration mode](service.md#administration-mode) locks it only in the app.
+- The autostart of a user belongs to the user; the [administration mode](service.md#administration-mode) locks it only in the app.
 - No update through the service (R-46).
 
 ## Not chosen

@@ -139,6 +139,9 @@ pub enum AutostartState {
     Off,
     /// The entry starts this program.
     On,
+    /// An entry for all users starts the program. Only an administrator
+    /// changes it.
+    ForAllUsers,
     /// The entry starts another copy of the program, e.g. from another
     /// folder.
     OtherProgram(String),
@@ -163,13 +166,21 @@ impl AutostartState {
 
     /// Whether the switch is on.
     pub fn is_on(&self) -> bool {
-        matches!(self, Self::On | Self::OtherProgram(_))
+        matches!(self, Self::On | Self::ForAllUsers | Self::OtherProgram(_))
+    }
+
+    /// Whether the user can switch it.
+    pub fn can_change(&self) -> bool {
+        *self != Self::ForAllUsers
     }
 
     /// Note below the switch.
     pub fn note(&self) -> Option<String> {
         match self {
             Self::Off | Self::On => None,
+            Self::ForAllUsers => {
+                Some("Set for all users of this computer by an administrator.".to_owned())
+            }
             Self::OtherProgram(command) => Some(format!(
                 "The entry starts another copy of netmorph: {command}. Switch it off and on to \
                  start this one."
@@ -211,6 +222,10 @@ mod tests {
         let other = AutostartState::from_entry(Some((r#""D:\x.exe" --tray"#, false)), COMMAND);
         assert!(other.is_on());
         assert!(other.note().unwrap().contains(r"D:\x.exe"));
+
+        let all = AutostartState::ForAllUsers;
+        assert!(all.is_on() && !all.can_change() && other.can_change());
+        assert!(all.note().unwrap().contains("all users"));
     }
 
     #[test]

@@ -12,7 +12,8 @@
 //!   callers together get one try per [`FAILURE_DELAY`].
 //! - A file that cannot be read protects everything.
 //! - An elevated caller sets and removes the password without the old one:
-//!   an administrator can delete the file anyway.
+//!   an administrator can delete the file anyway. A deployment replaces
+//!   password and rules for the same reason.
 //!
 //! Design: `docs/service.md#administration-mode`.
 
@@ -209,6 +210,15 @@ async fn verify(password: Password, hash: String) -> Result<bool, Fault> {
     .await
 }
 
+/// Whether the text is a password hash this program can check.
+pub fn check_hash(hash: &str) -> Result<(), String> {
+    match PasswordHash::new(hash) {
+        Ok(hash) if hash.algorithm.as_str() == Algorithm::Argon2id.as_str() => Ok(()),
+        Ok(_) => Err("the password hash is not an Argon2id hash".to_owned()),
+        Err(error) => Err(format!("the password hash is invalid: {error}")),
+    }
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, Fault> {
@@ -222,6 +232,15 @@ async fn blocking<T: Send + 'static>(
         .await
         .map_err(|error| internal(error.to_string()))?
         .map_err(internal)
+}
+
+/// Drops locked profiles that the computer does not have.
+fn retain_profiles(rules: &mut Rules, document: Option<&ProfileDocument>) {
+    if let Some(document) = document {
+        rules
+            .locked_profiles
+            .retain(|id| document.find_profile(*id).is_some());
+    }
 }
 
 fn log(logger: &Logger, level: Level, caller: &Caller, message: impl Into<String>) {
@@ -411,6 +430,47 @@ impl Administration {
         inner.view(caller, now)
     }
 
+    /// Password hash and rules for other computers, `None` while the mode
+    /// is off.
+    pub fn file(&self) -> Result<Option<AdministrationFile>, Fault> {
+        match &self.inner().mode {
+            Mode::Off => Ok(None),
+            Mode::On(file) => Ok(Some(file.clone())),
+            Mode::Damaged(reason) => Err(Fault::new(
+                FaultCode::Unavailable,
+                format!("the file with the administrator password cannot be read: {reason}"),
+            )),
+        }
+    }
+
+    /// Takes over password hash and rules of another computer. Locked
+    /// profiles that `document` does not have are left out. Whoever had
+    /// unlocked the mode needs the password.
+    pub fn deploy(
+        &self,
+        logger: &Logger,
+        caller: &Caller,
+        mut file: AdministrationFile,
+        document: Option<&ProfileDocument>,
+    ) -> Result<(), Fault> {
+        retain_profiles(&mut file.rules, document);
+        let mut inner = self.inner();
+        if matches!(&inner.mode, Mode::On(current) if *current == file) {
+            return Ok(());
+        }
+        file.save(&inner.path()?)
+            .map_err(|error| not_saved(&error))?;
+        inner.mode = Mode::On(file);
+        inner.unlocked.clear();
+        log(
+            logger,
+            Level::Info,
+            caller,
+            "Administrator password and rules deployed",
+        );
+        Ok(())
+    }
+
     /// Changes the rules. Locked profiles that `document` does not have are
     /// left out.
     pub fn save_rules(
@@ -426,11 +486,7 @@ impl Administration {
                 format!("the rules of the administration mode are invalid: {error}"),
             )
         })?;
-        if let Some(document) = document {
-            rules
-                .locked_profiles
-                .retain(|id| document.find_profile(*id).is_some());
-        }
+        retain_profiles(&mut rules, document);
         let now = Instant::now();
         let mut inner = self.inner();
         let unlocked = inner.is_unlocked(caller, now);

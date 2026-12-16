@@ -68,6 +68,7 @@ netmorph keeps the network settings of each place in a profile: IP addresses, DN
 
 - **Two processes:** the app runs without administrator rights; a service makes the system changes and accepts only its own messages over a named pipe with an ACL.
 - **Administration mode:** an administrator password protects activating, editing, single profiles or categories of settings, enforced by the service.
+- **Ready for many computers:** silent setup with prepared profiles and settings, read-only profiles from a share, templates for group policies.
 - **Hands off the rest:** routes, hosts entries, drives and radios that netmorph did not create stay untouched.
 - **Private:** no account, no telemetry, no connection to the internet except loading the vendor list of the network scanner on request. Passwords never leave the Credential Manager, not even in an export, and the file with the profiles can be encrypted.
 
@@ -89,7 +90,7 @@ Run `netmorph-<version>-setup.exe`. It installs the app, the command line `netmo
 netmorph-<version>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
-Uninstall from the Windows settings or with `unins000.exe /VERYSILENT` in the program folder; `/REMOVEDATA` also deletes the profiles. Details in [installer.md](docs/installer.md).
+Uninstall from the Windows settings or with `unins000.exe /VERYSILENT` in the program folder; `/REMOVEDATA` also deletes the profiles. Details in [installer.md](docs/installer.md), many computers in [deployment.md](docs/deployment.md).
 
 ## Building and contributing
 
@@ -104,6 +105,7 @@ netmorph is written in Rust: GPUI with gpui-component for the user interface, th
 | [network.md](docs/network.md), [wifi.md](docs/wifi.md), [workplace.md](docs/workplace.md), [automation.md](docs/automation.md), [tools.md](docs/tools.md) | Behavior of the settings, Wi-Fi, automatic activation and tools |
 | [user-interface.md](docs/user-interface.md) | User interface |
 | [command-line.md](docs/command-line.md), [service.md](docs/service.md), [installer.md](docs/installer.md) | Command line, service, setup |
+| [deployment.md](docs/deployment.md) | Prepared and central profiles, group policies, Intune |
 
 ## Support
 

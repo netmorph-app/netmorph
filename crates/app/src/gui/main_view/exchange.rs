@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -195,7 +195,11 @@ impl MainView {
                                     .truncate()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child(row.place.clone()),
+                                    .child(if row.central {
+                                        format!("{}, provided centrally", row.place)
+                                    } else {
+                                        row.place.clone()
+                                    }),
                             ),
                     )
                     .children(decision_labels(row.is_group).into_iter().enumerate().map(
@@ -205,6 +209,7 @@ impl MainView {
                                 label,
                                 row.decision == decision,
                             )
+                            .disabled(row.central && decision == Decision::Replace)
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.state.set_import_decision(index, decision);

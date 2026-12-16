@@ -113,6 +113,13 @@ impl MainView {
             self.autostart = AutostartState::Failed("the path of the program is unknown".into());
             return;
         };
+        // Without rights to read it there is none for this user either.
+        if let Ok(Some(entry)) = netmorph_platform::autostart::read_all_users()
+            && entry.is_active()
+        {
+            self.autostart = AutostartState::ForAllUsers;
+            return;
+        }
         self.autostart = match netmorph_platform::autostart::read() {
             Ok(entry) => AutostartState::from_entry(
                 entry
@@ -302,7 +309,7 @@ impl MainView {
                 "Start with Windows",
                 Switch::new("autostart")
                     .checked(autostart_on)
-                    .disabled(locked)
+                    .disabled(locked || !self.autostart.can_change())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.set_autostart(*checked, cx);
                     }))
@@ -317,6 +324,7 @@ impl MainView {
             .children(self.autostart.note().map(|note| {
                 let color = match self.autostart {
                     AutostartState::Failed(_) => theme.danger,
+                    AutostartState::ForAllUsers => theme.muted_foreground,
                     _ => theme.warning,
                 };
                 div().text_sm().text_color(color).child(note)

@@ -39,8 +39,8 @@ use crate::import::ImportDialog;
 use crate::ip_form::RowKey;
 use crate::log_view::LogView;
 use crate::profile_list::{
-    DropTarget, NEW_GROUP_NAME, NEW_PROFILE_NAME, OverviewRow, ProfileData, ProfileList,
-    SelectMode, SortOrder,
+    DropTarget, NEW_GROUP_NAME, NEW_PROFILE_NAME, OverviewRow, ProfileData, ProfileDetails,
+    ProfileList, SelectMode, SortOrder,
 };
 use crate::run_form::RunField;
 use crate::scanner::Scanner;
@@ -1129,7 +1129,7 @@ impl MainWindowState {
     }
 
     /// The user duplicates a profile: the copy is saved in the same group
-    /// and selected.
+    /// and selected. That of a central profile goes to the top level.
     pub fn request_copy(&mut self, id: ItemId) {
         self.go(Pending::Copy(id));
     }
@@ -1138,6 +1138,9 @@ impl MainWindowState {
     /// profile is selected and its name in the editor gets the focus, saved
     /// with "Save". A group shows its name as input field in the tree.
     pub fn request_rename(&mut self, id: ItemId) {
+        if self.refuses_central(&[id]) {
+            return;
+        }
         if self.profiles.find_group(id).is_some() {
             self.go(Pending::RenameGroup(id));
             return;
@@ -1205,6 +1208,9 @@ impl MainWindowState {
         } else {
             vec![id]
         };
+        if self.refuses_central(&items) {
+            return;
+        }
         let profiles = |group: &netmorph_core::profile::ProfileGroup| match group.profile_count() {
             1 => "1 profile".to_owned(),
             count => format!("{count} profiles"),
@@ -1236,6 +1242,23 @@ impl MainWindowState {
             },
             None,
         ));
+    }
+
+    /// Whether one of the items is provided centrally and cannot be
+    /// changed; the status line then says so.
+    fn refuses_central(&mut self, items: &[ItemId]) -> bool {
+        let Some(id) = items.iter().find(|id| self.profiles.is_central(**id)) else {
+            return false;
+        };
+        let name = match (self.profiles.find(*id), self.profiles.find_group(*id)) {
+            (Some(profile), _) => profile.name.clone(),
+            (None, Some(group)) => group.name.clone(),
+            (None, None) => String::new(),
+        };
+        self.fail(format!(
+            "\"{name}\" is provided centrally and cannot be changed"
+        ));
+        true
     }
 
     /// Delete key: deletes the selection after asking.
@@ -1417,6 +1440,11 @@ impl MainWindowState {
     }
 
     fn paste_settings(&mut self, settings: &[Setting]) {
+        if let Some(id) = self.editor.as_ref().map(ProfileEditor::id)
+            && self.refuses_central(&[id])
+        {
+            return;
+        }
         let Some(editor) = &mut self.editor else {
             self.fail("Select a profile to paste the settings into".to_owned());
             return;
@@ -1558,7 +1586,9 @@ impl MainWindowState {
                 self.start_import(content, group, HashMap::new());
             }
             Ok(conflicts) => {
-                self.import = Some(ImportDialog::new(file, content, group, conflicts));
+                self.import = Some(ImportDialog::new(file, content, group, conflicts, |id| {
+                    self.profiles.is_central(id)
+                }));
             }
         }
     }
@@ -1722,9 +1752,26 @@ impl MainWindowState {
         self.editor.as_ref()
     }
 
-    /// The editor, to change the working copy.
+    /// The editor, to change the working copy; `None` for a central
+    /// profile, which cannot be changed.
     pub fn editor_mut(&mut self) -> Option<&mut ProfileEditor> {
+        if self.is_read_only() {
+            return None;
+        }
         self.editor.as_mut()
+    }
+
+    /// Whether the selected profile is provided centrally and only shown.
+    pub fn is_read_only(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|editor| self.profiles.is_central(editor.id()))
+    }
+
+    /// What the selected profile does, if it can only be shown.
+    pub fn read_only_profile(&self) -> Option<ProfileDetails> {
+        let id = self.editor.as_ref().filter(|_| self.is_read_only())?.id();
+        self.profiles.details(id)
     }
 
     /// Whether the editor has unsaved changes.
@@ -1790,7 +1837,7 @@ impl MainWindowState {
     }
 
     fn save_then(&mut self, then: Option<Pending>) {
-        if self.saving {
+        if self.saving || self.is_read_only() {
             return;
         }
         match self.checked_profile() {
@@ -1848,6 +1895,7 @@ impl MainWindowState {
     pub fn read_current(&mut self) {
         if let Some(editor) = &self.editor
             && !self.capturing
+            && !self.is_read_only()
         {
             self.capturing = true;
             self.capture_tab = editor
@@ -1867,7 +1915,7 @@ impl MainWindowState {
 
     /// The user added a subprofile with "+".
     pub fn add_subprofile(&mut self) {
-        if let Some(editor) = &mut self.editor {
+        if let Some(editor) = self.editor_mut() {
             editor.add_subprofile();
             self.effects.push(Effect::FocusSubprofileName);
         }
@@ -1876,6 +1924,9 @@ impl MainWindowState {
     /// The user chose "One per adapter": a subprofile for every LAN and
     /// WLAN adapter that is not hidden and has none yet.
     pub fn add_subprofiles_per_adapter(&mut self) {
+        if self.is_read_only() {
+            return;
+        }
         let Some(editor) = &mut self.editor else {
             return;
         };
@@ -1902,7 +1953,7 @@ impl MainWindowState {
 
     /// The user chose "Rename" at tab `index`.
     pub fn rename_subprofile(&mut self, index: usize) {
-        if let Some(editor) = &mut self.editor
+        if let Some(editor) = self.editor_mut()
             && index < editor.tab_count()
         {
             editor.select_tab(index);
@@ -1912,14 +1963,14 @@ impl MainWindowState {
 
     /// The user removed tab `index`. "Discard" brings it back.
     pub fn remove_subprofile(&mut self, index: usize) {
-        if let Some(editor) = &mut self.editor {
+        if let Some(editor) = self.editor_mut() {
             editor.remove_subprofile(index);
         }
     }
 
     /// The user dragged tab `from` onto tab `to`, or moved it with the menu.
     pub fn move_subprofile(&mut self, from: usize, to: usize) {
-        if let Some(editor) = &mut self.editor {
+        if let Some(editor) = self.editor_mut() {
             editor.move_subprofile(from, to);
         }
     }
@@ -2335,7 +2386,11 @@ impl MainWindowState {
                 let Some(original) = self.profiles.find(id) else {
                     return;
                 };
-                let group = self.profiles.parent_of(id).flatten();
+                let group = self
+                    .profiles
+                    .parent_of(id)
+                    .flatten()
+                    .filter(|group| !self.profiles.is_central(*group));
                 let mut copy = original.clone();
                 renew_ids(&mut copy);
                 copy.name = self
@@ -2507,7 +2562,11 @@ impl MainWindowState {
     }
 
     /// "Lock profile" or "Unlock profile" in the context menu.
+    /// A central profile cannot be changed anyway.
     pub fn set_profile_locked(&mut self, id: ItemId, locked: bool) {
+        if locked && self.profiles.is_central(id) {
+            return;
+        }
         self.change_rules(|rules| {
             if locked {
                 rules.locked_profiles.insert(id);
@@ -4568,5 +4627,56 @@ mod tests {
         rules.locked_profiles.insert(first);
         state.administration_loaded(Ok(administration(AdministrationState::Locked, rules)));
         assert!(state.profile_note().unwrap().contains("is locked"));
+    }
+
+    #[test]
+    fn a_central_profile_is_shown_activated_and_duplicated_only() {
+        let mut state = connected();
+        let mut plant = ProfileGroup::new("Plant");
+        let mut line = Profile::new("Line 1");
+        line.subprofiles.push(Subprofile::new("LAN"));
+        let (group, id) = (plant.id, line.id);
+        plant.profiles.push(line);
+        let document = ProfileDocument {
+            groups: vec![plant],
+            profiles: vec![Profile::new("DHCP")],
+        };
+        state.profiles_loaded(Ok(ProfileData {
+            document,
+            statistics: netmorph_core::statistics::Statistics::default(),
+            central: BTreeSet::from([group, id]),
+        }));
+        state.request_select(id);
+        assert!(state.is_read_only());
+        assert!(state.editor_mut().is_none());
+        assert_eq!(state.read_only_profile().unwrap().name, "Line 1");
+        state.take_effects();
+
+        // Nothing of this reaches the service.
+        state.request_rename(id);
+        assert!(state.status().unwrap().text.contains("provided centrally"));
+        state.request_rename(group);
+        assert_eq!(state.renaming_group(), None);
+        state.request_delete(group);
+        assert!(state.question().is_none());
+        state.add_subprofile();
+        state.remove_subprofile(0);
+        state.read_current();
+        state.save();
+        state.drop_items(id, DropTarget::TopLevel);
+        assert_eq!(state.take_effects(), []);
+        assert!(!state.is_dirty());
+
+        assert!(state.can_activate());
+        // New profiles and the copy go to the top level.
+        state.request_copy(id);
+        let effects = state.take_effects();
+        let [Effect::ChangeTree(TreeChange::AddProfiles { profiles, group })] = effects.as_slice()
+        else {
+            panic!("unexpected {effects:?}");
+        };
+        assert_eq!(profiles[0].name, "Line 1 (copy)");
+        assert_ne!(profiles[0].id, id);
+        assert_eq!(*group, None);
     }
 }
