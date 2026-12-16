@@ -68,7 +68,7 @@ netmorph keeps the network settings of each place in a profile: IP addresses, DN
 
 - **Two processes:** the app runs without administrator rights; a service makes the system changes and accepts only its own messages over a named pipe with an ACL.
 - **Administration mode:** an administrator password protects activating, editing, single profiles or categories of settings, enforced by the service.
-- **Updates on request:** netmorph tells about a new version and installs it through the service, without administrator rights; a policy sets an own folder or switches it off.
+- **Updates on request:** netmorph tells about a new version and installs it through the service, without administrator rights and only with a valid signature; a policy sets an own folder or switches it off.
 - **Ready for many computers:** silent setup with prepared profiles and settings, read-only profiles from a share, templates for group policies.
 - **Hands off the rest:** routes, hosts entries, drives and radios that netmorph did not create stay untouched.
 - **Private:** no account, no telemetry, no connection to the internet except the daily look at the releases on GitHub, which can be switched off, and loading the vendor list of the network scanner on request. Passwords never leave the Credential Manager, not even in an export, and the file with the profiles can be encrypted.

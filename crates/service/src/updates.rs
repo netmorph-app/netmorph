@@ -6,9 +6,9 @@
 //! - [`run`] looks once a day, clients ask for a check at any time. What is
 //!   found is kept until the next check; nothing is loaded before a client
 //!   asks for the installation.
-//! - [`Updates::install`] loads the setup into a folder below the program
-//!   folder, which only administrators can change, compares it with its
-//!   checksum and starts it. Setup then stops this service and starts the new
+//! - [`Updates::install`] checks the signature and the checksum of the
+//!   setup, writes it to a folder below the program folder, which only
+//!   administrators can change, and starts it. Setup then stops this service and starts the new
 //!   one. The data folder does not fit: the new service opens everything in
 //!   it exclusively to secure it, while Setup still runs.
 //! - [`Updates::finish`] runs at the start of every service. It tells from
@@ -29,7 +29,7 @@ use std::time::{Duration, Instant, SystemTime};
 use netmorph_core::log::{self, Level, LogEntry, Logger};
 use netmorph_core::update::{
     AppSession, FOLDER_NAME, PENDING_FILE_NAME, PendingUpdate, Version, check_setup,
-    current_version, setup_name,
+    check_signature, current_version, setup_name,
 };
 use netmorph_i18n::{inherit, tr};
 use netmorph_platform::policy::UpdateOrigin;
@@ -184,7 +184,7 @@ impl Updates {
             Ok(origin) => (
                 match origin {
                     UpdateOrigin::Releases => UpdateSource::Releases,
-                    UpdateOrigin::Folder(path) => UpdateSource::Folder {
+                    UpdateOrigin::Folder { path, .. } => UpdateSource::Folder {
                         path: path.display().to_string(),
                     },
                     UpdateOrigin::Off => UpdateSource::Off,
@@ -425,6 +425,11 @@ fn start(
 ) -> Result<(PendingUpdate, Setup), String> {
     let text = |error: io::Error| error.to_string();
     let files = system.load(origin, version).map_err(text)?;
+    let own_key = match origin {
+        UpdateOrigin::Folder { key, .. } => key.as_deref(),
+        UpdateOrigin::Releases | UpdateOrigin::Off => None,
+    };
+    check_signature(&files.checksum, &files.signature, own_key)?;
     check_setup(version, &files.setup, &files.checksum)?;
     // Removes the setup of an earlier update as well.
     match std::fs::remove_dir_all(folder) {
@@ -558,6 +563,8 @@ pub async fn run<H: Send + Sync + 'static>(
 pub mod tests {
     use std::sync::mpsc;
 
+    use netmorph_core::signature::{NAMESPACE, testing::sign};
+
     use super::*;
 
     /// A computer with one release. SHA-256 of its setup `abc` is given.
@@ -567,6 +574,8 @@ pub mod tests {
         pub newest: Mutex<Result<Option<Version>, String>>,
         pub checks: Mutex<usize>,
         pub checksum: Mutex<String>,
+        /// Seed of the key the checksum is signed with.
+        pub key: Mutex<u8>,
         pub started: Mutex<Vec<AppSession>>,
         /// Exit code of Setup, which ends when the sender sends it.
         pub setup: Mutex<Option<mpsc::Receiver<i32>>>,
@@ -576,13 +585,25 @@ pub mod tests {
     /// SHA-256 of `abc`, FIPS 180-2.
     const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
+    /// Seed of the key the policy of the fake trusts.
+    const KEY: u8 = 1;
+
+    /// The folder the fake takes its updates from.
+    fn folder(path: &str) -> UpdateOrigin {
+        UpdateOrigin::Folder {
+            path: path.into(),
+            key: Some(sign(KEY, NAMESPACE, b"").0),
+        }
+    }
+
     impl Default for Fake {
         fn default() -> Self {
             Self {
-                origin: Mutex::new(UpdateOrigin::Releases),
+                origin: Mutex::new(folder("/updates")),
                 newest: Mutex::new(Ok(Some(newer()))),
                 checks: Mutex::default(),
                 checksum: Mutex::new(format!("{SUM}  {}\n", setup_name(&newer()))),
+                key: Mutex::new(KEY),
                 started: Mutex::default(),
                 setup: Mutex::default(),
                 setups: Mutex::default(),
@@ -610,9 +631,12 @@ pub mod tests {
         }
 
         fn load(&self, _: &UpdateOrigin, _: &Version) -> io::Result<Files> {
+            let checksum = self.checksum.lock().unwrap().clone();
+            let key = *self.key.lock().unwrap();
             Ok(Files {
                 setup: b"abc".to_vec(),
-                checksum: self.checksum.lock().unwrap().clone(),
+                signature: sign(key, NAMESPACE, checksum.as_bytes()).1,
+                checksum,
             })
         }
 
@@ -673,7 +697,8 @@ pub mod tests {
         let (_dir, updates) = updates(&fake);
         let view = updates.view(true);
         assert_eq!(view.installed, netmorph_core::VERSION);
-        assert_eq!(view.source, UpdateSource::Releases);
+        let path = PathBuf::from("/updates").display().to_string();
+        assert_eq!(view.source, UpdateSource::Folder { path });
         assert_eq!((view.available, view.last_check), (None, None));
 
         updates.check(&logger()).await.unwrap();
@@ -682,7 +707,7 @@ pub mod tests {
         assert!(view.last_check.is_some());
 
         // What was found elsewhere does not count any more.
-        *fake.origin.lock().unwrap() = UpdateOrigin::Folder("/updates".into());
+        *fake.origin.lock().unwrap() = UpdateOrigin::Releases;
         assert_eq!(updates.view(true).available, None);
 
         for version in [current_version(), Version::new(0, 0, 1)] {
@@ -808,6 +833,30 @@ pub mod tests {
         assert!(!dir.path().join(FOLDER_NAME).exists());
         let view = updates.view(true);
         assert!(!view.installing && view.problem.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_signature_of_an_unknown_key_starts_nothing() {
+        let fake = Arc::new(Fake::default());
+        *fake.key.lock().unwrap() = KEY + 1;
+        let (dir, updates) = updates(&fake);
+        updates.check(&logger()).await.unwrap();
+        let fault = updates
+            .install(&logger(), &caller(), args(&newer()))
+            .await
+            .unwrap_err();
+        assert!(fault.message.contains("signature"), "{}", fault.message);
+        // The key of the policy counts only for its folder.
+        *fake.key.lock().unwrap() = KEY;
+        *fake.origin.lock().unwrap() = UpdateOrigin::Releases;
+        updates.check(&logger()).await.unwrap();
+        let fault = updates
+            .install(&logger(), &caller(), args(&newer()))
+            .await
+            .unwrap_err();
+        assert!(fault.message.contains("signature"), "{}", fault.message);
+        assert!(fake.setups.lock().unwrap().is_empty());
+        assert!(!dir.path().join(FOLDER_NAME).exists());
     }
 
     #[tokio::test]

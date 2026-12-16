@@ -169,13 +169,23 @@ Set under Settings → Branches for `main`:
 
 ## Releases
 
-[Releases](https://github.com/netmorph-app/netmorph/releases) contain the setup and its SHA-256 checksum. GitHub adds the source code of the tag.
+[Releases](https://github.com/netmorph-app/netmorph/releases) contain the setup, its SHA-256 checksum and the [signature](#signing) of the checksum. GitHub adds the source code of the tag.
 
 1. Pull request that raises `version` in `[workspace.package]` of the root `Cargo.toml` (with `Cargo.lock`) and renames "Unreleased" in [CHANGELOG.md](../CHANGELOG.md) to `[<version>] - <date>`, with a new empty section "Unreleased" above. Check beforehand: `scripts/release-notes.sh v<version>` prints the text of the release.
 2. After the merge, tag the merge commit: `git tag v<version> && git push origin v<version>`. The CI runs everything again and creates a draft release. It fails if the tag does not match the version in `Cargo.toml` or the changelog has no section for it.
-3. Check the draft, install the setup from it once and publish it.
+3. Sign the draft: `.\scripts\Sign-Release.ps1 <version>` ([signing](#signing)). A release published without the signature would be offered to installed versions, and they would refuse it.
+4. Check the draft, install the setup from it once and publish it.
 
-A version with a suffix such as `0.2.0-beta` becomes a prerelease. The updates of installed versions find a release through `releases/latest` and load the setup and the `.sha256` file by name ([installer.md](installer.md#updates-through-the-service)): tag, file names and the form of the checksum file stay, and publishing a release offers it to every computer within a day. A published version is not replaced; a fix gets a new version, because setups are told apart only by their version ([installer.md](installer.md#overview)).
+A version with a suffix such as `0.2.0-beta` becomes a prerelease. The updates of installed versions find a release through `releases/latest` and load the setup, the `.sha256` and the `.sha256.sig` file by name ([installer.md](installer.md#updates-through-the-service)): tag, file names and the form of the checksum file stay, and publishing a release offers it to every computer within a day. A published version is not replaced; a fix gets a new version, because setups are told apart only by their version ([installer.md](installer.md#overview)).
+
+### Signing
+
+Installed versions start the setup of an update only if its checksum is signed ([installer.md](installer.md#signature)).
+
+- **Keys:** two Ed25519 keys, the private parts only in the password manager of the maintainer, which is the SSH agent as well. Neither the repository nor GitHub has them. The public parts are `RELEASE_KEYS` in `crates/core/src/update.rs`.
+- **`scripts/Sign-Release.ps1`** (PowerShell 7, `gh` signed in): loads setup and checksum from the draft, checks that the tag is the same commit here and on GitHub and that the checksum fits, signs through the agent, which asks for consent, checks the signature and adds it to the draft as `netmorph-<version>-setup.exe.sha256.sig`. `-Reserve` takes the reserve key. A published release is refused.
+- **Key lost:** sign with the reserve key and release a version with a new reserve. If both are lost, installed versions take no update any more; everybody has to run a setup by hand.
+- **Key stolen:** release a version signed with the reserve key that no longer contains the stolen one. Versions installed before keep trusting it until they are updated.
 
 ## Dependency updates
 

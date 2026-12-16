@@ -19,7 +19,11 @@ publish = false
 # Hash of the administrator password (netmorph-service).
 argon2 = "0.6"
 async-channel = "2.5"
+# Text form of keys and signatures of a release (netmorph-core).
+base64ct = { version = "1.8", features = ["alloc"] }
 clap = { version = "4.6", features = ["derive"] }
+# Signature of a release (netmorph-core).
+ed25519-dalek = { version = "3.0", default-features = false, features = ["alloc", "fast"] }
 # Build script that embeds the application manifest (asInvoker) into the
 # Windows programs.
 embed-manifest = "1.5"
@@ -42,7 +46,7 @@ semver = { version = "1.0", features = ["serde"] }
 # migration rewrites the JSON tree.
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
-# Checksum of a downloaded setup (netmorph-core).
+# Checksum and signature of a downloaded setup (netmorph-core).
 sha2 = "0.11"
 tempfile = "3"
 # Asynchronous runtime of the IPC between service and clients. Members enable

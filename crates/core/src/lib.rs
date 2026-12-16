@@ -50,6 +50,7 @@ pub mod routes;
 pub mod scanner;
 pub mod script;
 pub mod setting;
+pub mod signature;
 pub mod statistics;
 pub mod store;
 mod timestamp;

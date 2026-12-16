@@ -28,7 +28,7 @@ Ist die Richtlinie deaktiviert oder nicht konfiguriert, können Benutzer Updates
       <string id="UpdateFolder">Ordner mit Updates</string>
       <string id="UpdateFolder_Help">Nennt einen Ordner, aus dem netmorph neue Versionen statt aus den Veröffentlichungen auf GitHub nimmt.
 
-Der Ordner enthält die Dateien einer Veröffentlichung, netmorph-&lt;Version&gt;-setup.exe und denselben Namen mit .sha256. Es zählt die höchste Version. Der Pfad ist absolut, auf einer Freigabe wie \\server\freigabe\netmorph oder auf dem Computer. Der Dienst von netmorph liest den Ordner mit dem Konto des Computers, das Lesezugriff braucht. Schreibzugriff dürfen nur Administratoren haben: Der Dienst führt das Setup mit Systemrechten aus.
+Der Ordner enthält die Dateien einer Veröffentlichung, netmorph-&lt;Version&gt;-setup.exe und denselben Namen mit .sha256 und .sha256.sig. Es zählt die höchste Version. Nur von netmorph signierte Setups werden installiert. Für Setups, die ein Administrator selbst gebaut hat, lässt sich der öffentliche Schlüssel ihrer Signatur angeben, in der Form ssh-ed25519 AAAA... Der Pfad ist absolut, auf einer Freigabe wie \\server\freigabe\netmorph oder auf dem Computer. Der Dienst von netmorph liest den Ordner mit dem Konto des Computers, das Lesezugriff braucht. Schreibzugriff dürfen nur Administratoren haben: Der Dienst führt das Setup mit Systemrechten aus.
 
 Ist die Richtlinie aktiviert, werden nur die Versionen in diesem Ordner angeboten. So entscheidet ein Administrator, welche Version die Computer erhalten.
 
@@ -43,6 +43,9 @@ Ist die Richtlinie deaktiviert oder nicht konfiguriert, kommen die Versionen von
       <presentation id="UpdateFolder">
         <textBox refId="UpdateFolder_Path">
           <label>Ordner mit den Setup-Dateien:</label>
+        </textBox>
+        <textBox refId="UpdateFolder_Key">
+          <label>Öffentlicher Schlüssel eigener Setups (optional):</label>
         </textBox>
       </presentation>
     </presentationTable>

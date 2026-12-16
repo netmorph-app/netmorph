@@ -17,6 +17,8 @@ publish.workspace = true
 test-kinds = []
 
 [dependencies]
+base64ct.workspace = true
+ed25519-dalek.workspace = true
 netmorph-i18n.workspace = true
 roxmltree.workspace = true
 semver.workspace = true

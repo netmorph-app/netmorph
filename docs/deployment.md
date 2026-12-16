@@ -113,10 +113,19 @@ By default the service looks for a new version on GitHub once a day, and every u
 
 For the folder:
 
-1. Copy both files of a release, `netmorph-<version>-setup.exe` and `netmorph-<version>-setup.exe.sha256`, with their names; the file with the checksum last. The highest version with both files counts.
+1. Copy the three files of a release, `netmorph-<version>-setup.exe` and the same name with `.sha256` and `.sha256.sig`, with their names; the last one last. The highest version with all three files counts; one without signature is not offered.
 2. Permissions as for [central profiles](#central-profiles): read for the computers, write only for administrators.
 
-**Whoever can write the folder gets system rights on the computers:** the service runs the setup from there as LocalSystem, and the checksum next to it protects only against damaged files. If both policies are set, `DisableUpdates` counts. The service reads them at every check and every installation.
+The service runs the setup as LocalSystem, but only with a valid [signature](installer.md#signature). Whoever can write the folder can hold back versions, not hand out a setup of their own.
+
+For setups built from changed source code, sign the checksum with an own key and name its public part in the policy `UpdateKey`:
+
+```text
+ssh-keygen -t ed25519 -f update-key
+ssh-keygen -Y sign -n netmorph-release -f update-key netmorph-<version>-setup.exe.sha256
+```
+
+Whoever has this key and can write the folder gets system rights on the computers. If both policies are set, `DisableUpdates` counts. The service reads them at every check and every installation.
 
 ## Policies
 
@@ -127,6 +136,7 @@ Key `HKLM\SOFTWARE\Policies\netmorph`, writable only for administrators:
 | `CentralProfiles` | `REG_SZ` or `REG_EXPAND_SZ` | Absolute path of the file with the [central profiles](#central-profiles), on a share or on the computer. Missing or empty: no central profiles |
 | `DisableUpdates` | `REG_DWORD` | 1 switches the [updates](#updates) through the service off. Missing or 0: on |
 | `UpdateFolder` | `REG_SZ` or `REG_EXPAND_SZ` | Absolute path of the folder with the [updates](#updates). Missing or empty: the releases on GitHub |
+| `UpdateKey` | `REG_SZ` | Public Ed25519 key (`ssh-ed25519 AAAA…`) that the setups in this folder may be signed with besides those of netmorph. Missing: only the keys of netmorph |
 
 Setup puts templates for the group policy editor into `%ProgramFiles%\netmorph\policy`: `netmorph.admx` with the languages `en-US` and `de-DE`. The policies are under Computer Configuration, Administrative Templates, netmorph.
 

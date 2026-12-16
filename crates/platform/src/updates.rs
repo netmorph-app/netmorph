@@ -16,7 +16,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use netmorph_core::update::{
-    REPOSITORY, Version, checksum_name, newest_version, setup_name, version_of_release_page,
+    REPOSITORY, Version, checksum_name, newest_version, setup_name, signature_name,
+    version_of_release_page,
 };
 use netmorph_i18n::tr;
 
@@ -32,8 +33,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// Largest setup that is loaded; a setup has about 10 MiB.
 const SETUP_LIMIT: usize = 100 * 1024 * 1024;
 
-/// Largest file with a checksum.
-const CHECKSUM_LIMIT: usize = 4 * 1024;
+/// Largest file with a checksum or signature.
+const TEXT_LIMIT: usize = 4 * 1024;
 
 /// The files of a version, not yet checked against each other.
 #[derive(Debug)]
@@ -42,6 +43,8 @@ pub struct Files {
     pub setup: Vec<u8>,
     /// Content of the file with its checksum.
     pub checksum: String,
+    /// Content of the file with the signature of the checksum.
+    pub signature: String,
 }
 
 /// The newest version the origin has, `None` if it has none. Takes as long as
@@ -54,7 +57,7 @@ pub fn newest(origin: &UpdateOrigin) -> io::Result<Option<Version>> {
             let page = imp::http::redirection(HOST, &path, TIMEOUT)?;
             Ok(version_of_release_page(&page))
         }
-        UpdateOrigin::Folder(folder) => {
+        UpdateOrigin::Folder { path: folder, .. } => {
             check_absolute(folder)?;
             let mut names = Vec::new();
             for entry in std::fs::read_dir(folder)? {
@@ -65,7 +68,7 @@ pub fn newest(origin: &UpdateOrigin) -> io::Result<Option<Version>> {
     }
 }
 
-/// Loads the setup of a version and its checksum.
+/// Loads the setup of a version, its checksum and the signature.
 pub fn load(origin: &UpdateOrigin, version: &Version) -> io::Result<Files> {
     let read = |name: String, limit: usize| match origin {
         UpdateOrigin::Off => Err(io::Error::other(tr!("update.switched-off-by-the-policy"))),
@@ -73,16 +76,20 @@ pub fn load(origin: &UpdateOrigin, version: &Version) -> io::Result<Files> {
             let path = format!("/{REPOSITORY}/releases/download/v{version}/{name}");
             imp::http::get(HOST, &path, TIMEOUT, limit)
         }
-        UpdateOrigin::Folder(folder) => {
+        UpdateOrigin::Folder { path: folder, .. } => {
             check_absolute(folder)?;
             read_file(&folder.join(name), limit)
         }
     };
-    // The small file first: without it the setup is of no use.
-    let checksum = read(checksum_name(version), CHECKSUM_LIMIT)?;
+    // The small files first: without them the setup is of no use.
+    let read_text = |name| {
+        let content = read(name, TEXT_LIMIT)?;
+        Ok::<_, io::Error>(String::from_utf8_lossy(&content).into_owned())
+    };
     Ok(Files {
+        checksum: read_text(checksum_name(version))?,
+        signature: read_text(signature_name(version))?,
         setup: read(setup_name(version), SETUP_LIMIT)?,
-        checksum: String::from_utf8_lossy(&checksum).into_owned(),
     })
 }
 
@@ -118,7 +125,10 @@ mod tests {
     #[test]
     fn a_folder_gives_its_newest_version_and_files() {
         let folder = tempfile::tempdir().unwrap();
-        let origin = UpdateOrigin::Folder(folder.path().to_owned());
+        let origin = UpdateOrigin::Folder {
+            path: folder.path().to_owned(),
+            key: None,
+        };
         assert_eq!(newest(&origin).unwrap(), None);
 
         for version in ["0.2.0", "0.10.0"] {
@@ -127,12 +137,15 @@ mod tests {
             std::fs::write(setup, format!("setup {version}")).unwrap();
             let checksum = folder.path().join(checksum_name(&version));
             std::fs::write(checksum, format!("sum {version}")).unwrap();
+            let signature = folder.path().join(signature_name(&version));
+            std::fs::write(signature, format!("signature {version}")).unwrap();
         }
         let version = newest(&origin).unwrap().unwrap();
         assert_eq!(version.to_string(), "0.10.0");
         let files = load(&origin, &version).unwrap();
         assert_eq!(files.setup, b"setup 0.10.0");
         assert_eq!(files.checksum, "sum 0.10.0");
+        assert_eq!(files.signature, "signature 0.10.0");
 
         let missing = Version::new(9, 0, 0);
         assert_eq!(
@@ -143,7 +156,10 @@ mod tests {
 
     #[test]
     fn a_relative_folder_and_a_large_file_are_refused() {
-        let origin = UpdateOrigin::Folder("updates".into());
+        let origin = UpdateOrigin::Folder {
+            path: "updates".into(),
+            key: None,
+        };
         assert!(newest(&origin).is_err());
         assert!(load(&origin, &Version::new(1, 0, 0)).is_err());
 

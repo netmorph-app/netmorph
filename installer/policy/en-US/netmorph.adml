@@ -28,7 +28,7 @@ If the policy is disabled or not configured, users can install updates. They com
       <string id="UpdateFolder">Folder with updates</string>
       <string id="UpdateFolder_Help">Names a folder from which netmorph takes new versions instead of the releases on GitHub.
 
-The folder holds the files of a release, netmorph-&lt;version&gt;-setup.exe and the same name with .sha256. The highest version counts. The path is absolute, on a share such as \\server\share\netmorph or on the computer. The netmorph service reads the folder with the account of the computer, which needs read access. Only administrators may have write access: the service runs the setup with system rights.
+The folder holds the files of a release, netmorph-&lt;version&gt;-setup.exe and the same name with .sha256 and .sha256.sig. The highest version counts. Only setups signed by netmorph are installed. For setups an administrator built, the public key they are signed with can be given, in the form ssh-ed25519 AAAA... The path is absolute, on a share such as \\server\share\netmorph or on the computer. The netmorph service reads the folder with the account of the computer, which needs read access. Only administrators may have write access: the service runs the setup with system rights.
 
 If the policy is enabled, only the versions in this folder are offered, so an administrator decides which version the computers get.
 
@@ -43,6 +43,9 @@ If the policy is disabled or not configured, the versions come from GitHub.</str
       <presentation id="UpdateFolder">
         <textBox refId="UpdateFolder_Path">
           <label>Folder with the setup files:</label>
+        </textBox>
+        <textBox refId="UpdateFolder_Key">
+          <label>Public key of own setups (optional):</label>
         </textBox>
       </presentation>
     </presentationTable>
