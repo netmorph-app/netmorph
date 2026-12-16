@@ -34,6 +34,7 @@ mod service_status;
 mod settings;
 mod tcpip_form;
 mod tray;
+mod updates;
 mod wifi_list;
 mod wifi_menu;
 mod wifi_profiles;
@@ -110,6 +111,7 @@ pub use tray::{
     ClickResult, FOCUS_CLICK_WINDOW_MS, InfoWindowState, ScreenRect, TrayClicks, TrayEvent,
     TrayIconState, TrayItem, place_near, windows_pages_label,
 };
+pub use updates::{UpdateHint, UpdateInfo, update_check_hint, update_check_label};
 pub use wifi_list::{AccessPointKey, WifiColumn, WifiList, WifiRow};
 pub use wifi_menu::{WifiMenu, WifiTarget, with_wifi};
 pub use wifi_profiles::{

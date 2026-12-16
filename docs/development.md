@@ -175,7 +175,7 @@ Set under Settings → Branches for `main`:
 2. After the merge, tag the merge commit: `git tag v<version> && git push origin v<version>`. The CI runs everything again and creates a draft release. It fails if the tag does not match the version in `Cargo.toml` or the changelog has no section for it.
 3. Check the draft, install the setup from it once and publish it.
 
-A version with a suffix such as `0.2.0-beta` becomes a prerelease. A published version is not replaced; a fix gets a new version, because setups are told apart only by their version ([installer.md](installer.md#overview)).
+A version with a suffix such as `0.2.0-beta` becomes a prerelease. The updates of installed versions find a release through `releases/latest` and load the setup and the `.sha256` file by name ([installer.md](installer.md#updates-through-the-service)): tag, file names and the form of the checksum file stay, and publishing a release offers it to every computer within a day. A published version is not replaced; a fix gets a new version, because setups are told apart only by their version ([installer.md](installer.md#overview)).
 
 ## Dependency updates
 

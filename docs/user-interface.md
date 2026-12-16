@@ -22,6 +22,7 @@ Area bar on the left (symbols with tooltip, `Area::TOP` at the top, the gear at 
 
 - **Status line:** service connected or not, last message or status of the activation, "Active: <profile>, <time>" or "Last activation <status>: <profile>", "Administration unlocked" to lock it again, "Log" on the right.
 - Without the service, a notice appears above the content. Changes in the editor stay and can be saved as soon as the service answers. After every failed request the app checks the service again.
+- A [new version](installer.md#updates-through-the-service) appears as a hint below it, with "What has changed" (page of the release, only for GitHub), "Install" and a button that hides it until the next version or the next start. A notification tells once per version.
 - State in `MainWindowState` (`netmorph-ui`) with `ProfileList`, `ProfileEditor`, `LogView`, `ActivationDialog` and confirmation prompt (`question`), forms per type in `*_form.rs`. Flows with confirmation prompts are thus tested without a window.
 
 ### Changes by other clients
@@ -201,6 +202,7 @@ Errors disable "Save" and "Activate"; the tooltip names the first one ("Address 
 | Occasion | Question | Answers |
 |---|---|---|
 | Change of selection or area, create, duplicate, paste with unsaved changes | "Unsaved changes" | Save, Discard, Cancel |
+| "Install" of a new version with unsaved changes | "Unsaved changes" | Save, Discard, Cancel |
 | "Activate" with unsaved changes | "Unsaved changes" | Save and activate, Activate saved state, Cancel |
 | "Delete" | "Delete profile" | Delete, Cancel |
 | "Remove password…" in the settings | "Remove the administrator password" | Remove, Cancel |
@@ -289,7 +291,7 @@ Not hidden adapters: all connected ones (at the top), LAN and Wi-Fi also when di
 
 ## Settings area
 
-Groups "Display" ([language](#language)), "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Profiles" ("Encrypt profiles", [profile-store.md](profile-store.md#encryption)), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
+Groups "Display" ([language](#language)), "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Profiles" ("Encrypt profiles", [profile-store.md](profile-store.md#encryption)), "Updates" (source, result of the last check, "Check now", "Install", switch for the daily check), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
 
 ### Language
 
@@ -315,6 +317,7 @@ Task Manager and Settings disable an entry without deleting it: the first byte o
 | `language` | language of the texts, `de` or `en` | that of Windows |
 | `profileSort` | sorting of the profile tree | order of the file |
 | `collapsedGroups` | collapsed groups | none |
+| `notifiedUpdate` | version a notification told about | none |
 | `scannerFavorites` | favorites of the network scanner, each with `address`, optionally `mac` and `name` ([tools.md](tools.md#list)) | none |
 
 Further values: [network.md](network.md), [wifi.md](wifi.md), [automation.md](automation.md).

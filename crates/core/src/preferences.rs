@@ -64,6 +64,9 @@ const SCANNER_FAVORITES: &str = "scannerFavorites";
 /// Name of the property with the language of the texts.
 const LANGUAGE: &str = "language";
 
+/// Name of the property with the version a notification told about.
+const NOTIFIED_UPDATE: &str = "notifiedUpdate";
+
 /// What a click or double click on the tray icon does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TrayAction {
@@ -169,6 +172,9 @@ pub struct UserPreferences {
     pub scanner_favorites: Vec<Favorite>,
     /// Language of the texts. Default: that of Windows.
     pub language: Option<Language>,
+    /// Version of netmorph a notification told about, so that it comes once
+    /// per version.
+    pub notified_update: Option<String>,
     /// Properties this program does not know, kept for a newer one.
     other: Map<String, Value>,
 }
@@ -188,6 +194,7 @@ impl Default for UserPreferences {
             automation_notice: AutomationNotice::default(),
             scanner_favorites: Vec::new(),
             language: None,
+            notified_update: None,
             other: Map::new(),
         }
     }
@@ -223,6 +230,10 @@ impl UserPreferences {
         };
         let profile_sort = match other.remove(PROFILE_SORT) {
             Some(Value::String(name)) => Some(name),
+            _ => None,
+        };
+        let notified_update = match other.remove(NOTIFIED_UPDATE) {
+            Some(Value::String(version)) => Some(version),
             _ => None,
         };
         let mut flag = |name: &str| {
@@ -294,6 +305,7 @@ impl UserPreferences {
             automation_notice,
             scanner_favorites,
             language,
+            notified_update,
             other,
         }
     }
@@ -353,6 +365,9 @@ impl UserPreferences {
         }
         if let Some(sort) = &self.profile_sort {
             root.insert(PROFILE_SORT.to_owned(), Value::String(sort.clone()));
+        }
+        if let Some(version) = &self.notified_update {
+            root.insert(NOTIFIED_UPDATE.to_owned(), Value::String(version.clone()));
         }
         if !self.collapsed_groups.is_empty() {
             root.insert(
@@ -449,6 +464,17 @@ mod tests {
 
     fn id(text: &str) -> AdapterId {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn the_version_told_about_round_trips() {
+        let mut preferences = UserPreferences::default();
+        assert!(!preferences.to_json().contains(NOTIFIED_UPDATE));
+        preferences.notified_update = Some("0.2.0".to_owned());
+        let read = UserPreferences::from_json(&preferences.to_json());
+        assert_eq!(read, preferences);
+        let read = UserPreferences::from_json(r#"{"notifiedUpdate": 2}"#);
+        assert_eq!(read, UserPreferences::default());
     }
 
     #[test]

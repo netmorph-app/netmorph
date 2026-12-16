@@ -28,10 +28,10 @@ use crate::handshake::{ClientHello, HANDSHAKE_TIMEOUT, HandshakeStatus, ServiceH
 use crate::message::{
     self, ActivateProfile, ActivationReport, AddProfiles, Administration, AdministrationRules,
     AdministratorPassword, CallbackOutcome, CallbackResponse, ClientMessage, ComputerSettings,
-    DeleteItems, Deployment, DeploymentResult, Event, Fault, FaultCode, ImportItems, LogEntry,
-    LogQuery, MoveItems, Outcome, Password, ProfileEncryption, Profiles, Request, RequestId,
-    Response, SaveGroup, SaveProfile, ServiceInfo, ServiceMessage, ServiceRequest, StepStatus,
-    UserStep, UserStepResult,
+    DeleteItems, Deployment, DeploymentResult, Event, Fault, FaultCode, ImportItems, InstallUpdate,
+    LogEntry, LogQuery, MoveItems, Outcome, Password, ProfileEncryption, Profiles, Request,
+    RequestId, Response, SaveGroup, SaveProfile, ServiceInfo, ServiceMessage, ServiceRequest,
+    StepStatus, UpdateSettings, Updates, UserStep, UserStepResult,
 };
 
 /// Client end of a connection to the service.
@@ -385,6 +385,43 @@ where
     ) -> Result<DeploymentResult, CallError> {
         match self.call(Request::ApplyDeployment(deployment)).await? {
             Response::ApplyDeployment(result) => Ok(result),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::GetUpdates`].
+    pub async fn updates(&mut self) -> Result<Updates, CallError> {
+        match self.call(Request::GetUpdates).await? {
+            Response::GetUpdates(updates) => Ok(updates),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::CheckForUpdates`]. The service waits for the network.
+    pub async fn check_for_updates(&mut self) -> Result<Updates, CallError> {
+        match self.call(Request::CheckForUpdates).await? {
+            Response::CheckForUpdates(updates) => Ok(updates),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::SaveUpdateSettings`] and returns the state
+    /// afterwards.
+    pub async fn save_update_settings(
+        &mut self,
+        settings: UpdateSettings,
+    ) -> Result<Updates, CallError> {
+        match self.call(Request::SaveUpdateSettings(settings)).await? {
+            Response::SaveUpdateSettings(updates) => Ok(updates),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::InstallUpdate`]. The service loads the setup first;
+    /// after the answer it is stopped by Setup.
+    pub async fn install_update(&mut self, args: InstallUpdate) -> Result<Updates, CallError> {
+        match self.call(Request::InstallUpdate(args)).await? {
+            Response::InstallUpdate(updates) => Ok(updates),
             other => Err(unexpected(&other)),
         }
     }

@@ -201,6 +201,10 @@ impl Runner {
             | Reply::EncryptionSaved(_)
             | Reply::Administration(_)
             | Reply::AdministrationChanged(_)
+            | Reply::Updates(_)
+            | Reply::UpdatesChecked(_)
+            | Reply::UpdateCheckSaved(_)
+            | Reply::UpdateStarted(_)
             | Reply::Protected(..) => {}
         }
         self.flush(cx);

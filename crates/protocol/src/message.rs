@@ -139,6 +139,16 @@ pub enum Request {
     /// for an elevated caller; the administration mode does not hold it
     /// back.
     ApplyDeployment(Deployment),
+    /// What the service knows about new versions, without looking for one.
+    GetUpdates,
+    /// Looks for a new version now. If that fails, the answer names the
+    /// problem.
+    CheckForUpdates,
+    /// Changes whether the service looks for a new version once a day.
+    SaveUpdateSettings(UpdateSettings),
+    /// Loads the setup of a version found before and starts it. The answer
+    /// comes once Setup runs, which then stops the service.
+    InstallUpdate(InstallUpdate),
 }
 
 /// Result of an operation.
@@ -204,6 +214,14 @@ pub enum Response {
     GetDeploymentSettings(DeploymentSettings),
     /// Result of [`Request::ApplyDeployment`].
     ApplyDeployment(DeploymentResult),
+    /// Result of [`Request::GetUpdates`].
+    GetUpdates(Updates),
+    /// Result of [`Request::CheckForUpdates`].
+    CheckForUpdates(Updates),
+    /// Result of [`Request::SaveUpdateSettings`]: the state afterwards.
+    SaveUpdateSettings(Updates),
+    /// Result of [`Request::InstallUpdate`]: Setup runs.
+    InstallUpdate(Updates),
 }
 
 /// Why an operation failed.
@@ -539,6 +557,65 @@ pub enum DeployedProfiles {
     Added(u32),
     /// Nothing: the computer has groups or profiles of its own already.
     Kept,
+}
+
+/// What the service knows about new versions, the answer to the operations
+/// on updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Updates {
+    /// Version installed.
+    pub installed: String,
+    /// Where updates come from.
+    pub source: UpdateSource,
+    /// Whether the service looks for a new version once a day.
+    pub automatic_check: bool,
+    /// UTC time of the last successful check since the start of the service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_check: Option<String>,
+    /// Version newer than the one installed, if one was found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub available: Option<String>,
+    /// Why the last check or installation failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// Whether an update is being loaded or installed.
+    pub installing: bool,
+}
+
+/// Where updates come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum UpdateSource {
+    /// The releases on GitHub.
+    Releases,
+    /// A folder named by a policy.
+    Folder {
+        /// Path of the folder.
+        path: String,
+    },
+    /// Nowhere, a policy switches the updates off.
+    Off,
+}
+
+/// Arguments of [`Request::SaveUpdateSettings`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSettings {
+    /// Whether the service looks for a new version once a day.
+    pub automatic_check: bool,
+}
+
+/// Arguments of [`Request::InstallUpdate`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InstallUpdate {
+    /// The version the user agreed to. The service refuses another one than
+    /// it found.
+    pub version: String,
+    /// Whether the app opens its main window in the session of the caller
+    /// after the update, if it runs there now.
+    pub show_window: bool,
 }
 
 /// The administration mode as the caller sees it, the answer to its

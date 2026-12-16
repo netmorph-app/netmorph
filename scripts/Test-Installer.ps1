@@ -4,7 +4,8 @@
 <#
 .SYNOPSIS
     Smoke test of the netmorph setup: silent install, service and command line, install over it, silent
-    uninstall with and without /REMOVEDATA, install with prepared profiles, settings and central profiles.
+    uninstall with and without /REMOVEDATA, install with prepared profiles, settings and central profiles,
+    update through the service.
 
 .DESCRIPTION
     Needs administrator rights and a machine without netmorph: the script refuses to run if the service
@@ -190,6 +191,69 @@ function Test-Deployment {
     }
 }
 
+# Updates through the service from the folder of the policy. The folder holds the setup under test with the name
+# of a higher version, so the service reports after the update that this version is not the installed one.
+function Test-Update {
+    Write-Host 'Update through the service'
+    $files = Join-Path ([IO.Path]::GetTempPath()) "netmorph update $PID"
+    New-Item -ItemType Directory $files | Out-Null
+    $policyKey = 'HKLM:\SOFTWARE\Policies\netmorph'
+    $cli = "$installDir\netmorph.exe"
+    $name = 'netmorph-99.0.0-setup.exe'
+    $setupLog = Join-Path $installDir 'updates\setup.log'
+    $serviceId = { (Get-CimInstance Win32_Service -Filter "Name='netmorph'").ProcessId }
+    try {
+        $code = Invoke-Silently $Setup @() 'update-1.log'
+        Assert-That ($code -eq 0) "setup before the update succeeds (exit code $code)"
+        New-Item -Force $policyKey | Out-Null
+        Set-ItemProperty $policyKey UpdateFolder $files
+        $output = & $cli update check
+        Assert-That ($LASTEXITCODE -eq 0) "an empty folder is no error (exit code $LASTEXITCODE)"
+        Assert-That (-not ($output -match 'is available')) 'an empty folder has no new version'
+
+        Copy-Item $Setup (Join-Path $files $name)
+        Set-Content (Join-Path $files "$name.sha256") "$('0' * 64)  $name"
+        $before = & $serviceId
+        $output = & $cli update install 2>&1
+        Assert-That ($LASTEXITCODE -ne 0) "a wrong checksum is refused (exit code $LASTEXITCODE)"
+        Assert-That ([bool]($output -match 'checksum does not match')) 'the refusal names the checksum'
+        Assert-That (-not (Test-Path $setupLog)) 'a wrong checksum starts no setup'
+
+        $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $files $name)).Hash.ToLowerInvariant()
+        Set-Content (Join-Path $files "$name.sha256") "$hash  $name"
+        $output = & $cli update install 2>&1
+        Assert-That ($LASTEXITCODE -eq 0) "the update starts (exit code $LASTEXITCODE): $($output -join ' / ')"
+        $done = $false
+        foreach ($try in 1..120) {
+            Start-Sleep -Seconds 1
+            $now = & $serviceId
+            if ($now -and $now -ne $before -and (Get-Content $setupLog -Raw -ErrorAction Ignore) -match 'Log closed') {
+                $done = $true
+                break
+            }
+        }
+        Assert-That $done 'setup replaces the service'
+        if (Test-Path $setupLog) { Copy-Item $setupLog (Join-Path $logDir 'update-2.log') }
+        Assert-That (-not (Test-Path (Join-Path $installDir 'updates\pending.json'))) 'the new service has finished the update'
+        Test-Installed 'after the update'
+        $status = & $cli update status 2>&1
+        Assert-That ([bool]($status -match 'Version 99\.0\.0 was not installed')) 'another version than the expected one is reported'
+
+        Set-ItemProperty $policyKey DisableUpdates 1 -Type DWord
+        $output = & $cli update check 2>&1
+        Assert-That ($LASTEXITCODE -ne 0) "the policy switches updates off (exit code $LASTEXITCODE)"
+        Assert-That ([bool]($output -match 'switched off by a policy')) 'the refusal names the policy'
+
+        Invoke-Silently $uninstaller @('/REMOVEDATA') 'update-uninstall.log' | Out-Null
+        Start-Sleep -Seconds 2
+        Test-Uninstalled 'after the update'
+    }
+    finally {
+        Remove-Item -Recurse -Force $policyKey -ErrorAction Ignore
+        Remove-Item -Recurse -Force $files -ErrorAction Ignore
+    }
+}
+
 $uninstaller = Join-Path $installDir 'unins000.exe'
 try {
     Write-Host "Testing $Setup"
@@ -220,6 +284,7 @@ try {
 
     Test-PolicyTemplate
     Test-Deployment
+    Test-Update
 }
 finally {
     # Leaves the machine clean even if a step failed.
@@ -228,3 +293,5 @@ finally {
 
 Write-Host "$($checks - $failures.Count) of $checks checks passed."
 if ($failures.Count -gt 0) { throw "Setup test failed: $($failures -join '; ')" }
+# The last program above was refused on purpose; its exit code would fail the step of the CI.
+exit 0

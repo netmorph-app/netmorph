@@ -27,6 +27,8 @@ mod handler;
 mod prelogon;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod system;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod updates;
 #[cfg(windows)]
 mod windows;
 

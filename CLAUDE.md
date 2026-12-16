@@ -16,7 +16,7 @@ netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …)
 
 ## Status
 
-R-01 to R-25, R-29 to R-45 and R-48 are done. Open work is in the issues, details in the reference of the topic.
+R-01 to R-25, R-29 to R-46 and R-48 are done. Open work is in the issues, details in the reference of the topic.
 
 ## Documentation
 
@@ -85,7 +85,7 @@ Activation is described in [activation](docs/architecture.md#activation-sequence
 - **No internal infrastructure in the repository:** no computer names, IP addresses, credentials or domains of real networks in code, docs, issues or commit messages. Publisher and copyright holder is Christopher Anders.
 - **Version numbers:** `PROTOCOL_VERSION` (`crates/protocol/src/lib.rs`) on every change to a message, `SCHEMA_VERSION` (`crates/core/src/format.rs`) on every change to the profile format. Reshaped content needs a `Migration` ([format change](docs/profile-store.md#format-change)).
 - **Keep the docs current:** a work package describes its behavior in the reference of its topic and adds components, setting types and commands to `architecture.md`, `development.md` and `command-line.md`. In this file only "Status" changes and what applies to all.
-- **Guard rails:** the user interface runs without administrator rights; the service makes the system changes over a named pipe with an ACL, accepts only messages from `netmorph-protocol` and runs no programs or scripts of the user. What belongs to the user profile (`HKCU`, credentials, drive letters, printers, proxy, scripts) runs in the user process. Shared resources (hosts file, routes, network drives, radios) are changed only in entries netmorph created; netmorph keeps a list per resource. Secrets live in the Credential Manager, never in plain text or an export (`SettingKind::remove_secrets`).
+- **Guard rails:** the user interface runs without administrator rights; the service makes the system changes over a named pipe with an ACL, accepts only messages from `netmorph-protocol` and runs no programs or scripts of the user; the only programs it starts are the Setup of an update and then the app in the session of its user. What belongs to the user profile (`HKCU`, credentials, drive letters, printers, proxy, scripts) runs in the user process. Shared resources (hosts file, routes, network drives, radios) are changed only in entries netmorph created; netmorph keeps a list per resource. Secrets live in the Credential Manager, never in plain text or an export (`SettingKind::remove_secrets`).
 - **Texts in both languages:** what users see goes into `crates/i18n/locales/en.json` and `de.json` and is used with `tr!`, never as a literal in the code ([texts](docs/development.md#texts)).
 - **Own implementation:** design features from their purpose. General interaction patterns are allowed ([boundaries](docs/user-interface.md#distinction)); layout, texts, icons, labels, colors and file formats of other programs are not. Other programs are not named in the repository.
 

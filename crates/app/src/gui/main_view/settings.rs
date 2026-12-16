@@ -4,14 +4,15 @@
 //! Area "Settings": the language, what clicks on the tray icon do, the start
 //! with Windows, the main switch of the automatic activation with what it tells
 //! the user, the switch for the automatic activation before sign-in, which
-//! the service keeps, the options for the Wi-Fi adapters and the
-//! administration mode. Every change is saved at once.
+//! the service keeps, the options for the Wi-Fi adapters, the updates of
+//! netmorph and the administration mode. Every change is saved at once.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -23,7 +24,7 @@ use netmorph_i18n::{Language, tr};
 use netmorph_ui::{
     AutostartState, LANGUAGES, action_label, automation_label, before_sign_in_hint,
     before_sign_in_label, encryption_hint, encryption_label, language_label, notice_hint,
-    notice_label,
+    notice_label, update_check_hint, update_check_label,
 };
 
 use super::{MainView, MainViewEvent};
@@ -303,6 +304,79 @@ impl MainView {
             })
     }
 
+    /// Where updates come from, what the last check found and the switch for
+    /// the daily check.
+    fn render_updates(&self, locked: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme().clone();
+        let updates = self.state.updates();
+        let check = updates.check_switch();
+        let on = check.is_on() && !updates.is_off();
+        v_flex()
+            .gap_3()
+            .children(updates.source_text().map(|text| {
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(text)
+            }))
+            .when(!updates.is_off(), |part| {
+                part.child(
+                    h_flex()
+                        .gap_3()
+                        .items_center()
+                        .child(
+                            Button::new("check-for-updates")
+                                .outline()
+                                .label(tr!("update.check-now"))
+                                .loading(updates.is_checking())
+                                .disabled(!updates.can_check())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.check_for_updates();
+                                    this.flush(cx);
+                                })),
+                        )
+                        .children(updates.status_text().map(|text| div().child(text)))
+                        .when(updates.can_install(), |row| {
+                            row.children(self.release_page_button("update-page"))
+                                .child(self.install_button("update-install", cx))
+                        }),
+                )
+            })
+            .children(updates.problem().map(|problem| {
+                div()
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(problem.to_owned())
+            }))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(div().w(px(200.)).child(update_check_label()))
+                    .child(
+                        Switch::new("update-check")
+                            .checked(on)
+                            .disabled(locked || updates.is_off() || !check.is_ready())
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.state.set_update_check(*checked);
+                                this.flush(cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(update_check_hint()),
+            )
+            .children(check.note().map(|note| {
+                div()
+                    .text_sm()
+                    .text_color(theme.danger)
+                    .child(note.to_owned())
+            }))
+    }
+
     pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let row = |label: &'static str, control: AnyElement| {
@@ -481,6 +555,8 @@ impl MainView {
                     .text_color(theme.danger)
                     .child(note.to_owned())
             }))
+            .child(heading(tr!("update.updates")))
+            .child(self.render_updates(locked, cx))
             .child(heading(tr!("settings.administration")))
             .children(self.render_administration(cx))
             .into_any_element()

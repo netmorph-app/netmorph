@@ -23,7 +23,7 @@ use netmorph_core::scanner::Favorite;
 use netmorph_core::setting::Setting;
 use netmorph_core::wifi::Notes;
 use netmorph_i18n::tr;
-use netmorph_protocol::message::{ActivationReport, Event, LogEntry, StepStatus};
+use netmorph_protocol::message::{ActivationReport, Event, LogEntry, StepStatus, Updates};
 
 use crate::activation::{ActivationDialog, report_text};
 use crate::adapter_form::DriverInfo;
@@ -47,6 +47,7 @@ use crate::run_form::RunField;
 use crate::scanner::Scanner;
 use crate::service_status::{ServiceAction, ServiceHint, ServiceStatus};
 use crate::tcpip_form::TcpipField;
+use crate::updates::UpdateInfo;
 use crate::wifi_list::WifiList;
 use crate::wifi_profiles::WifiProfiles;
 
@@ -254,6 +255,17 @@ pub enum Effect {
     /// Check the service again, because a request to it failed; answer
     /// [`MainWindowState::set_service`].
     CheckService,
+    /// Look for a new version of netmorph through the service; answer
+    /// [`MainWindowState::updates_checked`].
+    CheckForUpdates,
+    /// Save whether the service looks for a new version once a day; answer
+    /// [`MainWindowState::update_check_saved`].
+    SaveUpdateCheck(bool),
+    /// Install this version through the service; answer
+    /// [`MainWindowState::update_started`].
+    InstallUpdate(String),
+    /// Save that the user was told about this version.
+    SaveNotifiedUpdate(String),
     /// End the application; the user confirmed it.
     Quit,
 }
@@ -457,6 +469,7 @@ enum Pending {
     /// Ask for a file to import.
     Import,
     Activate,
+    InstallUpdate,
     Quit,
 }
 
@@ -477,6 +490,7 @@ pub struct MainWindowState {
     connections: Connections,
     tools_tab: ToolsTab,
     service: ServiceStatus,
+    updates: UpdateInfo,
     log: LogView,
     status: Option<Status>,
     question: Option<(Question, Option<Pending>)>,
@@ -539,6 +553,7 @@ impl MainWindowState {
             connections: Connections::default(),
             tools_tab: ToolsTab::default(),
             service: ServiceStatus::Checking,
+            updates: UpdateInfo::default(),
             log,
             status: None,
             question: None,
@@ -2339,6 +2354,7 @@ impl MainWindowState {
             | Pending::Copy(_)
             | Pending::Paste(..)
             | Pending::Import
+            | Pending::InstallUpdate
             | Pending::Quit => true,
             Pending::SelectNew(_)
             | Pending::SelectAdded(_)
@@ -2447,6 +2463,11 @@ impl MainWindowState {
                     if !self.asks_password(Protection::Activate, AfterUnlock::Activate(id)) {
                         self.start_activation(id, name);
                     }
+                }
+            }
+            Pending::InstallUpdate => {
+                if let Some(version) = self.updates.start_install() {
+                    self.effects.push(Effect::InstallUpdate(version));
                 }
             }
             Pending::Quit => {
@@ -2653,6 +2674,7 @@ impl MainWindowState {
             Effect::SaveProfile(_) => self.profile_saved(Err(refusal)),
             Effect::ChangeTree(_) => self.tree_changed(Err(refusal)),
             Effect::Administration(_) => self.administration_changed(Err(refusal)),
+            Effect::InstallUpdate(_) => self.update_started(Err(refusal)),
             _ => {}
         }
     }
@@ -2663,6 +2685,9 @@ impl MainWindowState {
     pub fn password_needed(&mut self, effect: Effect, refusal: String) {
         self.administration.set_locked();
         self.reload_profiles();
+        if matches!(effect, Effect::InstallUpdate(_)) {
+            self.updates.pause_install();
+        }
         let reason = sentence(refusal.strip_suffix(unlock_hint()).unwrap_or(&refusal));
         match effect {
             Effect::Activate(_) if self.automatic => self.activation_finished(Err(refusal)),
@@ -2729,6 +2754,9 @@ impl MainWindowState {
                 if matches!(*effect, Effect::Administration(_)) {
                     self.administration.set_running(true);
                 }
+                if matches!(*effect, Effect::InstallUpdate(_)) {
+                    self.updates.resume_install();
+                }
                 self.effects.push(*effect);
             }
             AfterUnlock::Activate(id) => {
@@ -2780,6 +2808,79 @@ impl MainWindowState {
     fn service_failed(&mut self, text: String) {
         self.fail(text);
         self.effects.push(Effect::CheckService);
+    }
+
+    // --- updates ------------------------------------------------------
+
+    /// What the window knows about new versions of netmorph.
+    pub fn updates(&self) -> &UpdateInfo {
+        &self.updates
+    }
+
+    /// Starts with what is known about new versions from an earlier run.
+    pub fn with_updates(mut self, updates: UpdateInfo) -> Self {
+        self.updates = updates;
+        self
+    }
+
+    /// What the service knows about new versions. A notification tells once
+    /// about each.
+    pub fn updates_loaded(&mut self, result: Result<Updates, String>) {
+        if let Some((notice, version)) = self.updates.loaded(result) {
+            self.effects.push(Effect::Notify(notice));
+            self.effects.push(Effect::SaveNotifiedUpdate(version));
+        }
+    }
+
+    /// "Check now" in the settings.
+    pub fn check_for_updates(&mut self) {
+        if self.updates.start_check() {
+            self.effects.push(Effect::CheckForUpdates);
+        }
+    }
+
+    /// The answer to [`Effect::CheckForUpdates`].
+    pub fn updates_checked(&mut self, result: Result<Updates, String>) {
+        if let Some(version) = self.updates.checked(result) {
+            self.effects.push(Effect::SaveNotifiedUpdate(version));
+        }
+    }
+
+    /// The switch for the daily check.
+    pub fn set_update_check(&mut self, on: bool) {
+        if self.updates.check_switch_mut().switch(on) {
+            self.effects.push(Effect::SaveUpdateCheck(on));
+        }
+    }
+
+    /// The answer to [`Effect::SaveUpdateCheck`].
+    pub fn update_check_saved(&mut self, result: Result<Updates, String>) {
+        self.updates.check_saved(result);
+    }
+
+    /// Closes the hint about the new version.
+    pub fn dismiss_update(&mut self) {
+        self.updates.dismiss();
+    }
+
+    /// "Install" in the hint or the settings. With unsaved changes the
+    /// window asks first, because the program ends for the installation.
+    pub fn request_update(&mut self) {
+        if self.updates.can_install() && !self.waits_for_answer() {
+            self.go(Pending::InstallUpdate);
+        }
+    }
+
+    /// The answer to [`Effect::InstallUpdate`]: Setup runs and the program
+    /// ends to make way for it; the service starts the new one.
+    pub fn update_started(&mut self, result: Result<Updates, String>) {
+        match result {
+            Ok(_) => self.quit(),
+            Err(error) => {
+                self.fail(error.clone());
+                self.updates.install_failed(error);
+            }
+        }
     }
 
     // --- closing ------------------------------------------------------
@@ -4545,6 +4646,87 @@ mod tests {
         );
         state.administration_changed(Err("the service does not answer".to_owned()));
         assert_eq!(state.take_effects(), [Effect::Quit]);
+    }
+
+    fn updates(available: Option<&str>) -> Updates {
+        Updates {
+            installed: "0.1.0".to_owned(),
+            source: netmorph_protocol::message::UpdateSource::Releases,
+            automatic_check: true,
+            last_check: None,
+            available: available.map(str::to_owned),
+            problem: None,
+            installing: false,
+        }
+    }
+
+    #[test]
+    fn a_new_version_is_notified_and_installed() {
+        let (mut state, _, _) = editing();
+        state.take_effects();
+        state.updates_loaded(Ok(updates(Some("0.2.0"))));
+        let effects = state.take_effects();
+        assert!(matches!(
+            &effects[..],
+            [Effect::Notify(_), Effect::SaveNotifiedUpdate(version)] if version == "0.2.0"
+        ));
+        // The window asks about unsaved changes before the program ends.
+        change(&mut state);
+        state.request_update();
+        assert!(state.question().is_some());
+        assert_eq!(state.take_effects(), []);
+        state.answer(Answer::Discard);
+        assert_eq!(
+            state.take_effects(),
+            [Effect::InstallUpdate("0.2.0".to_owned())]
+        );
+        // Nothing twice.
+        state.request_update();
+        assert_eq!(state.take_effects(), []);
+        state.update_started(Err("the checksum does not match".to_owned()));
+        assert_eq!(state.status().unwrap().kind, StatusKind::Error);
+        state.request_update();
+        assert_eq!(state.take_effects().len(), 1);
+        state.update_started(Ok(updates(Some("0.2.0"))));
+        assert_eq!(state.take_effects(), [Effect::Quit]);
+    }
+
+    #[test]
+    fn a_protected_update_asks_for_the_password() {
+        let (mut state, _, _) = locked(Protection::Updates);
+        state.updates_loaded(Ok(updates(Some("0.2.0"))));
+        state.request_update();
+        let install = state.take_effects().pop().unwrap();
+        state.password_needed(install.clone(), "updates are protected".to_owned());
+        assert!(state.password_dialog().is_some());
+        assert!(!state.updates().is_installing());
+        unlock(&mut state);
+        assert_eq!(state.take_effects(), std::slice::from_ref(&install));
+        assert!(state.updates().is_installing());
+
+        state.password_needed(install, "updates are protected".to_owned());
+        state.cancel_password();
+        assert_eq!(state.updates().problem(), Some("updates are protected"));
+        assert!(state.updates().can_install());
+    }
+
+    #[test]
+    fn the_daily_check_goes_back_if_the_service_refuses() {
+        let mut state = MainWindowState::default();
+        state.updates_loaded(Ok(updates(None)));
+        state.set_update_check(false);
+        assert_eq!(state.take_effects(), [Effect::SaveUpdateCheck(false)]);
+        assert!(!state.updates().check_switch().is_on());
+        state.update_check_saved(Err("protected".to_owned()));
+        assert!(state.updates().check_switch().is_on());
+        assert!(
+            state
+                .updates()
+                .check_switch()
+                .note()
+                .unwrap()
+                .contains("protected")
+        );
     }
 
     #[test]
