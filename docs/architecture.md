@@ -158,7 +158,7 @@ Own envelope, defined exhaustively as Rust enums in `netmorph-protocol::message`
 
 ```json
 {"type":"request","id":7,"request":{"op":"getServiceInfo"}}
-{"type":"response","id":7,"outcome":{"ok":{"op":"getServiceInfo","result":{"version":"0.1.0","protocolVersion":13,"caller":{…},"store":{"state":"loaded","profiles":3}}}}}
+{"type":"response","id":7,"outcome":{"ok":{"op":"getServiceInfo","result":{"version":"0.2.0","protocolVersion":13,"caller":{…},"store":{"state":"loaded","profiles":3}}}}}
 {"type":"event","event":{"kind":"stepCompleted","activationId":"…","step":{"index":0,"status":"warning","message":"…","durationMs":12}}}
 {"type":"request","id":1,"request":{"op":"runUserStep","args":{"activationId":"…","index":1,"title":"…","setting":{"kind":"…"}}}}
 {"type":"cancel","id":2}

@@ -9,6 +9,10 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+From this version on, netmorph finds new versions and installs them on request. 0.1.0 cannot do that yet: the setup of 0.2.0 is run by hand, profiles and settings stay.
+
 ### Added
 
 - Updates through the service: netmorph looks for a new version once a day, tells about it and installs it on request, without administrator rights. "Updates" under "Settings" and command `netmorph update`. Only setups signed with the release key are installed. The daily check can be switched off; the administration mode protects the installation.
