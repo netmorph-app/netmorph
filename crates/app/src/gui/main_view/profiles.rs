@@ -11,7 +11,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
@@ -25,12 +24,14 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use netmorph_core::profile::{ItemId, ProfileGroup};
+use netmorph_i18n::tr;
 use netmorph_ui::{
-    Detail, DropTarget, FILTER_KINDS, PasteTarget, ProfileList, RowKind, SelectMode, SortOrder,
-    TreeRow,
+    Detail, DropTarget, PasteTarget, ProfileList, RowKind, SelectMode, SortOrder, TreeRow,
+    filter_kinds,
 };
 
 use super::MainView;
+use crate::gui::text_input::text_input;
 
 /// Width of the profile column, in logical pixels.
 pub(super) const PROFILE_COLUMN_WIDTH: f32 = 260.;
@@ -272,11 +273,11 @@ impl MainView {
             .collect();
 
         let empty_text = if !profiles.is_loaded() {
-            Some("Waiting for the service…")
+            Some(tr!("profiles.waiting-for-the-service"))
         } else if profiles.is_empty() {
-            Some("No profiles yet.")
+            Some(tr!("profiles.no-profiles-yet"))
         } else if items.is_empty() {
-            Some("No profile matches the search or filter.")
+            Some(tr!("profiles.no-profile-matches-the-search"))
         } else {
             None
         };
@@ -298,7 +299,7 @@ impl MainView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(Input::new(&self.search_input).small().cleanable(true)),
+                            .child(text_input(&self.search_input).small().cleanable(true)),
                     )
                     .child(self.render_view_menu(profiles, cx))
                     .child(self.render_file_menu(profiles, can_add, cx)),
@@ -370,8 +371,8 @@ impl MainView {
                             .ghost()
                             .small()
                             .icon(IconName::Plus)
-                            .label("Profile")
-                            .tooltip("Add an empty profile to the selected group")
+                            .label(tr!("common.profile"))
+                            .tooltip(tr!("profiles.add-an-empty-profile-to"))
                             .disabled(!can_add)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.request_new();
@@ -383,8 +384,8 @@ impl MainView {
                             .ghost()
                             .small()
                             .icon(IconName::Folder)
-                            .label("Group")
-                            .tooltip("Add a group to the selected group")
+                            .label(tr!("common.group"))
+                            .tooltip(tr!("profiles.add-a-group-to-the"))
                             .disabled(!can_add)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.request_new_group();
@@ -396,10 +397,8 @@ impl MainView {
                             .ghost()
                             .small()
                             .icon(IconName::Download)
-                            .label("Current")
-                            .tooltip(
-                                "Add a profile with the current settings of the connected adapters",
-                            )
+                            .label(tr!("profiles.current"))
+                            .tooltip(tr!("profiles.add-a-profile-with-the"))
                             .loading(self.state.is_capturing())
                             .disabled(!can_add || self.state.is_capturing())
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -425,7 +424,7 @@ impl MainView {
             .ghost()
             .small()
             .icon(IconName::Ellipsis)
-            .tooltip("Import and export")
+            .tooltip(tr!("profiles.import-and-export"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: &'static str, action: fn(&mut Self, &mut Context<Self>)| {
                     let entity = entity.clone();
@@ -437,16 +436,24 @@ impl MainView {
                     })
                 };
                 menu.item(
-                    item("Import…", |this, _| this.state.request_import()).disabled(!can_import),
+                    item(tr!("common.import-dialog"), |this, _| {
+                        this.state.request_import()
+                    })
+                    .disabled(!can_import),
                 )
                 .separator()
                 .item(
-                    item("Export selection…", |this, _| {
+                    item(tr!("profiles.export-selection"), |this, _| {
                         this.state.export_selection()
                     })
                     .disabled(!has_selection),
                 )
-                .item(item("Export all…", |this, _| this.state.export_all()).disabled(!has_items))
+                .item(
+                    item(tr!("profiles.export-all"), |this, _| {
+                        this.state.export_all()
+                    })
+                    .disabled(!has_items),
+                )
             })
             .into_any_element()
     }
@@ -463,9 +470,9 @@ impl MainView {
             .small()
             .icon(IconName::SortAscending)
             .when(filtered, |button| button.primary())
-            .tooltip("Sorting and filter")
+            .tooltip(tr!("profiles.sorting-and-filter"))
             .dropdown_menu(move |menu, window, cx| {
-                let mut menu = menu.label("Sort by");
+                let mut menu = menu.label(tr!("profiles.sort-by"));
                 for order in SortOrder::ALL {
                     let entity = entity.clone();
                     menu = menu.item(
@@ -482,11 +489,11 @@ impl MainView {
                 let filter = filter.clone();
                 let filter_entity = entity.clone();
                 menu = menu.separator().submenu(
-                    "Only profiles with",
+                    tr!("profiles.only-profiles-with"),
                     window,
                     cx,
                     move |mut menu, _, _| {
-                        for (kind, label) in FILTER_KINDS {
+                        for (kind, label) in filter_kinds() {
                             let entity = filter_entity.clone();
                             menu = menu.item(
                                 PopupMenuItem::new(label)
@@ -504,7 +511,7 @@ impl MainView {
                 );
                 let clear = entity.clone();
                 menu.item(
-                    PopupMenuItem::new("Clear filter")
+                    PopupMenuItem::new(tr!("profiles.clear-filter"))
                         .disabled(!filtered)
                         .on_click(move |_, _, cx| {
                             clear.update(cx, |this, cx| {
@@ -571,7 +578,7 @@ impl MainView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(&self.group_name_input).xsmall())
+                        .child(text_input(&self.group_name_input).xsmall())
                         .into_any_element()
                 } else {
                     div()
@@ -617,21 +624,21 @@ impl MainView {
                         .flex_none()
                         .text_xs()
                         .text_color(theme.success)
-                        .child("active")
+                        .child(tr!("common.active"))
                 })),
         };
 
         let hint_here = hint.filter(|hint| hint.row == Some(id));
         let central = row.central;
         let tooltip = if is_group {
-            central.then(|| "Provided centrally, read-only".to_owned())
+            central.then(|| tr!("common.provided-centrally-read-only").to_owned())
         } else {
             self.state.profile_tooltip(id)
         };
         let menu_entity = entity.clone();
         let lock_entity = entity.clone();
         let move_targets: Vec<(Option<ItemId>, String, bool)> =
-            std::iter::once((None, "Top level".to_owned()))
+            std::iter::once((None, tr!("profiles.top-level").to_owned()))
                 .chain(
                     targets
                         .iter()
@@ -678,7 +685,7 @@ impl MainView {
                 DraggedItem {
                     id,
                     label: if selected && profiles.selection().len() > 1 {
-                        format!("{} items", profiles.selection().len()).into()
+                        tr!("profiles.items", count = profiles.selection().len()).into()
                     } else {
                         name.clone()
                     },
@@ -726,41 +733,49 @@ impl MainView {
                 let menu = if is_group {
                     menu
                 } else {
-                    menu.item(item("Activate", ItemAction::Activate))
+                    menu.item(item(tr!("common.activate"), ItemAction::Activate))
                         .separator()
                 };
                 let menu = menu
-                    .item(item("Rename", ItemAction::Rename).disabled(central))
+                    .item(item(tr!("common.rename"), ItemAction::Rename).disabled(central))
                     .when(!is_group, |menu| {
-                        menu.item(item("Duplicate", ItemAction::Duplicate))
+                        menu.item(item(tr!("common.duplicate"), ItemAction::Duplicate))
                     })
-                    .item(item("Copy", ItemAction::Copy).disabled(is_group && !has_profiles))
-                    .item(item("Paste", ItemAction::Paste).disabled(central));
+                    .item(
+                        item(tr!("common.copy"), ItemAction::Copy)
+                            .disabled(is_group && !has_profiles),
+                    )
+                    .item(item(tr!("profiles.paste"), ItemAction::Paste).disabled(central));
                 let targets = move_targets.clone();
                 let move_entity = menu_entity.clone();
-                menu.submenu("Move to", window, cx, move |mut menu, _, _| {
-                    for (group, label, allowed) in &targets {
-                        let entity = move_entity.clone();
-                        let group = *group;
-                        menu = menu.item(
-                            PopupMenuItem::new(label.clone())
-                                .disabled(!allowed)
-                                .on_click(move |_, _, cx| {
-                                    entity.update(cx, |this, cx| {
-                                        this.item_action(id, ItemAction::MoveTo(group), cx);
-                                    });
-                                }),
-                        );
-                    }
-                    menu
-                })
-                .item(item("Export…", ItemAction::Export))
+                menu.submenu(
+                    tr!("profiles.move-to"),
+                    window,
+                    cx,
+                    move |mut menu, _, _| {
+                        for (group, label, allowed) in &targets {
+                            let entity = move_entity.clone();
+                            let group = *group;
+                            menu = menu.item(
+                                PopupMenuItem::new(label.clone())
+                                    .disabled(!allowed)
+                                    .on_click(move |_, _, cx| {
+                                        entity.update(cx, |this, cx| {
+                                            this.item_action(id, ItemAction::MoveTo(group), cx);
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    },
+                )
+                .item(item(tr!("common.export-dialog"), ItemAction::Export))
                 .when_some(lock_entry, |menu, locked| {
                     let entity = lock_entity.clone();
                     let label = if locked {
-                        "Unlock profile"
+                        tr!("profiles.unlock-profile")
                     } else {
-                        "Lock profile"
+                        tr!("profiles.lock-profile")
                     };
                     menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                         entity.update(cx, |this, cx| {
@@ -771,7 +786,7 @@ impl MainView {
                 })
                 .separator()
                 .item(
-                    item("Delete", ItemAction::Delete)
+                    item(tr!("common.delete"), ItemAction::Delete)
                         .danger()
                         .disabled(central),
                 )

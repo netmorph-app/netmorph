@@ -10,43 +10,50 @@ use std::fmt;
 
 use netmorph_core::profile::{ItemId, Profile, ProfileDocument, ProfileGroup};
 use netmorph_core::statistics::{ProfileStatistics, Statistics};
+use netmorph_i18n::tr;
 use serde_json::Value;
 
 /// Longest name of a profile or group in characters.
 pub const MAX_NAME_LEN: usize = 64;
 
 /// Name of a profile added with "+ Profile".
-pub const NEW_PROFILE_NAME: &str = "New profile";
+pub fn new_profile_name() -> &'static str {
+    tr!("profile-list.new-profile")
+}
 
 /// Name of a group added with "+ Group".
-pub const NEW_GROUP_NAME: &str = "New group";
+pub fn new_group_name() -> &'static str {
+    tr!("profile-list.new-group")
+}
 
 /// The setting kinds the filter offers, with their names in the menu.
-pub const FILTER_KINDS: [(&str, &str); 23] = [
-    ("ipv4", "IPv4"),
-    ("ipv6", "IPv6"),
-    ("adapter-state", "Adapter state"),
-    ("driver-properties", "Driver properties"),
-    ("mac-address", "MAC address"),
-    ("bindings", "Protocol bindings"),
-    ("wifi-connection", "Wi-Fi connection"),
-    ("network-category", "Network category"),
-    ("routes", "Routes"),
-    ("interface-metric", "Interface metric"),
-    ("dns-suffix", "DNS suffix"),
-    ("netbios", "NetBIOS over TCP/IP"),
-    ("primary-dns-suffix", "Primary DNS suffix"),
-    ("dns-search-list", "DNS search list"),
-    ("hosts", "Hosts file"),
-    ("network-drives", "Network drives"),
-    ("default-printer", "Default printer"),
-    ("proxy", "Proxy"),
-    ("winhttp-proxy", "WinHTTP proxy"),
-    ("script-before", "Script before"),
-    ("script-after", "Script after"),
-    ("stop-programs", "Stop programs"),
-    ("start-programs", "Start programs"),
-];
+pub fn filter_kinds() -> [(&'static str, &'static str); 23] {
+    [
+        ("ipv4", "IPv4"),
+        ("ipv6", "IPv6"),
+        ("adapter-state", tr!("common.adapter-state")),
+        ("driver-properties", tr!("common.driver-properties")),
+        ("mac-address", tr!("common.mac-address")),
+        ("bindings", tr!("common.protocol-bindings")),
+        ("wifi-connection", tr!("common.wi-fi-connection")),
+        ("network-category", tr!("common.network-category")),
+        ("routes", tr!("common.routes")),
+        ("interface-metric", tr!("common.interface-metric")),
+        ("dns-suffix", tr!("common.dns-suffix")),
+        ("netbios", tr!("common.netbios-over-tcp-ip")),
+        ("primary-dns-suffix", tr!("common.primary-dns-suffix")),
+        ("dns-search-list", tr!("common.dns-search-list")),
+        ("hosts", tr!("common.hosts-file")),
+        ("network-drives", tr!("common.network-drives")),
+        ("default-printer", tr!("common.default-printer")),
+        ("proxy", tr!("common.proxy")),
+        ("winhttp-proxy", tr!("common.winhttp-proxy")),
+        ("script-before", tr!("common.script-before")),
+        ("script-after", tr!("common.script-after")),
+        ("stop-programs", tr!("common.stop-programs")),
+        ("start-programs", tr!("common.start-programs")),
+    ]
+}
 
 /// Why a name of a profile or group was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,10 +72,13 @@ pub enum NameError {
 impl fmt::Display for NameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => write!(f, "Enter a name"),
-            Self::TooLong => write!(f, "A name has at most {MAX_NAME_LEN} characters"),
-            Self::Duplicate => write!(f, "Another profile in this group has this name"),
-            Self::DuplicateGroup => write!(f, "Another group here has this name"),
+            Self::Empty => f.write_str(tr!("profile-list.enter-a-name")),
+            Self::TooLong => f.write_str(&tr!(
+                "profile-list.a-name-has-at-most",
+                max_name_len = MAX_NAME_LEN
+            )),
+            Self::Duplicate => f.write_str(tr!("profile-list.another-profile-in-this-group")),
+            Self::DuplicateGroup => f.write_str(tr!("profile-list.another-group-here-has-this")),
         }
     }
 }
@@ -127,11 +137,11 @@ impl SortOrder {
     /// Text in the menu.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Manual => "Manual order",
-            Self::Name => "Name",
-            Self::LastActivated => "Last activated",
-            Self::Activations => "Number of activations",
-            Self::LastChanged => "Last changed",
+            Self::Manual => tr!("profile-list.manual-order"),
+            Self::Name => tr!("common.name"),
+            Self::LastActivated => tr!("profile-list.last-activated"),
+            Self::Activations => tr!("profile-list.number-of-activations"),
+            Self::LastChanged => tr!("profile-list.last-changed"),
         }
     }
 
@@ -392,9 +402,9 @@ impl ProfileList {
         &self.filter
     }
 
-    /// Adds a kind of [`FILTER_KINDS`] to the filter or removes it.
+    /// Adds a kind of [`filter_kinds`] to the filter or removes it.
     pub fn toggle_filter(&mut self, kind: &str) {
-        if let Some((kind, _)) = FILTER_KINDS.iter().find(|(name, _)| *name == kind)
+        if let Some((kind, _)) = filter_kinds().iter().find(|(name, _)| *name == kind)
             && !self.filter.remove(kind)
         {
             self.filter.insert(kind);
@@ -866,15 +876,18 @@ impl ProfileList {
         }
         let summary = summary_lines(profile);
         if summary.is_empty() {
-            lines.push("Applies nothing".to_owned());
+            lines.push(tr!("profile-list.applies-nothing").to_owned());
         } else {
             lines.extend(summary);
         }
         if let Some(automation) = profile.automation.as_ref().filter(|a| a.is_active()) {
-            lines.push(format!("Automatic: {}", automation.describe()));
+            lines.push(tr!(
+                "profile-list.automatic",
+                automation = automation.describe()
+            ));
         }
         if self.is_central(id) {
-            lines.push("Provided centrally, read-only".to_owned());
+            lines.push(tr!("common.provided-centrally-read-only").to_owned());
         }
         lines.push(self.use_text(id, utc_offset_minutes));
         Some(lines.join("\n"))
@@ -926,11 +939,11 @@ impl ProfileList {
             .as_deref()
             .and_then(|time| short_time(time, utc_offset_minutes));
         match (numbers.activations, last) {
-            (0, _) => "Never activated".to_owned(),
-            (1, Some(last)) => format!("Activated once, {last}"),
-            (count, Some(last)) => format!("Activated {count} times, last {last}"),
-            (1, None) => "Activated once".to_owned(),
-            (count, None) => format!("Activated {count} times"),
+            (0, _) => tr!("profile-list.never-activated").to_owned(),
+            (1, Some(last)) => tr!("profile-list.activated-once-with-time", last),
+            (count, Some(last)) => tr!("profile-list.activated-times-last", count, last),
+            (1, None) => tr!("profile-list.activated-once").to_owned(),
+            (count, None) => tr!("profile-list.activated-times", count),
         }
     }
 

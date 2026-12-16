@@ -9,6 +9,7 @@
 //! the adapter and checks that the driver took the address up. Design:
 //! `docs/network.md#setting-mac-address`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -38,8 +39,8 @@ impl MacAddressSetting {
     /// Title of the step, e.g. `MAC address 02-1A-2B-3C-4D-5E`.
     pub fn describe(&self) -> String {
         match self.address {
-            Some(address) => format!("MAC address {address}"),
-            None => "MAC address of the hardware".to_owned(),
+            Some(address) => tr!("mac-address.mac-address", address),
+            None => tr!("mac-address.mac-address-of-the-hardware").to_owned(),
         }
     }
 
@@ -50,17 +51,19 @@ impl MacAddressSetting {
         };
         let first = address.bytes()[0];
         if address.is_zero() {
-            vec![SettingIssue::error(format!(
-                "{address} is not a usable MAC address"
+            vec![SettingIssue::error(tr!(
+                "mac-address.is-not-a-usable-mac",
+                address
             ))]
         } else if first & 0x01 != 0 {
-            vec![SettingIssue::error(format!(
-                "{address} is a multicast address; the first byte must be even"
+            vec![SettingIssue::error(tr!(
+                "mac-address.is-a-multicast-address-the",
+                address
             ))]
         } else if first & 0x02 == 0 {
-            vec![SettingIssue::warning(format!(
-                "{address} is not locally administered (second digit 2, 6, A or E): it may \
-                 clash with another device, and WLAN adapters often refuse it"
+            vec![SettingIssue::warning(tr!(
+                "mac-address.is-not-locally-administered-second",
+                address
             ))]
         } else {
             Vec::new()
@@ -75,10 +78,7 @@ impl MacAddressSetting {
                 Ok(address) => Ok((Self::new(Some(address)), Vec::new())),
                 Err(_) => Ok((
                     Self::new(None),
-                    vec![format!(
-                        "the own address '{text}' in the registry is not a MAC address, taken \
-                         as the address of the hardware"
-                    )],
+                    vec![tr!("mac-address.the-own-address-in-the", text)],
                 )),
             },
         }
@@ -132,7 +132,7 @@ pub fn apply(setting: &MacAddressSetting, interface: &impl MacAddressInterface) 
     }
     let state = match interface.read() {
         Ok(state) => state,
-        Err(error) => return StepOutcome::failed(format!("cannot read the MAC address: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("common.cannot-read-the-mac-address", error)),
     };
     let unchanged = match setting.address {
         Some(address) => {
@@ -147,33 +147,31 @@ pub fn apply(setting: &MacAddressSetting, interface: &impl MacAddressInterface) 
         };
     }
     if let Err(error) = interface.write(setting.address) {
-        return StepOutcome::failed(format!("changing the MAC address failed: {error}"));
+        return StepOutcome::failed(tr!("mac-address.changing-the-mac-address-failed", error));
     }
     if let Err(error) = interface.restart() {
-        return StepOutcome::warning(format!(
-            "MAC address changed, the driver takes it up after the next restart; restarting \
-             the adapter failed: {error}"
-        ));
+        return StepOutcome::warning(tr!("mac-address.mac-address-changed-the-driver", error));
     }
     let after = match interface.read() {
         Ok(after) => after,
         Err(error) => {
-            return StepOutcome::warning(format!(
-                "MAC address changed and adapter restarted, but it cannot be read: {error}"
-            ));
+            return StepOutcome::warning(tr!("mac-address.mac-address-changed-and-adapter", error));
         }
     };
     let shown = |address: Option<MacAddress>| {
-        address.map_or_else(|| "no address".to_owned(), |address| address.to_string())
+        address.map_or_else(
+            || tr!("mac-address.no-address").to_owned(),
+            |address| address.to_string(),
+        )
     };
     match setting.address {
-        Some(address) if after.current != Some(address) => StepOutcome::failed(format!(
-            "the driver did not take up {address}, the adapter uses {}; it may not support \
-             an own address",
-            shown(after.current)
+        Some(address) if after.current != Some(address) => StepOutcome::failed(tr!(
+            "mac-address.the-driver-did-not-take",
+            address,
+            current = shown(after.current)
         )),
         Some(address) => {
-            let message = format!("MAC address {address}; adapter restarted");
+            let message = tr!("mac-address.mac-address-adapter-restarted", address);
             match issues.into_iter().next() {
                 Some(warning) => StepOutcome::warning(format!("{message}; {}", warning.message)),
                 None => StepOutcome {
@@ -184,9 +182,9 @@ pub fn apply(setting: &MacAddressSetting, interface: &impl MacAddressInterface) 
         }
         None => StepOutcome {
             status: StepStatus::Succeeded,
-            message: Some(format!(
-                "MAC address of the hardware {}; adapter restarted",
-                shown(after.current.or(after.hardware))
+            message: Some(tr!(
+                "mac-address.mac-address-of-the-hardware-adapter",
+                hardware = shown(after.current.or(after.hardware))
             )),
         },
     }

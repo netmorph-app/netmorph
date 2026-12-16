@@ -13,6 +13,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use netmorph_core::profile::ItemId;
+use netmorph_i18n::tr;
 use netmorph_ui::OverviewRow;
 
 use super::MainView;
@@ -34,21 +35,21 @@ impl MainView {
             let note = div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child("Provided centrally, read-only")
+                .child(tr!("common.provided-centrally-read-only"))
                 .into_any_element();
-            let empty = "The group has no profiles.";
+            let empty = tr!("overview.the-group-has-no-profiles");
             return self.render_overview(name, Some(note), rows, empty, cx);
         }
         let rename = Button::new("rename-group")
             .ghost()
-            .label("Rename")
-            .tooltip("Rename the group (F2)")
+            .label(tr!("common.rename"))
+            .tooltip(tr!("overview.rename-the-group-f2"))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.state.request_rename(group);
                 this.flush(cx);
             }))
             .into_any_element();
-        let empty = "The group has no profiles. Drag profiles here or add one with \"+ Profile\".";
+        let empty = tr!("overview.the-group-has-no-profiles-drag");
         self.render_overview(name, Some(rename), rows, empty, cx)
     }
 
@@ -56,10 +57,10 @@ impl MainView {
         let count = self.state.profiles().selection().len();
         let rows = self.state.selection_overview();
         self.render_overview(
-            format!("{count} items selected"),
+            tr!("overview.items-selected", count),
             None,
             rows,
-            "The selected groups have no profiles.",
+            tr!("overview.the-selected-groups-have-no"),
             cx,
         )
     }
@@ -82,10 +83,10 @@ impl MainView {
             .map(|(index, row)| {
                 let id = row.id;
                 let activations = match (row.activations, &row.last_activated) {
-                    (0, _) => "never activated".to_owned(),
-                    (1, Some(last)) => format!("1 activation, {last}"),
-                    (count, Some(last)) => format!("{count} activations, last {last}"),
-                    (count, None) => format!("{count} activations"),
+                    (0, _) => tr!("overview.never-activated").to_owned(),
+                    (1, Some(last)) => tr!("overview.1-activation", last),
+                    (count, Some(last)) => tr!("overview.activations-last", count, last),
+                    (count, None) => tr!("overview.activations", count),
                 };
                 h_flex()
                     .id(("overview-row", index))
@@ -122,12 +123,15 @@ impl MainView {
                                             .child(row.path.clone())
                                     }))
                                     .children((active == Some(id)).then(|| {
-                                        div().text_xs().text_color(theme.success).child("active")
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.success)
+                                            .child(tr!("common.active"))
                                     })),
                             )
                             .child(div().text_sm().text_color(theme.muted_foreground).child(
                                 if row.summary.is_empty() {
-                                    "Sets nothing".to_owned()
+                                    tr!("common.sets-nothing").to_owned()
                                 } else {
                                     row.summary.clone()
                                 },
@@ -143,7 +147,7 @@ impl MainView {
                         Button::new(("overview-activate", index))
                             .small()
                             .icon(IconName::Play)
-                            .tooltip(format!("Activate \"{}\"", row.name))
+                            .tooltip(tr!("common.activate-profile", name = row.name))
                             .disabled(!can_activate)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
@@ -177,8 +181,8 @@ impl MainView {
                             .text_sm()
                             .text_color(theme.muted_foreground)
                             .child(match count {
-                                1 => "1 profile".to_owned(),
-                                count => format!("{count} profiles"),
+                                1 => tr!("common.1-profile").to_owned(),
+                                count => tr!("common.count-profiles", count),
                             }),
                     )
                     .child(div().flex_1())

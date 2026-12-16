@@ -17,6 +17,7 @@ use netmorph_core::adapter_details::{
     AdapterDetails, AddressOrigin, DriverInfo, InterfaceIds, IpDetails, Link,
 };
 use netmorph_core::addresses::is_link_local_v6;
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, NO_ERROR, WIN32_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -62,9 +63,12 @@ const QUERY: &str = "SELECT InterfaceGuid, InterfaceIndex, NetLuid, InterfaceNam
 
 pub(crate) fn read(adapters: Vec<NetworkAdapter>) -> io::Result<Vec<AdapterDetails>> {
     let cim = connect(STANDARD_CIMV2)?;
-    let rows: Vec<DetailRow> = cim
-        .raw_query(QUERY)
-        .map_err(|error| context("reading the adapter details", cim_error(error)))?;
+    let rows: Vec<DetailRow> = cim.raw_query(QUERY).map_err(|error| {
+        context(
+            tr!("adapter-details.reading-the-adapter-details"),
+            cim_error(error),
+        )
+    })?;
     let mut rows: HashMap<AdapterId, DetailRow> = rows
         .into_iter()
         .filter_map(|row| Some((row.interface_guid.as_deref()?.parse().ok()?, row)))

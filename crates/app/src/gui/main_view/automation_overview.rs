@@ -14,12 +14,13 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use netmorph_core::log::Level;
-use netmorph_ui::{AUTOMATION_LABEL, AutomationRow, Light};
+use netmorph_i18n::tr;
+use netmorph_ui::{AutomationRow, Light, automation_label};
 
 use super::MainView;
 
 /// Width of the word beside the mark of a condition.
-const STATE_WIDTH: f32 = 62.;
+const STATE_WIDTH: f32 = 80.;
 
 /// Height of the log below the profiles.
 const LOG_HEIGHT: f32 = 170.;
@@ -38,7 +39,7 @@ fn light_color(light: Light, theme: &Theme) -> Hsla {
 fn light_text(light: Light) -> &'static str {
     match light {
         Light::Met => "met",
-        Light::NotMet => "not met",
+        Light::NotMet => tr!("common.not-met"),
         Light::Unknown => "unknown",
         Light::Irrelevant => "irrelevant",
     }
@@ -198,7 +199,7 @@ impl MainView {
                     .py_1()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Log of the automation, newest first"),
+                    .child(tr!("automation-overview.log-of-the-automation-newest")),
             )
             .child(
                 v_flex()
@@ -213,7 +214,7 @@ impl MainView {
                                 .px_3()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child("Nothing in the log yet."),
+                                .child(tr!("automation-overview.nothing-in-the-log-yet")),
                         )
                     }),
             )
@@ -231,8 +232,11 @@ impl MainView {
             .collect();
         let without = match overview.without {
             0 => None,
-            1 => Some("1 profile has no conditions.".to_owned()),
-            count => Some(format!("{count} profiles have no conditions.")),
+            1 => Some(tr!("automation-overview.1-profile-has-no-conditions").to_owned()),
+            count => Some(tr!(
+                "automation-overview.profiles-have-no-conditions",
+                count
+            )),
         };
         let empty = rows.is_empty();
         v_flex()
@@ -253,10 +257,10 @@ impl MainView {
                         div()
                             .text_lg()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Automation"),
+                            .child(tr!("common.automation")),
                     )
                     .child(div().flex_1())
-                    .child(div().text_sm().child(AUTOMATION_LABEL))
+                    .child(div().text_sm().child(automation_label()))
                     .child(
                         Switch::new("automation-area-switch")
                             .checked(self.automation_on)
@@ -306,10 +310,7 @@ impl MainView {
                                 .p_2()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child(
-                                    "No profile has conditions. Open a profile and choose \
-                                     \"Automation\" below its note to add some.",
-                                ),
+                                .child(tr!("automation-overview.no-profile-has-conditions-open")),
                         )
                     })
                     .when(!empty, |list| {
@@ -319,10 +320,10 @@ impl MainView {
                                 .pt_2()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(format!(
-                                    "The first profile whose conditions are met is activated. \
-                                     The order is the one of the profile tree without sorting.{}",
-                                    without.map(|text| format!(" {text}")).unwrap_or_default()
+                                .child(tr!(
+                                    "automation-overview.the-first-profile-whose-conditions",
+                                    without =
+                                        without.map(|text| format!(" {text}")).unwrap_or_default()
                                 )),
                         )
                     }),

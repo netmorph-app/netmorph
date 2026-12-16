@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::adapter::{AdapterKind, AdapterStatus, MacAddress};
@@ -70,14 +71,14 @@ impl ConditionKind {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Adapter => "Adapter",
-            Self::Wifi => "Wi-Fi network",
-            Self::Network => "Network",
-            Self::Gateway => "Gateway",
-            Self::Ping => "Ping",
+            Self::Adapter => tr!("common.adapter"),
+            Self::Wifi => tr!("condition.wi-fi-network"),
+            Self::Network => tr!("common.network"),
+            Self::Gateway => tr!("common.gateway"),
+            Self::Ping => tr!("common.ping"),
             Self::Vpn => "VPN",
-            Self::Time => "Time",
-            Self::User => "User",
+            Self::Time => tr!("condition.time"),
+            Self::User => tr!("condition.user"),
         }
     }
 }
@@ -136,12 +137,12 @@ impl WifiTest {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::InRange => "in range",
-            Self::OutOfRange => "out of range",
-            Self::Stronger => "at least as strong as",
-            Self::Weaker => "weaker than",
-            Self::Connected => "connected",
-            Self::Disconnected => "not connected",
+            Self::InRange => tr!("condition.in-range"),
+            Self::OutOfRange => tr!("condition.out-of-range"),
+            Self::Stronger => tr!("condition.at-least-as-strong-as"),
+            Self::Weaker => tr!("condition.weaker-than"),
+            Self::Connected => tr!("common.connected-lower"),
+            Self::Disconnected => tr!("common.not-connected"),
         }
     }
 
@@ -211,7 +212,7 @@ impl WifiCondition {
             (Some(ssid), Some(bssid)) => format!("\"{ssid}\" ({bssid})"),
             (Some(ssid), None) => format!("\"{ssid}\""),
             (None, Some(bssid)) => bssid.to_string(),
-            (None, None) => "(no network)".to_owned(),
+            (None, None) => tr!("condition.no-network").to_owned(),
         }
     }
 
@@ -219,32 +220,34 @@ impl WifiCondition {
         let network = self.network_text();
         let dbm = self.dbm.unwrap_or_default();
         match self.state {
-            WifiTest::Stronger => format!("Wi-Fi {network} at {dbm} dBm or stronger"),
-            WifiTest::Weaker => format!("Wi-Fi {network} weaker than {dbm} dBm"),
-            state => format!("Wi-Fi {network} {}", state.label()),
+            WifiTest::Stronger => tr!("condition.wi-fi-at-dbm-or", network, dbm),
+            WifiTest::Weaker => tr!("condition.wi-fi-weaker-than-dbm", network, dbm),
+            state => tr!("condition.wi-fi", network, state = state.label()),
         }
     }
 
     pub(crate) fn problem(&self) -> Option<String> {
         match &self.ssid {
             None if self.bssid.is_none() => {
-                return Some("a Wi-Fi condition names neither network nor access point".to_owned());
+                return Some(tr!("condition.a-wi-fi-condition-names").to_owned());
             }
             Some(ssid) if ssid.is_empty() || ssid.len() > MAX_SSID_LEN => {
-                return Some(format!(
-                    "the name of a Wi-Fi network has 1 to {MAX_SSID_LEN} bytes"
+                return Some(tr!(
+                    "condition.the-name-of-a-wi",
+                    max_ssid_len = MAX_SSID_LEN
                 ));
             }
             _ => {}
         }
         match self.dbm {
             None if self.state.needs_dbm() => {
-                Some("a Wi-Fi condition on the signal names no signal strength".to_owned())
+                Some(tr!("condition.a-wi-fi-condition-on").to_owned())
             }
-            Some(dbm) if !DBM_RANGE.contains(&dbm) => Some(format!(
-                "the signal strength {dbm} dBm is outside {} to {} dBm",
-                DBM_RANGE.start(),
-                DBM_RANGE.end()
+            Some(dbm) if !DBM_RANGE.contains(&dbm) => Some(tr!(
+                "condition.the-signal-strength-dbm-is",
+                dbm,
+                start = DBM_RANGE.start(),
+                end = DBM_RANGE.end()
             )),
             _ => None,
         }
@@ -255,11 +258,15 @@ impl WifiCondition {
 /// message, e.g. `the name of a network`.
 fn name_problem(name: &str, what: &str) -> Option<String> {
     if name.trim().is_empty() {
-        Some(format!("{what} is empty"))
+        Some(tr!("condition.is-empty", what))
     } else if name.chars().count() > MAX_NAME_LEN {
-        Some(format!("{what} has more than {MAX_NAME_LEN} characters"))
+        Some(tr!(
+            "condition.has-more-than-characters",
+            what,
+            max_name_len = MAX_NAME_LEN
+        ))
     } else if name.chars().any(char::is_control) {
-        Some(format!("{what} has control characters"))
+        Some(tr!("condition.has-control-characters", what))
     } else {
         None
     }
@@ -304,10 +311,10 @@ impl NetworkCondition {
     pub(crate) fn describe(&self) -> String {
         let category = self.category.map(category_label);
         let network = match (&self.name, category) {
-            (Some(name), Some(category)) => format!("network \"{name}\" ({category})"),
-            (Some(name), None) => format!("network \"{name}\""),
-            (None, Some(category)) => format!("a {category} network"),
-            (None, None) => "(no network)".to_owned(),
+            (Some(name), Some(category)) => tr!("condition.network-with-category", name, category),
+            (Some(name), None) => tr!("condition.network-with-name", name),
+            (None, Some(category)) => tr!("condition.a-network", category),
+            (None, None) => tr!("condition.no-network").to_owned(),
         };
         format!("{network} {}", self.state.label())
     }
@@ -315,9 +322,9 @@ impl NetworkCondition {
     pub(crate) fn problem(&self) -> Option<String> {
         match &self.name {
             None if self.category.is_none() => {
-                Some("a network condition names neither name nor category".to_owned())
+                Some(tr!("condition.a-network-condition-names-neither").to_owned())
             }
-            Some(name) => name_problem(name, "the name of a network"),
+            Some(name) => name_problem(name, tr!("condition.the-name-of-a-network")),
             None => None,
         }
     }
@@ -326,9 +333,9 @@ impl NetworkCondition {
 /// Text of a category in a choice and in descriptions.
 pub fn category_label(category: ProfileCategory) -> &'static str {
     match category {
-        ProfileCategory::Private => "private",
-        ProfileCategory::Public => "public",
-        ProfileCategory::Domain => "domain",
+        ProfileCategory::Private => tr!("common.private"),
+        ProfileCategory::Public => tr!("common.public"),
+        ProfileCategory::Domain => tr!("condition.domain"),
     }
 }
 
@@ -354,7 +361,11 @@ impl GatewayCondition {
     }
 
     pub(crate) fn describe(&self) -> String {
-        format!("gateway {} {}", self.mac, self.state.label())
+        tr!(
+            "condition.gateway",
+            mac = self.mac,
+            state = self.state.label()
+        )
     }
 }
 
@@ -376,8 +387,8 @@ impl Reachability {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Reachable => "answers",
-            Self::Unreachable => "does not answer",
+            Self::Reachable => tr!("condition.answers"),
+            Self::Unreachable => tr!("condition.does-not-answer"),
         }
     }
 }
@@ -402,18 +413,17 @@ pub fn ping_key(host: &str) -> String {
 pub fn host_problem(host: &str) -> Option<String> {
     let host = host.trim();
     if host.is_empty() {
-        Some("a ping names no host".to_owned())
+        Some(tr!("condition.a-ping-names-no-host").to_owned())
     } else if host.len() > MAX_HOST_LEN {
-        Some(format!(
-            "the host of a ping has more than {MAX_HOST_LEN} characters"
+        Some(tr!(
+            "condition.the-host-of-a-ping",
+            max_host_len = MAX_HOST_LEN
         ))
     } else if host
         .chars()
         .any(|c| c.is_whitespace() || c.is_control() || c == '/')
     {
-        Some(format!(
-            "'{host}' is no host: an IP address or a name without spaces"
-        ))
+        Some(tr!("condition.is-no-host-an-ip", host))
     } else {
         None
     }
@@ -429,8 +439,10 @@ impl PingCondition {
 
     pub(crate) fn describe(&self) -> String {
         match self.state {
-            Reachability::Reachable => format!("{} answers a ping", self.host.trim()),
-            Reachability::Unreachable => format!("{} does not answer a ping", self.host.trim()),
+            Reachability::Reachable => tr!("condition.answers-a-ping", host = self.host.trim()),
+            Reachability::Unreachable => {
+                tr!("condition.does-not-answer-a-ping", host = self.host.trim())
+            }
         }
     }
 }
@@ -474,15 +486,15 @@ impl VpnCondition {
 
     pub(crate) fn describe(&self) -> String {
         match &self.name {
-            Some(name) => format!("VPN \"{name}\" {}", self.state.label()),
-            None => format!("any VPN {}", self.state.label()),
+            Some(name) => tr!("condition.vpn", name, state = self.state.label()),
+            None => tr!("condition.any-vpn", state = self.state.label()),
         }
     }
 
     pub(crate) fn problem(&self) -> Option<String> {
         self.name
             .as_ref()
-            .and_then(|name| name_problem(name, "the name of a VPN"))
+            .and_then(|name| name_problem(name, tr!("condition.the-name-of-a-vpn")))
     }
 }
 
@@ -531,13 +543,13 @@ impl Weekday {
     /// Three letters, e.g. `Mon`.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Mon => "Mon",
-            Self::Tue => "Tue",
-            Self::Wed => "Wed",
-            Self::Thu => "Thu",
-            Self::Fri => "Fri",
-            Self::Sat => "Sat",
-            Self::Sun => "Sun",
+            Self::Mon => tr!("condition.mon"),
+            Self::Tue => tr!("condition.tue"),
+            Self::Wed => tr!("condition.wed"),
+            Self::Thu => tr!("condition.thu"),
+            Self::Fri => tr!("condition.fri"),
+            Self::Sat => tr!("condition.sat"),
+            Self::Sun => tr!("condition.sun"),
         }
     }
 }
@@ -570,7 +582,7 @@ pub struct InvalidTime(String);
 
 impl fmt::Display for InvalidTime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "'{}' is no time, expected e.g. 08:30", self.0)
+        f.write_str(&tr!("condition.is-no-time-expected-e", value = self.0))
     }
 }
 
@@ -650,7 +662,7 @@ impl TimeCondition {
 
     pub(crate) fn describe(&self) -> String {
         let days = if self.days.len() == Weekday::ALL.len() {
-            "every day".to_owned()
+            tr!("condition.every-day").to_owned()
         } else {
             self.days
                 .iter()
@@ -668,7 +680,7 @@ impl TimeCondition {
     pub(crate) fn problem(&self) -> Option<String> {
         self.days
             .is_empty()
-            .then(|| "a time condition names no day".to_owned())
+            .then(|| tr!("condition.a-time-condition-names-no").to_owned())
     }
 }
 
@@ -702,11 +714,11 @@ impl UserCondition {
     }
 
     pub(crate) fn describe(&self) -> String {
-        format!("user {} signed in", self.name.trim())
+        tr!("condition.user-signed-in", name = self.name.trim())
     }
 
     pub(crate) fn problem(&self) -> Option<String> {
-        name_problem(&self.name, "the name of a user")
+        name_problem(&self.name, tr!("condition.the-name-of-a-user"))
     }
 }
 

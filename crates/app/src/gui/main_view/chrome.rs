@@ -14,7 +14,8 @@ use gpui_kit::{
     AnyElement, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, img, px,
 };
-use netmorph_protocol::message::LogLevel;
+use netmorph_i18n::tr;
+use netmorph_protocol::message::{LogLevel, StepStatus};
 use netmorph_ui::{Answer, Area, HintKind, StatusKind};
 
 use super::MainView;
@@ -131,9 +132,15 @@ impl MainView {
             };
         let last = self.state.log().last_activation().map(|last| {
             let text = match last.status.as_deref() {
-                Some("succeeded" | "warning") => format!("Active: {}, {}", last.profile, last.time),
-                Some(status) => format!("Last activation {status}: {}", last.profile),
-                None => format!("Last activation: {}", last.profile),
+                Some("succeeded" | "warning") => {
+                    tr!("chrome.active", profile = last.profile, time = last.time)
+                }
+                Some(status) => tr!(
+                    "chrome.last-activation-with-status",
+                    status = StepStatus::from_name(status).map_or(status, |status| status.label()),
+                    profile = last.profile
+                ),
+                None => tr!("chrome.last-activation", profile = last.profile),
             };
             div()
                 .flex_none()
@@ -177,8 +184,8 @@ impl MainView {
                     .ghost()
                     .xsmall()
                     .icon(IconName::LockOpen)
-                    .label("Administration unlocked")
-                    .tooltip("Lock the administration mode")
+                    .label(tr!("chrome.administration-unlocked"))
+                    .tooltip(tr!("chrome.lock-the-administration-mode"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.lock_administration();
                         this.flush(cx);
@@ -193,12 +200,12 @@ impl MainView {
                     } else {
                         IconName::PanelBottomOpen
                     })
-                    .label("Log")
+                    .label(tr!("common.log"))
                     .selected(log_open)
                     .tooltip(if log_open {
-                        "Hide the log"
+                        tr!("chrome.hide-the-log")
                     } else {
-                        "Show the log"
+                        tr!("chrome.show-the-log")
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.toggle_log();
@@ -252,14 +259,14 @@ impl MainView {
                     .items_center()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Log, newest first")
+                    .child(tr!("chrome.log-newest-first"))
                     .child(div().flex_1())
                     .child(
                         Button::new("reload-log")
                             .ghost()
                             .xsmall()
                             .icon(IconName::RefreshCw)
-                            .tooltip("Read the log again")
+                            .tooltip(tr!("chrome.read-the-log-again"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.reload_log();
                                 this.flush(cx);
@@ -280,8 +287,8 @@ impl MainView {
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
                                 .child(log.error().map_or_else(
-                                    || "No activations in the log yet.".to_owned(),
-                                    |error| format!("The log cannot be read: {error}"),
+                                    || tr!("chrome.no-activations-in-the-log").to_owned(),
+                                    |error| tr!("common.the-log-cannot-be-read", error),
                                 )),
                         )
                     }),

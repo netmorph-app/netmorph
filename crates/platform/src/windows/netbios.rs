@@ -8,6 +8,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use wmi::Variant;
 
@@ -38,12 +39,12 @@ fn configuration(cim: &wmi::WMIConnection, id: AdapterId) -> io::Result<(u32, Op
     let row = rows.into_iter().next().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
-            "the adapter has no TCP/IP configuration",
+            tr!("netbios.the-adapter-has-no-tcp"),
         )
     })?;
     let index = row
         .index
-        .ok_or_else(|| io::Error::other("the configuration of the adapter has no index"))?;
+        .ok_or_else(|| io::Error::other(tr!("netbios.the-configuration-of-the-adapter")))?;
     Ok((index, row.tcpip_netbios_options))
 }
 
@@ -51,22 +52,25 @@ fn configuration(cim: &wmi::WMIConnection, id: AdapterId) -> io::Result<(u32, Op
 pub(crate) fn read(id: AdapterId) -> io::Result<NetbiosMode> {
     let cim = connect(CIMV2)?;
     let (_, options) =
-        configuration(&cim, id).map_err(|error| context("reading NetBIOS", error))?;
+        configuration(&cim, id).map_err(|error| context(tr!("netbios.reading-netbios"), error))?;
     match options {
         Some(0) => Ok(NetbiosMode::Default),
         Some(1) => Ok(NetbiosMode::Enabled),
         Some(2) => Ok(NetbiosMode::Disabled),
-        Some(other) => Err(io::Error::other(format!("unknown NetBIOS setting {other}"))),
+        Some(other) => Err(io::Error::other(tr!(
+            "netbios.unknown-netbios-setting",
+            kind = other
+        ))),
         None => Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "TCP/IP is not bound to the adapter",
+            tr!("netbios.tcp-ip-is-not-bound"),
         )),
     }
 }
 
 /// Sets NetBIOS over TCP/IP. Returns whether Windows needs a restart.
 pub(crate) fn write(id: AdapterId, mode: NetbiosMode) -> io::Result<bool> {
-    let action = "setting NetBIOS";
+    let action = tr!("netbios.setting-netbios");
     let cim = connect(CIMV2)?;
     let (index, _) = configuration(&cim, id).map_err(|error| context(action, error))?;
     let options: i32 = match mode {
@@ -86,12 +90,16 @@ pub(crate) fn write(id: AdapterId, mode: NetbiosMode) -> io::Result<bool> {
     match code {
         0 => Ok(false),
         1 => Ok(true),
-        84 => Err(io::Error::other(format!(
-            "{action}: IP is not enabled on the adapter"
+        84 => Err(io::Error::other(tr!(
+            "netbios.ip-is-not-enabled-on",
+            action
         ))),
         91 => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
-        code => Err(io::Error::other(format!(
-            "{action}: {CLASS}.SetTcpipNetbios returned {code}"
+        code => Err(io::Error::other(tr!(
+            "netbios.settcpipnetbios-returned",
+            action,
+            class = CLASS,
+            code
         ))),
     }
 }

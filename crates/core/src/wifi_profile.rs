@@ -13,6 +13,7 @@
 use std::fmt;
 use std::ops::Range;
 
+use netmorph_i18n::tr;
 use roxmltree::{Document, Node};
 
 use crate::adapter::{AdapterId, MacAddress};
@@ -58,23 +59,21 @@ pub enum ProfileError {
 impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ServiceNotRunning => f.write_str(
-                "The Windows service \"WLAN AutoConfig\" (WlanSvc) is not running. \
-                 Start it to manage Wi-Fi profiles.",
-            ),
-            Self::NoAdapter => f.write_str("This computer has no such Wi-Fi adapter."),
-            Self::AccessDenied => f.write_str(
-                "Windows denies the access. Profiles for all users and profiles of a \
-                 group policy may need administrator rights.",
-            ),
-            Self::NotFound => f.write_str("There is no Wi-Fi profile with this name."),
-            Self::AlreadyExists => f.write_str("A Wi-Fi profile with this name exists."),
-            Self::Invalid(reason) => write!(f, "The Wi-Fi profile is not valid: {reason}"),
-            Self::NotSupported => {
-                f.write_str("The Wi-Fi adapter does not support the security of the profile.")
+            Self::ServiceNotRunning => {
+                f.write_str(tr!("wifi-profile.the-windows-service-wlan-autoconfig"))
             }
-            Self::Connect(reason) => write!(f, "The connection failed: {reason}"),
-            Self::TimedOut => f.write_str("Windows did not report the end of the connection."),
+            Self::NoAdapter => f.write_str(tr!("wifi-profile.this-computer-has-no-such")),
+            Self::AccessDenied => {
+                f.write_str(tr!("wifi-profile.windows-denies-the-access-profiles"))
+            }
+            Self::NotFound => f.write_str(tr!("wifi-profile.there-is-no-wi-fi")),
+            Self::AlreadyExists => f.write_str(tr!("wifi-profile.a-wi-fi-profile-with")),
+            Self::Invalid(reason) => f.write_str(&tr!("wifi-profile.the-wi-fi-profile-is", reason)),
+            Self::NotSupported => f.write_str(tr!("wifi-profile.the-wi-fi-adapter-does")),
+            Self::Connect(reason) => {
+                f.write_str(&tr!("wifi-profile.the-connection-failed", reason))
+            }
+            Self::TimedOut => f.write_str(tr!("wifi-profile.windows-did-not-report-the")),
             Self::Other(text) => f.write_str(text),
         }
     }
@@ -110,11 +109,11 @@ pub enum ProfileScope {
 
 impl ProfileScope {
     /// Name as shown.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::AllUsers => "All users",
-            Self::User => "Current user",
-            Self::GroupPolicy => "Group policy",
+            Self::AllUsers => tr!("wifi-profile.all-users"),
+            Self::User => tr!("wifi-profile.current-user"),
+            Self::GroupPolicy => tr!("wifi-profile.group-policy"),
         }
     }
 
@@ -209,16 +208,16 @@ impl ProfileSecurity {
     ];
 
     /// Name as shown.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Open => "Open",
+            Self::Open => tr!("common.open"),
             Self::EnhancedOpen => "Enhanced Open (OWE)",
             Self::Wep => "WEP",
             Self::WpaPersonal => "WPA-Personal",
             Self::Wpa2Personal => "WPA2-Personal",
             Self::Wpa3Transition => "WPA2/WPA3-Personal",
             Self::Wpa3Personal => "WPA3-Personal",
-            Self::Other => "Other",
+            Self::Other => tr!("common.other"),
         }
     }
 
@@ -328,7 +327,7 @@ impl ProfileDetails {
             .unwrap_or_default()
             .to_owned();
         if name.is_empty() {
-            return Err(invalid("it has no name"));
+            return Err(invalid(tr!("wifi-profile.it-has-no-name")));
         }
         let mut ssids = Vec::new();
         let mut hidden = false;
@@ -337,7 +336,7 @@ impl ProfileDetails {
                 // The bytes count; the name is only there for the reader.
                 let bytes = match child(ssid, "hex").and_then(|node| node.text()) {
                     Some(hex) => decode_hex(hex.trim())
-                        .ok_or_else(|| invalid("an SSID is not written in hexadecimal"))?,
+                        .ok_or_else(|| invalid(tr!("wifi-profile.an-ssid-is-not-written")))?,
                     None => child(ssid, "name")
                         .and_then(|node| node.text())
                         .unwrap_or_default()
@@ -408,7 +407,7 @@ impl ProfileDetails {
     pub fn security_label(&self) -> String {
         match self.security() {
             ProfileSecurity::Other => match self.authentication.as_str() {
-                "" => "Unknown".to_owned(),
+                "" => tr!("common.unknown").to_owned(),
                 "WPA" => "WPA-Enterprise".to_owned(),
                 "WPA2" => "WPA2-Enterprise".to_owned(),
                 "WPA3ENT" => "WPA3-Enterprise".to_owned(),
@@ -525,18 +524,24 @@ impl ProfileSettings {
             ProfileField::Name => {
                 let length = self.name.chars().count();
                 if length == 0 {
-                    Some("The profile needs a name.".to_owned())
+                    Some(tr!("wifi-profile.the-profile-needs-a-name").to_owned())
                 } else if length > MAX_NAME_LEN {
-                    Some(format!("The name has more than {MAX_NAME_LEN} characters."))
+                    Some(tr!(
+                        "wifi-profile.the-name-has-more-than",
+                        max_name_len = MAX_NAME_LEN
+                    ))
                 } else {
                     None
                 }
             }
             ProfileField::Ssid => {
                 if self.ssid.is_empty() {
-                    Some("The network needs a name (SSID).".to_owned())
+                    Some(tr!("wifi-profile.the-network-needs-a-name").to_owned())
                 } else if self.ssid.len() > MAX_SSID_LEN {
-                    Some(format!("The SSID is longer than {MAX_SSID_LEN} bytes."))
+                    Some(tr!(
+                        "wifi-profile.the-ssid-is-longer-than",
+                        max_ssid_len = MAX_SSID_LEN
+                    ))
                 } else {
                     None
                 }
@@ -552,9 +557,9 @@ impl ProfileSettings {
         if self.key.is_empty() {
             return (!has_key).then(|| {
                 if self.security == ProfileSecurity::Wep {
-                    "The network needs a key.".to_owned()
+                    tr!("wifi-profile.the-network-needs-a-key").to_owned()
                 } else {
-                    "The network needs a password.".to_owned()
+                    tr!("wifi-profile.the-network-needs-a-password").to_owned()
                 }
             });
         }
@@ -565,19 +570,14 @@ impl ProfileSettings {
             ProfileSecurity::Wep => {
                 let fits =
                     (printable && matches!(length, 5 | 13)) || (hex && matches!(length, 10 | 26));
-                (!fits).then(|| {
-                    "A WEP key has 5 or 13 characters or 10 or 26 hexadecimal digits.".to_owned()
-                })
+                (!fits).then(|| tr!("wifi-profile.a-wep-key-has-5").to_owned())
             }
             ProfileSecurity::Wpa3Personal | ProfileSecurity::Wpa3Transition => (!(printable
                 && (8..=63).contains(&length)))
-            .then(|| "The password has 8 to 63 ASCII characters.".to_owned()),
+            .then(|| tr!("wifi-profile.the-password-has-8-to").to_owned()),
             _ => {
                 let fits = (printable && (8..=63).contains(&length)) || (hex && length == 64);
-                (!fits).then(|| {
-                    "The password has 8 to 63 ASCII characters, a key 64 hexadecimal digits."
-                        .to_owned()
-                })
+                (!fits).then(|| tr!("wifi-profile.the-password-has-8-to-63").to_owned())
             }
         }
     }
@@ -615,7 +615,7 @@ impl ProfileSettings {
         let (authentication, encryption) = self
             .security
             .elements(self.tkip && self.security.allows_tkip())
-            .ok_or_else(|| invalid("netmorph cannot write a profile with this security"))?;
+            .ok_or_else(|| invalid(tr!("wifi-profile.netmorph-cannot-write-a-profile")))?;
         let mut xml = format!(
             "<?xml version=\"1.0\"?>\n<WLANProfile xmlns=\"{NAMESPACE}\">\n\
              \t<name>{}</name>\n\t<SSIDConfig>\n\t\t<SSID>\n\t\t\t<hex>{}</hex>\n\
@@ -664,7 +664,7 @@ impl ProfileSettings {
                 Some(node) => edits.set_text(node, mode),
                 None => {
                     let before = child(root, "connectionType")
-                        .ok_or_else(|| invalid("it has no connection type"))?;
+                        .ok_or_else(|| invalid(tr!("wifi-profile.it-has-no-connection-type")))?;
                     edits.insert_after(before, &format!("<connectionMode>{mode}</connectionMode>"));
                 }
             }
@@ -678,7 +678,7 @@ impl ProfileSettings {
                     None => {
                         let before = children(config, "SSID")
                             .last()
-                            .ok_or_else(|| invalid("it has no SSID"))?;
+                            .ok_or_else(|| invalid(tr!("wifi-profile.it-has-no-ssid")))?;
                         edits
                             .insert_after(before, &format!("<nonBroadcast>{value}</nonBroadcast>"));
                     }
@@ -691,17 +691,16 @@ impl ProfileSettings {
         if current != ProfileSecurity::Other && self.security != ProfileSecurity::Other {
             let security = child(root, "MSM")
                 .and_then(|msm| child(msm, "security"))
-                .ok_or_else(|| invalid("it has no security settings"))?;
+                .ok_or_else(|| invalid(tr!("wifi-profile.it-has-no-security-settings")))?;
             let encryption = child(security, "authEncryption")
-                .ok_or_else(|| invalid("it has no security settings"))?;
+                .ok_or_else(|| invalid(tr!("wifi-profile.it-has-no-security-settings")))?;
             if self.security != current || tkip != (details.encryption == "TKIP") {
-                let (authentication, cipher) = self
-                    .security
-                    .elements(tkip)
-                    .ok_or_else(|| invalid("netmorph cannot write this security"))?;
+                let (authentication, cipher) = self.security.elements(tkip).ok_or_else(|| {
+                    invalid(tr!("wifi-profile.netmorph-cannot-write-this-security"))
+                })?;
                 for (name, value) in [("authentication", authentication), ("encryption", cipher)] {
                     let node = child(encryption, name)
-                        .ok_or_else(|| invalid("it has no security settings"))?;
+                        .ok_or_else(|| invalid(tr!("wifi-profile.it-has-no-security-settings")))?;
                     edits.set_text(node, value);
                 }
                 let wanted = self.security == ProfileSecurity::Wpa3Transition;
@@ -711,7 +710,9 @@ impl ProfileSettings {
                         let before = ["FIPSMode", "useOneX", "encryption"]
                             .into_iter()
                             .find_map(|name| child(encryption, name))
-                            .ok_or_else(|| invalid("it has no security settings"))?;
+                            .ok_or_else(|| {
+                                invalid(tr!("wifi-profile.it-has-no-security-settings"))
+                            })?;
                         edits.insert_after(before, &transition_mode());
                     }
                     _ => {}
@@ -754,7 +755,7 @@ fn transition_mode() -> String {
 }
 
 fn parse_document(xml: &str) -> Result<Document<'_>, ProfileError> {
-    Document::parse(xml).map_err(|error| invalid(format!("the XML cannot be read: {error}")))
+    Document::parse(xml).map_err(|error| invalid(tr!("wifi-profile.the-xml-cannot-be-read", error)))
 }
 
 fn profile_root<'a, 'input>(
@@ -764,7 +765,7 @@ fn profile_root<'a, 'input>(
     if root.tag_name().name() == "WLANProfile" {
         Ok(root)
     } else {
-        Err(invalid("the file is no WLAN profile of Windows"))
+        Err(invalid(tr!("wifi-profile.the-file-is-no-wlan")))
     }
 }
 
@@ -909,15 +910,15 @@ pub fn decode_file(bytes: &[u8]) -> Result<String, ProfileError> {
             .iter()
             .map(|pair| unit(*pair))
             .collect();
-        String::from_utf16(&units).map_err(|_| invalid("the file is not valid UTF-16"))
+        String::from_utf16(&units).map_err(|_| invalid(tr!("wifi-profile.the-file-is-not-valid")))
     };
     match bytes {
-        [0xEF, 0xBB, 0xBF, rest @ ..] => {
-            String::from_utf8(rest.to_vec()).map_err(|_| invalid("the file is not valid UTF-8"))
-        }
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8(rest.to_vec())
+            .map_err(|_| invalid(tr!("wifi-profile.the-file-is-not-valid-utf"))),
         [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
         [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
-        _ => String::from_utf8(bytes.to_vec()).map_err(|_| invalid("the file is not valid UTF-8")),
+        _ => String::from_utf8(bytes.to_vec())
+            .map_err(|_| invalid(tr!("wifi-profile.the-file-is-not-valid-utf"))),
     }
 }
 

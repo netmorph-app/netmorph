@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use netmorph_core::adapter::AdapterId;
 use netmorph_core::network_category::{NetworkCategory, NetworkCategoryInterface, NetworkProfile};
+use netmorph_i18n::tr;
 
 use crate::imp;
 
@@ -66,8 +67,9 @@ impl NetworkCategoryInterface for AdapterNetworkCategory {
                     return Err(error.to_string());
                 }
                 Err(error) if Instant::now() >= deadline => {
-                    return Err(format!(
-                        "{error}; Windows is probably still identifying the network"
+                    return Err(tr!(
+                        "network-category.windows-is-probably-still-identifying",
+                        error
                     ));
                 }
                 Err(_) => std::thread::sleep(PAUSE),

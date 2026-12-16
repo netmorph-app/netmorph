@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use netmorph_core::adapter::{AdapterId, MacAddress};
 use netmorph_core::wifi::{AccessPoint, ScanError, Security, Standard};
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_SERVICE_NOT_ACTIVE, ERROR_SUCCESS, HANDLE, HMODULE,
 };
@@ -244,7 +245,7 @@ impl Client {
         match result {
             code if code == ERROR_SUCCESS.0 => Ok(Self { api, handle }),
             code if code == ERROR_SERVICE_NOT_ACTIVE.0 => Err(ScanError::ServiceNotRunning),
-            code => Err(other("The Wi-Fi service cannot be reached", code)),
+            code => Err(other(tr!("wifi.the-wi-fi-service-cannot"), code)),
         }
     }
 
@@ -256,7 +257,7 @@ impl Client {
         let result =
             unsafe { (self.api.enum_interfaces)(self.handle, std::ptr::null(), &raw mut list) };
         if result != ERROR_SUCCESS.0 || list.is_null() {
-            return Err(other("The Wi-Fi adapters cannot be read", result));
+            return Err(other(tr!("common.the-wi-fi-adapters-cannot"), result));
         }
         let list = Memory {
             api: self.api,
@@ -493,7 +494,7 @@ fn read(client: &Client, interfaces: &[GUID]) -> Result<Vec<AccessPoint>, ScanEr
                 failure = Some(ScanError::LocationDenied);
             }
             Err(code) => {
-                failure.get_or_insert_with(|| other("The access points cannot be read", code));
+                failure.get_or_insert_with(|| other(tr!("wifi.the-access-points-cannot-be"), code));
             }
         }
     }

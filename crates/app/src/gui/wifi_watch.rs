@@ -21,6 +21,7 @@ use netmorph_core::wifi_options::{
     LanSwitch, RadioAction, WifiLink, WifiOptions, changes, roam_target, roam_text,
 };
 use netmorph_core::wifi_profile::WlanProfile;
+use netmorph_i18n::tr;
 use netmorph_platform::{wifi, wifi_options, wifi_profiles};
 use netmorph_ui::WifiTarget;
 
@@ -87,7 +88,10 @@ pub fn spawn() -> (mpsc::Sender<WatchRequest>, Receiver<WatchReply>) {
         .name("netmorph-wifi-watch".to_owned())
         .spawn(move || Watch::new(result_sender).run(&request_queue));
     if let Err(error) = spawned {
-        eprintln!("netmorph-app: cannot watch the Wi-Fi adapters: {error}");
+        eprintln!(
+            "netmorph-app: {}",
+            tr!("wifi-watch.cannot-watch-the-wi-fi", error)
+        );
     }
     (requests, results)
 }
@@ -182,22 +186,33 @@ impl Watch {
             match wifi_options::log_options().and_then(|options| logger.open(options)) {
                 Ok(()) => {
                     self.logger = Some(logger);
-                    self.log(Level::Info, "Log started");
+                    self.log(Level::Info, tr!("wifi-watch.log-started"));
                     // The next reading describes every adapter.
                     self.links = None;
                 }
-                Err(error) => eprintln!("netmorph-app: cannot open the Wi-Fi log: {error}"),
+                Err(error) => eprintln!(
+                    "netmorph-app: {}",
+                    tr!("wifi-watch.cannot-open-the-wi-fi", error)
+                ),
             }
         } else if !options.log
             && let Some(logger) = self.logger.take()
         {
-            logger.log(LogEntry::new(Level::Info, CATEGORY, "Log stopped"));
+            logger.log(LogEntry::new(
+                Level::Info,
+                CATEGORY,
+                tr!("wifi-watch.log-stopped"),
+            ));
             logger.close();
         }
         if self.options.off_with_lan && !options.off_with_lan {
             let links = wifi_options::links().unwrap_or_default();
             let actions = self.switch.release(&links);
-            self.switch_radios(&actions, &links, "the option was switched off");
+            self.switch_radios(
+                &actions,
+                &links,
+                tr!("wifi-watch.the-option-was-switched-off"),
+            );
         }
         self.options = options;
     }
@@ -222,9 +237,9 @@ impl Watch {
             let actions = self.switch.step(self.now(), lan, &links);
             if !actions.is_empty() {
                 let reason = if lan {
-                    "a LAN adapter is connected"
+                    tr!("wifi-watch.a-lan-adapter-is-connected")
                 } else {
-                    "no LAN adapter is connected"
+                    tr!("wifi-watch.no-lan-adapter-is-connected")
                 };
                 self.switch_radios(&actions, &links, reason);
                 links = wifi_options::links().unwrap_or_default();
@@ -270,19 +285,26 @@ impl Watch {
                 RadioAction::Off(id) => (id, false),
             };
             let name = description(links, id);
-            let verb = if on { "on" } else { "off" };
+            let verb = if on {
+                tr!("common.on-lower")
+            } else {
+                tr!("common.off-lower")
+            };
             match wifi_options::set_radio(id, on) {
-                Ok(()) => self.log(Level::Info, format!("{name}: switching {verb}, {reason}")),
+                Ok(()) => self.log(Level::Info, tr!("wifi-watch.switching", name, verb, reason)),
                 Err(error) => self.log(
                     Level::Warning,
-                    format!("{name}: cannot be switched {verb}: {error}"),
+                    tr!("wifi-watch.cannot-be-switched", name, verb, error),
                 ),
             }
         }
         if let Some(path) = &self.switched_off_path
             && let Err(error) = wifi_options::save_switched_off(path, self.switch.switched_off())
         {
-            eprintln!("netmorph-app: cannot save the switched-off Wi-Fi adapters: {error}");
+            eprintln!(
+                "netmorph-app: {}",
+                tr!("wifi-watch.cannot-save-the-switched-off", error)
+            );
         }
     }
 
@@ -313,7 +335,11 @@ impl Watch {
             if let Err(error) = result {
                 self.log(
                     Level::Warning,
-                    format!("{}: the move failed: {error}", link.description),
+                    tr!(
+                        "wifi-watch.the-move-failed",
+                        description = link.description,
+                        error
+                    ),
                 );
                 // Windows left the old access point for the attempt.
                 if let Err(error) =
@@ -321,9 +347,11 @@ impl Watch {
                 {
                     self.log(
                         Level::Warning,
-                        format!(
-                            "{}: connecting with {profile} again failed: {error}",
-                            link.description
+                        tr!(
+                            "wifi-watch.connecting-with-again-failed",
+                            description = link.description,
+                            profile,
+                            error
                         ),
                     );
                 }
@@ -339,20 +367,23 @@ impl Watch {
         let (result, done, failed) = match &target {
             WifiTarget::Connect { interface, profile } => (
                 wifi_profiles::connect(*interface, profile, None, wifi_profiles::CONNECT_TIMEOUT),
-                format!("Connected with {profile}"),
-                format!("Connecting with {profile} failed"),
+                tr!("wifi-watch.connected-with", profile),
+                tr!("wifi-watch.connecting-with-failed", profile),
             ),
             WifiTarget::Disconnect { interface } => (
                 wifi_profiles::disconnect(*interface),
-                "Disconnected".to_owned(),
-                "Disconnecting failed".to_owned(),
+                tr!("common.disconnected").to_owned(),
+                tr!("wifi-watch.disconnecting-failed").to_owned(),
             ),
         };
         let (WifiTarget::Connect { interface, .. } | WifiTarget::Disconnect { interface }) = target;
         let name = description(&links, interface);
         let reply = match result {
             Ok(()) => {
-                self.log(Level::Info, format!("{name}: {done} from the tray menu"));
+                self.log(
+                    Level::Info,
+                    tr!("wifi-watch.from-the-tray-menu", name, done),
+                );
                 WatchReply::Done {
                     ok: true,
                     text: done,

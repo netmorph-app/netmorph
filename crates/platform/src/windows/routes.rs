@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use wmi::{Variant, WMIConnection};
 
@@ -81,7 +82,7 @@ fn read_store(
 pub(crate) fn read(id: AdapterId) -> io::Result<Vec<Route>> {
     let interface = Interface::new(id)?;
     let mut cim = connect(STANDARD_CIMV2)?;
-    let doing = "reading the routes";
+    let doing = tr!("routes.reading-the-routes");
     let persistent = read_store(&mut cim, &interface, PERSISTENT_STORE)
         .map_err(|error| context(doing, error))?;
     let active =
@@ -125,7 +126,7 @@ pub(crate) fn add(id: AdapterId, route: &Route) -> io::Result<()> {
         arguments.push(("PolicyStore", Variant::String(ACTIVE_STORE.to_owned())));
     }
     invoke(&cim, "MSFT_NetRoute", "Create", &arguments)
-        .map_err(|error| context(&format!("adding route {route}"), error))
+        .map_err(|error| context(&tr!("routes.adding-route", route), error))
 }
 
 /// Removes a static route from the active and the persistent store.
@@ -144,7 +145,7 @@ pub(crate) fn remove(id: AdapterId, key: &RouteKey) -> io::Result<()> {
             .filter(|gateway| !gateway.is_unspecified());
         Ok(destination == Some(key.destination) && gateway == key.gateway)
     })
-    .map_err(|error| context(&format!("removing route {key}"), error))
+    .map_err(|error| context(&tr!("routes.removing-route", key), error))
 }
 
 #[cfg(test)]

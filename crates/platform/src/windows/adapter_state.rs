@@ -10,6 +10,7 @@ use std::io;
 
 use netmorph_core::adapter::AdapterId;
 use netmorph_core::adapter_state::AdapterAction;
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use wmi::Variant;
 
@@ -23,9 +24,9 @@ struct AdapterRow {
 
 pub(crate) fn switch(id: AdapterId, action: AdapterAction) -> io::Result<()> {
     let (method, doing) = match action {
-        AdapterAction::Enable => ("Enable", "enabling the adapter"),
-        AdapterAction::Disable => ("Disable", "disabling the adapter"),
-        AdapterAction::Restart => ("Restart", "restarting the adapter"),
+        AdapterAction::Enable => ("Enable", tr!("adapter-state.enabling-the-adapter")),
+        AdapterAction::Disable => ("Disable", tr!("adapter-state.disabling-the-adapter")),
+        AdapterAction::Restart => ("Restart", tr!("adapter-state.restarting-the-adapter")),
     };
     let cim = connect(STANDARD_CIMV2)?;
     // CIM writes the GUID in braces and upper case.
@@ -38,7 +39,7 @@ pub(crate) fn switch(id: AdapterId, action: AdapterAction) -> io::Result<()> {
     let row = rows.first().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
-            format!("{doing}: the adapter is not installed"),
+            tr!("adapter-state.the-adapter-is-not-installed", doing),
         )
     })?;
     let output = cim
@@ -46,8 +47,11 @@ pub(crate) fn switch(id: AdapterId, action: AdapterAction) -> io::Result<()> {
         .map_err(|error| context(doing, cim_error(error)))?;
     match output.map(|output| output.get_property("ReturnValue")) {
         Some(Ok(Variant::UI4(0) | Variant::I4(0))) | None => Ok(()),
-        Some(Ok(code)) => Err(io::Error::other(format!(
-            "{doing}: MSFT_NetAdapter.{method} returned {code:?}"
+        Some(Ok(code)) => Err(io::Error::other(tr!(
+            "adapter-state.msft-netadapter-returned",
+            doing,
+            method,
+            code = format_args!("{:?}", code)
         ))),
         Some(Err(error)) => Err(context(doing, cim_error(error))),
     }

@@ -17,6 +17,7 @@ use std::str::FromStr;
 use netmorph_core::ipv4::{self, Ipv4Setting, MAX_GATEWAY_METRIC, MAX_WINS_SERVERS};
 use netmorph_core::ipv6::{self, Ipv6Setting, MAX_PREFIX_LENGTH};
 use netmorph_core::setting::{SettingIssue, SettingKind};
+use netmorph_i18n::tr;
 
 /// Key of a row, stable while other rows are added and removed.
 pub type RowKey = u64;
@@ -574,8 +575,8 @@ impl IpForm {
     /// `Prefix of IPv6 address 1`.
     fn inner_label(&self, part: &str, what: &str, number: usize) -> String {
         match self.family {
-            IpFamily::V4 => format!("{part} of {what} {number}"),
-            IpFamily::V6 => format!("{part} of IPv6 {what} {number}"),
+            IpFamily::V4 => tr!("ip-form.of", part, what, number),
+            IpFamily::V6 => tr!("ip-form.of-ipv6", part, what, number),
         }
     }
 
@@ -602,12 +603,16 @@ impl IpForm {
                     .parse_address(&row.address)
                     .map_err(|message| FieldError {
                         field: Field::Address(row.key),
-                        label: self.label("address", number),
+                        label: self.label(tr!("common.address-lower"), number),
                         message,
                     });
                 let prefix = prefix(&row.prefix).map_err(|message| FieldError {
                     field: Field::Prefix(row.key),
-                    label: self.inner_label("Prefix", "address", number),
+                    label: self.inner_label(
+                        tr!("ip-form.prefix"),
+                        tr!("common.address-lower"),
+                        number,
+                    ),
                     message,
                 });
                 match (address, prefix) {
@@ -627,12 +632,16 @@ impl IpForm {
                     .parse_address(&row.address)
                     .map_err(|message| FieldError {
                         field: Field::Gateway(row.key),
-                        label: self.label("gateway", number),
+                        label: self.label(tr!("common.gateway-lower"), number),
                         message,
                     });
                 let metric = parse_metric(&row.metric).map_err(|message| FieldError {
                     field: Field::Metric(row.key),
-                    label: self.inner_label("Metric", "gateway", number),
+                    label: self.inner_label(
+                        tr!("common.metric"),
+                        tr!("common.gateway-lower"),
+                        number,
+                    ),
                     message,
                 });
                 match (address, metric) {
@@ -648,14 +657,14 @@ impl IpForm {
             content.dns_servers = self.parse_servers(
                 &self.dns_servers,
                 Field::DnsServer,
-                "DNS server",
+                tr!("common.dns-server"),
                 &mut errors,
             );
         }
         content.wins_servers = self.parse_servers(
             &self.wins_servers,
             Field::WinsServer,
-            "WINS server",
+            tr!("common.wins-server"),
             &mut errors,
         );
         if errors.is_empty() {
@@ -693,10 +702,10 @@ impl IpForm {
     fn parse_address<A: FromStr>(&self, text: &str) -> Result<A, String> {
         let text = text.trim();
         if text.is_empty() {
-            return Err("Enter an address".to_owned());
+            return Err(tr!("ip-form.enter-an-address").to_owned());
         }
         text.parse()
-            .map_err(|_| format!("Not a valid {} address", self.family))
+            .map_err(|_| tr!("ip-form.not-a-valid-address", family = self.family))
     }
 }
 
@@ -708,7 +717,7 @@ fn server_row(rows: &[ServerRow], key: RowKey) -> Option<&ServerRow> {
 pub fn parse_prefix(text: &str) -> Result<u8, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("Enter a prefix length or subnet mask".to_owned());
+        return Err(tr!("ip-form.enter-a-prefix-length-or").to_owned());
     }
     if text.contains('.') {
         return text
@@ -716,24 +725,29 @@ pub fn parse_prefix(text: &str) -> Result<u8, String> {
             .ok()
             .and_then(ipv4::prefix_from_mask)
             .filter(|prefix| *prefix > 0)
-            .ok_or_else(|| "Not a valid subnet mask".to_owned());
+            .ok_or_else(|| tr!("ip-form.not-a-valid-subnet-mask").to_owned());
     }
     text.parse()
         .ok()
         .filter(|prefix| (1..=32).contains(prefix))
-        .ok_or_else(|| "Enter a prefix length from 1 to 32 or a subnet mask".to_owned())
+        .ok_or_else(|| tr!("ip-form.enter-a-prefix-length-from").to_owned())
 }
 
 /// A prefix length from 1 to 128.
 fn parse_ipv6_prefix(text: &str) -> Result<u8, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("Enter a prefix length".to_owned());
+        return Err(tr!("ip-form.enter-a-prefix-length").to_owned());
     }
     text.parse()
         .ok()
         .filter(|prefix| (1..=MAX_PREFIX_LENGTH).contains(prefix))
-        .ok_or_else(|| format!("Enter a prefix length from 1 to {MAX_PREFIX_LENGTH}"))
+        .ok_or_else(|| {
+            tr!(
+                "ip-form.enter-a-prefix-length-from-to",
+                max_prefix_length = MAX_PREFIX_LENGTH
+            )
+        })
 }
 
 /// A metric from 1 to [`MAX_GATEWAY_METRIC`], empty for automatic.
@@ -746,7 +760,12 @@ fn parse_metric(text: &str) -> Result<Option<u16>, String> {
         .ok()
         .filter(|metric| (1..=MAX_GATEWAY_METRIC).contains(metric))
         .map(Some)
-        .ok_or_else(|| format!("Enter a metric from 1 to {MAX_GATEWAY_METRIC} or leave it empty"))
+        .ok_or_else(|| {
+            tr!(
+                "ip-form.enter-a-metric-from-1",
+                max_gateway_metric = MAX_GATEWAY_METRIC
+            )
+        })
 }
 
 #[cfg(test)]

@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use netmorph_i18n::tr;
+
 use crate::cipher::{self, Cipher, NoCipher};
 use crate::format::{Format, FormatError};
 use crate::profile::ProfileDocument;
@@ -113,9 +115,7 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotLoaded => f.write_str(
-                "the profile file has not been loaded successfully and is not overwritten",
-            ),
+            Self::NotLoaded => f.write_str(tr!("store.the-profile-file-has-not")),
             Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
             Self::Format { path, source } => write!(f, "{}: {source}", path.display()),
         }

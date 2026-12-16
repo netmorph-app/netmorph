@@ -10,7 +10,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputGroup};
+use gpui_kit::component::input::InputGroup;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Selectable as _, Sizable as _, h_flex, v_flex};
@@ -21,14 +21,17 @@ use gpui_kit::{
 use netmorph_core::bindings::Binding;
 use netmorph_core::driver::{DriverProperty, ValueRange};
 use netmorph_core::network_category::NetworkCategory;
+use netmorph_i18n::tr;
 use netmorph_ui::{AdapterField, AdapterForm, AdapterSetting, Panel, ProfileEditor, PropertyRow};
 
 use super::editor::{FURTHER_CONTENT_MIN_WIDTH, FURTHER_LABEL_WIDTH, issue_messages};
 use super::{InputKey, MainView};
+use crate::gui::text_input::text_input;
 
 /// Hint below the row of an own MAC address.
-const MAC_HINT: &str = "Restarts the adapter. Port security of the switch, DHCP reservations and \
-                        licenses bound to the address may stop working.";
+fn mac_hint() -> &'static str {
+    tr!("driver.restarts-the-adapter-port-security")
+}
 
 /// Every text field of the settings of the driver with its text and
 /// placeholder.
@@ -37,9 +40,9 @@ pub(super) fn adapter_fields(form: &AdapterForm) -> Vec<(InputKey, String, &'sta
         .into_iter()
         .map(|(field, text)| {
             let placeholder = match field {
-                AdapterField::MacAddress => "hardware address",
-                AdapterField::WifiBssid => "any access point",
-                AdapterField::PropertyValue(_) => "value",
+                AdapterField::MacAddress => tr!("common.hardware-address"),
+                AdapterField::WifiBssid => tr!("driver.any-access-point"),
+                AdapterField::PropertyValue(_) => tr!("driver.value"),
             };
             (InputKey::Adapter(field), text.to_owned(), placeholder)
         })
@@ -104,9 +107,9 @@ impl MainView {
                             .icon(IconName::ChevronRight)
                             .selected(open)
                             .tooltip(if open {
-                                "Close the details"
+                                tr!("common.close-the-details")
                             } else {
-                                "Edit the details"
+                                tr!("common.edit-the-details")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_editor(cx, |editor| editor.toggle_panel(panel));
@@ -121,7 +124,7 @@ impl MainView {
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(MAC_HINT)
+                    .child(mac_hint())
                     .into_any_element(),
             );
         }
@@ -143,7 +146,7 @@ impl MainView {
                     .child(
                         Switch::new(("apply-adapter-setting", row_id))
                             .checked(apply)
-                            .accessibility_label(format!("Apply {setting}"))
+                            .accessibility_label(tr!("common.apply", setting))
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                 let checked = *checked;
                                 this.change_editor(cx, |editor| {
@@ -180,7 +183,7 @@ impl MainView {
             .small()
             .label(category.to_string())
             .icon(IconName::ChevronDown)
-            .tooltip("Category of the network Windows identified at the adapter; decides the firewall profile")
+            .tooltip(tr!("driver.category-of-the-network-windows"))
             .dropdown_menu(move |menu, _, _| {
                 NetworkCategory::ALL.iter().fold(menu, |menu, &option| {
                     let entity = entity.clone();
@@ -218,7 +221,7 @@ impl MainView {
         };
         let group = InputGroup::new(("adapter-field", id))
             .small()
-            .input(Input::new(input))
+            .input(text_input(input))
             .invalid(form.field_error(field).is_some());
         match width {
             Some(width) => div().flex_none().w(px(width)).child(group),
@@ -238,16 +241,16 @@ impl MainView {
         let theme = cx.theme();
         let (text, color) = if editor.adapter().is_none() {
             (
-                format!("The subprofile has no adapter. Choose one to see its {what}."),
+                tr!("driver.the-subprofile-has-no-adapter", what),
                 theme.muted_foreground,
             )
         } else if self.state.is_reading_driver() {
-            (format!("Reading the {what} …"), theme.muted_foreground)
+            (tr!("driver.reading-the", what), theme.muted_foreground)
         } else {
             match self.state.driver() {
-                Some(Err(error)) => (format!("Cannot read the {what}: {error}"), theme.warning),
+                Some(Err(error)) => (tr!("driver.cannot-read-the", what, error), theme.warning),
                 Some(Ok(_)) => return None,
-                None => (format!("Reading the {what} …"), theme.muted_foreground),
+                None => (tr!("driver.reading-the", what), theme.muted_foreground),
             }
         };
         Some(
@@ -278,7 +281,7 @@ impl MainView {
                     div()
                         .text_sm()
                         .text_color(theme.warning)
-                        .child(format!("Cannot read the properties of the driver: {error}"))
+                        .child(tr!("driver.cannot-read-the-properties-of", error))
                         .into_any_element(),
                 );
                 None
@@ -290,18 +293,12 @@ impl MainView {
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(match info {
-                    Some(info) => format!(
-                        "Properties of the driver of {}. Ticked ones are set on activation; the \
-                         adapter restarts if one changes.",
-                        info.adapter
-                    ),
-                    None => "Ticked properties are set on activation; the adapter restarts if \
-                             one changes."
-                        .to_owned(),
+                    Some(info) => tr!("driver.properties-of-the-driver-of", adapter = info.adapter),
+                    None => tr!("driver.ticked-properties-are-set-on").to_owned(),
                 })
                 .into_any_element(),
         );
-        body.extend(self.driver_state_line(editor, "properties of the driver", cx));
+        body.extend(self.driver_state_line(editor, tr!("driver.properties-of-the-driver"), cx));
         let issues = offered
             .map(|offered| form.property_issues(offered))
             .unwrap_or_default();
@@ -317,7 +314,7 @@ impl MainView {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("The driver offers no properties.")
+                        .child(tr!("driver.the-driver-offers-no-properties"))
                         .into_any_element(),
                 );
             }
@@ -346,7 +343,7 @@ impl MainView {
                 div()
                     .pt_2()
                     .text_sm()
-                    .child("Not offered by this driver")
+                    .child(tr!("driver.not-offered-by-this-driver"))
                     .into_any_element(),
             );
         }
@@ -427,7 +424,7 @@ impl MainView {
                 }
                 ValueRange::Number { min, max, step, .. } => {
                     let range = if *step > 1 {
-                        format!("{min} – {max}, step {step}")
+                        tr!("driver.step", min, max, step)
                     } else {
                         format!("{min} – {max}")
                     };
@@ -521,7 +518,7 @@ impl MainView {
                             .ghost()
                             .xsmall()
                             .icon(IconName::Close)
-                            .tooltip("Remove")
+                            .tooltip(tr!("common.remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_editor(cx, |editor| {
                                     editor.adapter_form_mut().remove_property(key);
@@ -552,7 +549,7 @@ impl MainView {
                     div()
                         .text_sm()
                         .text_color(theme.warning)
-                        .child(format!("Cannot read the bindings: {error}"))
+                        .child(tr!("driver.cannot-read-the-bindings", error))
                         .into_any_element(),
                 );
                 None
@@ -564,17 +561,15 @@ impl MainView {
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(match info {
-                    Some(info) => format!(
-                        "Protocols and services bound to {}. Only those set to On or Off are \
-                         switched on activation.",
-                        info.adapter
+                    Some(info) => tr!(
+                        "driver.protocols-and-services-bound-to",
+                        adapter = info.adapter
                     ),
-                    None => "Only the components set to On or Off are switched on activation."
-                        .to_owned(),
+                    None => tr!("driver.only-the-components-set-to").to_owned(),
                 })
                 .into_any_element(),
         );
-        body.extend(self.driver_state_line(editor, "bindings of the adapter", cx));
+        body.extend(self.driver_state_line(editor, tr!("driver.bindings-of-the-adapter"), cx));
         if let Some(offered) = offered {
             for (index, binding) in offered.iter().enumerate() {
                 body.push(self.render_binding_row(index, binding, form, cx));
@@ -595,7 +590,7 @@ impl MainView {
                 div()
                     .pt_2()
                     .text_sm()
-                    .child("Not bound to this adapter")
+                    .child(tr!("driver.not-bound-to-this-adapter"))
                     .into_any_element(),
             );
         }
@@ -627,7 +622,7 @@ impl MainView {
                             .ghost()
                             .xsmall()
                             .icon(IconName::Close)
-                            .tooltip("Remove")
+                            .tooltip(tr!("common.remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let component = component.clone();
                                 this.change_editor(cx, move |editor| {
@@ -661,10 +656,14 @@ impl MainView {
     fn binding_label(&self, binding: &Binding, known: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let detail = if known {
-            format!(
-                "{}, {} now",
-                binding.component,
-                if binding.enabled { "on" } else { "off" }
+            tr!(
+                "driver.now",
+                component = binding.component,
+                state = if binding.enabled {
+                    tr!("common.on-lower")
+                } else {
+                    tr!("common.off-lower")
+                }
             )
         } else {
             binding.component.clone()
@@ -694,19 +693,22 @@ impl MainView {
     ) -> AnyElement {
         let entity = cx.entity();
         let label = match state {
-            None => "Unchanged",
-            Some(true) => "On",
-            Some(false) => "Off",
+            None => tr!("common.unchanged"),
+            Some(true) => tr!("common.on"),
+            Some(false) => tr!("common.off"),
         };
         let binding = binding.clone();
         let options: Vec<(Option<bool>, &'static str)> = if unchanged {
             vec![
-                (None, "Unchanged"),
-                (Some(true), "On"),
-                (Some(false), "Off"),
+                (None, tr!("common.unchanged")),
+                (Some(true), tr!("common.on")),
+                (Some(false), tr!("common.off")),
             ]
         } else {
-            vec![(Some(true), "On"), (Some(false), "Off")]
+            vec![
+                (Some(true), tr!("common.on")),
+                (Some(false), tr!("common.off")),
+            ]
         };
         div()
             .flex_none()

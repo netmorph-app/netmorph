@@ -16,6 +16,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use netmorph_core::adapter::{AdapterId, AdapterStatus};
+use netmorph_i18n::tr;
 use netmorph_ui::DetailsPanel;
 
 use super::MainView;
@@ -84,7 +85,7 @@ impl MainView {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Network adapters"),
+                    .child(tr!("common.network-adapters")),
             )
             .child(div().flex_1())
             .child(
@@ -97,7 +98,7 @@ impl MainView {
             )
             .child(
                 Button::new("copy-adapters")
-                    .label("Copy")
+                    .label(tr!("common.copy"))
                     .icon(IconName::Copy)
                     .disabled(!adapters.can_copy())
                     .tooltip(adapters.copy_tooltip())
@@ -105,7 +106,7 @@ impl MainView {
             )
             .child(
                 Button::new("refresh-adapters")
-                    .label("Refresh")
+                    .label(tr!("common.refresh"))
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_adapters(cx))),
             );
 
@@ -197,7 +198,7 @@ impl MainView {
                         .flex_none()
                         .small()
                         .ghost()
-                        .w(px(56.))
+                        .w(px(96.))
                         .label(row.toggle_label())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             // The row below would take the click as well.
@@ -270,7 +271,7 @@ impl MainView {
                     .ghost()
                     .small()
                     .icon(IconName::Close)
-                    .tooltip("Close")
+                    .tooltip(tr!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.adapters_mut().close_details();
                         cx.notify();
@@ -312,7 +313,8 @@ impl MainView {
                                         .rounded_sm()
                                         .hover(|value| value.bg(theme.accent))
                                         .tooltip(|window, cx| {
-                                            Tooltip::new("Click to copy").build(window, cx)
+                                            Tooltip::new(tr!("adapters.click-to-copy"))
+                                                .build(window, cx)
                                         })
                                         .on_click(move |_, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(

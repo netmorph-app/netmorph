@@ -6,6 +6,7 @@
 
 use netmorph_core::activation::StepStatus as CoreStatus;
 use netmorph_core::command_line::{ExitStatus, SelectedProfile};
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{ActivationReport, Event, LogEntry, StepStatus};
 
 use crate::activation::{ActivationDialog, report_text};
@@ -37,7 +38,11 @@ impl ProfileResult {
     pub fn sentence(&self) -> String {
         match &self.result {
             Ok(report) => format!("{}.", report_text(report)),
-            Err(error) => format!("\"{}\" could not be activated: {error}", self.name),
+            Err(error) => tr!(
+                "command-line.could-not-be-activated",
+                name = self.name,
+                error
+            ),
         }
     }
 }
@@ -67,16 +72,16 @@ fn core_status(status: StepStatus) -> CoreStatus {
 /// that did not run after a cancel are counted at the end.
 pub fn result_notice(results: &[ProfileResult], total: usize) -> Notice {
     let title = match exit_status(results) {
-        ExitStatus::Success => "Activation succeeded",
-        ExitStatus::Warning => "Activation with warnings",
-        ExitStatus::Canceled => "Activation canceled",
-        _ => "Activation failed",
+        ExitStatus::Success => tr!("command-line.activation-succeeded"),
+        ExitStatus::Warning => tr!("command-line.activation-with-warnings"),
+        ExitStatus::Canceled => tr!("command-line.activation-canceled"),
+        _ => tr!("command-line.activation-failed"),
     };
     let mut lines: Vec<String> = results.iter().map(ProfileResult::sentence).collect();
     match total.saturating_sub(results.len()) {
         0 => {}
-        1 => lines.push("1 more profile was not activated.".to_owned()),
-        more => lines.push(format!("{more} more profiles were not activated.")),
+        1 => lines.push(tr!("command-line.1-more-profile-was-not").to_owned()),
+        more => lines.push(tr!("command-line.more-profiles-were-not-activated", more)),
     }
     Notice {
         tag: NOTICE_TAG.to_owned(),
@@ -90,7 +95,7 @@ pub fn result_notice(results: &[ProfileResult], total: usize) -> Notice {
 pub fn failure_notice(message: &str) -> Notice {
     Notice {
         tag: NOTICE_TAG.to_owned(),
-        title: "Nothing activated".to_owned(),
+        title: tr!("command-line.nothing-activated").to_owned(),
         body: message.to_owned(),
     }
 }

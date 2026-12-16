@@ -27,6 +27,7 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - Setup takes over prepared profiles and settings (`/PROFILES`, `/SETTINGS`) and can start netmorph for all users of the computer. Command `netmorph deploy`.
 - Central profiles: the policy "Central profiles" names a file whose profiles every computer shows read-only. Templates for the group policy editor come with the setup.
 - Menu "Windows settings" under "Tools" and in the tray: network connections, network settings, firewall, Device Manager and proxy settings.
+- German and English for app, command line and messages of the service: language of Windows, or chosen under "Settings". `NETMORPH_LANGUAGE` sets it for scripts.
 
 ### Fixed
 

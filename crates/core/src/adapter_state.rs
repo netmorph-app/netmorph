@@ -12,6 +12,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -39,9 +40,9 @@ impl AdapterAction {
 impl fmt::Display for AdapterAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Enable => "Enable",
-            Self::Disable => "Disable",
-            Self::Restart => "Restart",
+            Self::Enable => tr!("adapter-state.enable"),
+            Self::Disable => tr!("adapter-state.disable"),
+            Self::Restart => tr!("adapter-state.restart"),
         })
     }
 }
@@ -62,7 +63,12 @@ impl AdapterStateSetting {
 
     /// Title of the step, e.g. `Restart adapter`.
     pub fn describe(&self) -> String {
-        format!("{} adapter", self.action)
+        match self.action {
+            AdapterAction::Enable => tr!("adapter-state.enable-adapter"),
+            AdapterAction::Disable => tr!("adapter-state.disable-adapter"),
+            AdapterAction::Restart => tr!("adapter-state.restart-adapter"),
+        }
+        .to_owned()
     }
 }
 
@@ -96,23 +102,35 @@ pub fn apply(
 ) -> StepOutcome {
     let disabled = adapter.status == AdapterStatus::Disabled;
     let (result, done, action) = match (setting.action, disabled) {
-        (AdapterAction::Enable, false) => return skipped("already enabled"),
-        (AdapterAction::Disable, true) => return skipped("already disabled"),
-        (AdapterAction::Enable, true) => (control.enable(), "enabled", "enabling"),
+        (AdapterAction::Enable, false) => return skipped(tr!("adapter-state.already-enabled")),
+        (AdapterAction::Disable, true) => return skipped(tr!("adapter-state.already-disabled")),
+        (AdapterAction::Enable, true) => (
+            control.enable(),
+            tr!("common.enabled-lower"),
+            tr!("adapter-state.enabling"),
+        ),
         (AdapterAction::Restart, true) => (
             control.enable(),
-            "enabled, the adapter was disabled",
-            "enabling",
+            tr!("adapter-state.enabled-the-adapter-was-disabled"),
+            tr!("adapter-state.enabling"),
         ),
-        (AdapterAction::Disable, false) => (control.disable(), "disabled", "disabling"),
-        (AdapterAction::Restart, false) => (control.restart(), "restarted", "restarting"),
+        (AdapterAction::Disable, false) => (
+            control.disable(),
+            tr!("common.disabled-lower"),
+            tr!("adapter-state.disabling"),
+        ),
+        (AdapterAction::Restart, false) => (
+            control.restart(),
+            tr!("adapter-state.restarted"),
+            tr!("adapter-state.restarting"),
+        ),
     };
     match result {
         Ok(()) => StepOutcome {
             status: StepStatus::Succeeded,
             message: Some(done.to_owned()),
         },
-        Err(error) => StepOutcome::failed(format!("{action} the adapter failed: {error}")),
+        Err(error) => StepOutcome::failed(tr!("adapter-state.the-adapter-failed", action, error)),
     }
 }
 

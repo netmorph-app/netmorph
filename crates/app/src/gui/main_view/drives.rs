@@ -13,24 +13,26 @@ use std::collections::HashMap;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputGroup, InputState};
+use gpui_kit::component::input::{InputGroup, InputState};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Styled as _,
     Window, div, px,
 };
 use netmorph_core::network_drives::check_path;
+use netmorph_i18n::tr;
 use netmorph_platform::network_drives;
 use netmorph_ui::{DriveRow, RowKey, TcpipField, TcpipForm};
 
 use super::MainView;
+use crate::gui::text_input::text_input;
 
 /// The password fields of the drives of the tab shown and what is known
 /// about the stored passwords.
 #[derive(Default)]
 pub(super) struct DrivePasswords {
     /// One field per drive, by the key of its row.
-    inputs: HashMap<RowKey, Entity<InputState>>,
+    pub(super) inputs: HashMap<RowKey, Entity<InputState>>,
     /// Whether a password is stored, by shared folder and user name in
     /// lower case. Asked once and kept until a password is stored or
     /// removed here or another profile is shown.
@@ -77,7 +79,7 @@ impl MainView {
                 cx.new(|cx| {
                     InputState::new(window, cx)
                         .masked(true)
-                        .placeholder("Password")
+                        .placeholder(tr!("common.password"))
                 })
             });
         }
@@ -97,7 +99,7 @@ impl MainView {
         let password = input.read(cx).unmask_value();
         self.drive_passwords.error = network_drives::store_password(&path, &user_name, &password)
             .err()
-            .map(|error| (key, format!("The password was not stored: {error}")));
+            .map(|error| (key, tr!("drives.the-password-was-not-stored", error)));
         if self.drive_passwords.error.is_none() {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
@@ -115,7 +117,7 @@ impl MainView {
         };
         self.drive_passwords.error = network_drives::remove_password(&path, &user_name)
             .err()
-            .map(|error| (key, format!("The password was not removed: {error}")));
+            .map(|error| (key, tr!("drives.the-password-was-not-removed", error)));
         self.drive_passwords.stored.borrow_mut().clear();
         cx.notify();
     }
@@ -130,12 +132,7 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(
-                    "Network drives of the user who activates. A drive that is connected as \
-                     listed stays, a letter that leads elsewhere is connected anew. Drives \
-                     netmorph connected before that are no longer listed are disconnected; other \
-                     drives stay.",
-                )
+                .child(tr!("drives.network-drives-of-the-user"))
                 .into_any_element(),
         ];
         for row in form.drives() {
@@ -169,7 +166,7 @@ impl MainView {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::Close)
-                                    .tooltip("Remove")
+                                    .tooltip(tr!("common.remove"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.change_editor(cx, |editor| {
                                             editor.tcpip_mut().remove_drive(key);
@@ -193,11 +190,8 @@ impl MainView {
                             div().flex_none().child(
                                 Checkbox::new(("drive-reconnect", field_key))
                                     .checked(row.reconnect)
-                                    .label("Reconnect at sign-in")
-                                    .tooltip(
-                                        "Windows connects the drive again at every sign-in, \
-                                         also without netmorph",
-                                    )
+                                    .label(tr!("drives.reconnect-at-sign-in"))
+                                    .tooltip(tr!("drives.windows-connects-the-drive-again"))
                                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                         let checked = *checked;
                                         this.change_editor(cx, |editor| {
@@ -219,7 +213,7 @@ impl MainView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Plus)
-                        .label("Drive")
+                        .label(tr!("drives.drive"))
                         .disabled(!form.can_add_drive())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_editor(cx, |editor| {
@@ -245,19 +239,13 @@ impl MainView {
             div().flex_1().min_w_0().child(
                 InputGroup::new(("drive-password", field_key))
                     .small()
-                    .input(Input::new(input)),
+                    .input(text_input(input)),
             )
         });
         let status = match (credential, stored) {
-            (None, _) => "Enter the shared folder first; the password is stored for it and the \
-                          user name."
-                .to_owned(),
-            (Some(_), true) => "A password is stored in the Windows credential store. \"Store\" \
-                                replaces it."
-                .to_owned(),
-            (Some(_), false) => "No password stored. It goes to the Windows credential store of \
-                                 your account, not into the profile."
-                .to_owned(),
+            (None, _) => tr!("drives.enter-the-shared-folder-first").to_owned(),
+            (Some(_), true) => tr!("drives.a-password-is-stored-in").to_owned(),
+            (Some(_), false) => tr!("drives.no-password-stored-it-goes").to_owned(),
         };
         let error = self
             .drive_passwords
@@ -278,7 +266,7 @@ impl MainView {
                         Button::new(("store-drive-password", field_key))
                             .outline()
                             .small()
-                            .label("Store")
+                            .label(tr!("drives.store"))
                             .disabled(credential.is_none())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.store_drive_password(key, window, cx);
@@ -288,8 +276,8 @@ impl MainView {
                         Button::new(("remove-drive-password", field_key))
                             .ghost()
                             .small()
-                            .label("Remove")
-                            .tooltip("Remove the stored password")
+                            .label(tr!("common.remove"))
+                            .tooltip(tr!("drives.remove-the-stored-password"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.remove_drive_password(key, cx);
                             }))

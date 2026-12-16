@@ -12,6 +12,7 @@
 
 use std::{fmt, io};
 
+use netmorph_i18n::tr;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 /// Largest message the service accepts from a client: 1 MiB.
@@ -40,9 +41,9 @@ impl fmt::Display for FrameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(f, "{error}"),
-            Self::Truncated => f.write_str("the connection ended inside a message"),
+            Self::Truncated => f.write_str(tr!("connection.the-connection-ended-inside-a")),
             Self::TooLarge { len, max } => {
-                write!(f, "message of {len} bytes exceeds the limit of {max} bytes")
+                f.write_str(&tr!("connection.message-of-bytes-exceeds-the", len, max))
             }
         }
     }
@@ -163,8 +164,12 @@ pub async fn write_frame<W>(writer: &mut W, content: &[u8]) -> io::Result<()>
 where
     W: AsyncWrite + Unpin + ?Sized,
 {
-    let len = u32::try_from(content.len())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "message too large"))?;
+    let len = u32::try_from(content.len()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            tr!("connection.message-too-large"),
+        )
+    })?;
     let mut frame = Vec::with_capacity(4 + content.len());
     frame.extend_from_slice(&len.to_le_bytes());
     frame.extend_from_slice(content);

@@ -15,6 +15,7 @@
 //!
 //! Design: `docs/workplace.md#setting-default-printer`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -59,18 +60,21 @@ impl DefaultPrinterSetting {
     /// Title of the step, e.g. `Default printer Office printer`.
     pub fn describe(&self) -> String {
         if self.is_managed_by_windows() {
-            "Default printer managed by Windows".to_owned()
+            tr!("default-printer.default-printer-managed-by-windows").to_owned()
         } else {
-            format!("Default printer {}", self.printer.trim())
+            tr!(
+                "default-printer.default-printer",
+                printer = self.printer.trim()
+            )
         }
     }
 
     /// Errors of the setting: a name with control characters.
     pub fn validate(&self) -> Vec<SettingIssue> {
         if self.printer.chars().any(char::is_control) {
-            vec![SettingIssue::error(
-                "the name of the printer contains a control character",
-            )]
+            vec![SettingIssue::error(tr!(
+                "default-printer.the-name-of-the-printer"
+            ))]
         } else {
             Vec::new()
         }
@@ -87,7 +91,7 @@ impl DefaultPrinterSetting {
             .default
             .as_deref()
             .map(Self::printer)
-            .ok_or_else(|| "there is no default printer".to_owned())
+            .ok_or_else(|| tr!("default-printer.there-is-no-default-printer").to_owned())
     }
 }
 
@@ -146,16 +150,21 @@ pub fn apply(setting: &DefaultPrinterSetting, session: &impl PrinterSession) -> 
     }
     let state = match session.read() {
         Ok(state) => state,
-        Err(error) => return StepOutcome::failed(format!("cannot read the printers: {error}")),
+        Err(error) => {
+            return StepOutcome::failed(tr!("default-printer.cannot-read-the-printers", error));
+        }
     };
     if setting.is_managed_by_windows() {
         if state.managed_by_windows {
             return StepOutcome::skipped();
         }
         return match session.set_managed_by_windows(true) {
-            Ok(()) => succeeded("Windows manages the default printer".to_owned()),
-            Err(error) => StepOutcome::failed(format!(
-                "letting Windows manage the default printer failed: {error}"
+            Ok(()) => {
+                succeeded(tr!("default-printer.windows-manages-the-default-printer").to_owned())
+            }
+            Err(error) => StepOutcome::failed(tr!(
+                "default-printer.letting-windows-manage-the-default",
+                error
             )),
         };
     }
@@ -164,29 +173,32 @@ pub fn apply(setting: &DefaultPrinterSetting, session: &impl PrinterSession) -> 
         .iter()
         .find(|installed| same_printer(installed, &setting.printer))
     else {
-        return StepOutcome::failed(format!(
-            "the printer '{}' is not installed for this user",
-            setting.printer.trim()
+        return StepOutcome::failed(tr!(
+            "default-printer.the-printer-is-not-installed",
+            printer = setting.printer.trim()
         ));
     };
     let mut done: Vec<String> = Vec::new();
     let was_managed = state.managed_by_windows;
     if was_managed {
         if let Err(error) = session.set_managed_by_windows(false) {
-            return StepOutcome::failed(format!(
-                "stopping Windows from managing the default printer failed: {error}"
+            return StepOutcome::failed(tr!(
+                "default-printer.stopping-windows-from-managing-the",
+                error
             ));
         }
-        done.push("Windows no longer manages the default printer".to_owned());
+        done.push(tr!("default-printer.windows-no-longer-manages-the").to_owned());
     }
     if was_managed || !state.is_default(printer) {
         if let Err(error) = session.set_default(printer) {
-            done.push(format!(
-                "making {printer} the default printer failed: {error}"
+            done.push(tr!(
+                "default-printer.making-the-default-printer-failed",
+                printer,
+                error
             ));
             return StepOutcome::failed(done.join("; "));
         }
-        done.push(format!("default printer {printer}"));
+        done.push(tr!("default-printer.default-printer-lower", printer));
     }
     if done.is_empty() {
         StepOutcome::skipped()

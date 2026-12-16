@@ -10,7 +10,7 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputGroup};
+use gpui_kit::component::input::InputGroup;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tab::TabBar;
 use gpui_kit::component::tooltip::Tooltip;
@@ -22,9 +22,11 @@ use gpui_kit::{
     div, px,
 };
 use netmorph_core::wifi_profile::{ProfileField, ProfileSecurity};
+use netmorph_i18n::tr;
 use netmorph_ui::{AccessPointKey, DoneKind, ProfileRow, WifiRequest, WifiTab};
 
 use super::MainView;
+use crate::gui::text_input::text_input;
 use crate::gui::wifi_profiles::ProfilesReply;
 
 /// How long the list of access points waits after a connection before it is
@@ -123,7 +125,7 @@ impl MainView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Export".into()),
+            prompt: Some(tr!("common.export").into()),
         });
         cx.spawn(async move |this, cx| {
             // Without a folder the user chose none.
@@ -146,7 +148,7 @@ impl MainView {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Import".into()),
+            prompt: Some(tr!("common.import").into()),
         });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(files))) = chosen.await else {
@@ -220,9 +222,9 @@ impl MainView {
                 })
         });
         let export_tooltip = if profiles.selected_count() == 0 {
-            "Export all profiles as XML files"
+            tr!("wifi-profiles.export-all-profiles-as-xml")
         } else {
-            "Export the selected profiles as XML files"
+            tr!("wifi-profiles.export-the-selected-profiles-as")
         };
         h_flex()
             .w_full()
@@ -232,7 +234,11 @@ impl MainView {
             .items_center()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Wi-Fi"))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr!("common.wi-fi")),
+            )
             .child(self.render_wifi_tabs(cx))
             .children(adapter)
             .child(
@@ -245,7 +251,7 @@ impl MainView {
             .child(
                 Button::new("wifi-profile-new")
                     .small()
-                    .label("New")
+                    .label(tr!("wifi-profiles.new"))
                     .disabled(!profiles.can_create())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.wifi_profiles_mut().new_profile();
@@ -255,7 +261,7 @@ impl MainView {
             .child(
                 Button::new("wifi-profile-edit")
                     .small()
-                    .label("Edit")
+                    .label(tr!("wifi-profiles.edit"))
                     .disabled(!profiles.can_edit())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.wifi_profiles_mut().edit_selected();
@@ -265,7 +271,7 @@ impl MainView {
             .child(
                 Button::new("wifi-profile-delete")
                     .small()
-                    .label("Delete")
+                    .label(tr!("common.delete"))
                     .disabled(!profiles.can_delete() || !idle)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.wifi_profiles_mut().request_delete();
@@ -276,7 +282,7 @@ impl MainView {
                 Button::new("wifi-profile-up")
                     .small()
                     .icon(IconName::ChevronUp)
-                    .tooltip("Prefer the profile: one place up")
+                    .tooltip(tr!("wifi-profiles.prefer-the-profile-one-place"))
                     .disabled(!profiles.can_move(true) || !idle)
                     .on_click(cx.listener(|this, _, _, cx| {
                         let request = this.state.wifi_profiles_mut().move_selected(true);
@@ -287,7 +293,7 @@ impl MainView {
                 Button::new("wifi-profile-down")
                     .small()
                     .icon(IconName::ChevronDown)
-                    .tooltip("One place down")
+                    .tooltip(tr!("wifi-profiles.one-place-down"))
                     .disabled(!profiles.can_move(false) || !idle)
                     .on_click(cx.listener(|this, _, _, cx| {
                         let request = this.state.wifi_profiles_mut().move_selected(false);
@@ -297,15 +303,15 @@ impl MainView {
             .child(
                 Button::new("wifi-profile-import")
                     .small()
-                    .label("Import…")
-                    .tooltip("Add profiles from XML files")
+                    .label(tr!("common.import-dialog"))
+                    .tooltip(tr!("wifi-profiles.add-profiles-from-xml-files"))
                     .disabled(!profiles.can_create() || !idle)
                     .on_click(cx.listener(|this, _, _, cx| this.import_wifi_profiles(cx))),
             )
             .child(
                 Button::new("wifi-profile-export")
                     .small()
-                    .label("Export…")
+                    .label(tr!("common.export-dialog"))
                     .tooltip(export_tooltip)
                     .disabled(profiles.export_names().is_empty() || !idle)
                     .on_click(cx.listener(|this, _, _, cx| this.export_wifi_profiles(cx))),
@@ -314,7 +320,7 @@ impl MainView {
                 Button::new("wifi-profile-connect")
                     .small()
                     .primary()
-                    .label("Connect")
+                    .label(tr!("wifi-profiles.connect"))
                     .disabled(!profiles.can_connect() || !idle)
                     .on_click(cx.listener(|this, _, _, cx| {
                         let request = this.state.wifi_profiles_mut().connect_selected();
@@ -343,11 +349,11 @@ impl MainView {
             .border_b_1()
             .border_color(theme.border)
             .child(heading("#", Some(48.)))
-            .child(heading("Profile", None))
+            .child(heading(tr!("common.profile"), None))
             .child(heading("SSID", None))
-            .child(heading("Security", Some(190.)))
-            .child(heading("Connects", Some(90.)))
-            .child(heading("For", Some(110.)))
+            .child(heading(tr!("common.security"), Some(190.)))
+            .child(heading(tr!("wifi-profiles.connects"), Some(90.)))
+            .child(heading(tr!("wifi-profiles.for"), Some(110.)))
     }
 
     fn render_profile_row(
@@ -383,7 +389,8 @@ impl MainView {
                     .rounded_full()
                     .when(connected, |dot| {
                         dot.bg(theme.success).tooltip(|window, cx| {
-                            Tooltip::new("Connected with this profile").build(window, cx)
+                            Tooltip::new(tr!("wifi-profiles.connected-with-this-profile"))
+                                .build(window, cx)
                         })
                     }),
             )
@@ -452,7 +459,7 @@ impl MainView {
         let entity = cx.entity();
 
         let security = if form.security_is_fixed() {
-            fixed("Set by the profile (802.1X)".to_owned()).into_any_element()
+            fixed(tr!("wifi-profiles.set-by-the-profile-802").to_owned()).into_any_element()
         } else {
             Button::new("wifi-form-security")
                 .label(settings.security.label())
@@ -478,21 +485,21 @@ impl MainView {
             v_flex()
                 .gap_1()
                 .child(label(if settings.security == ProfileSecurity::Wep {
-                    "Key"
+                    tr!("wifi-profiles.key")
                 } else {
-                    "Password"
+                    tr!("common.password")
                 }))
                 .child(
                     InputGroup::new("wifi-form-key")
-                        .input(Input::new(&self.wifi_profile_key_input))
+                        .input(text_input(&self.wifi_profile_key_input))
                         .invalid(form.problem(ProfileField::Key).is_some()),
                 )
-                .when(form.key_placeholder() == "Unchanged", |key| {
+                .when(form.key_placeholder() == tr!("common.unchanged"), |key| {
                     key.child(
                         div()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child("Leave empty to keep the stored one."),
+                            .child(tr!("wifi-profiles.leave-empty-to-keep-the")),
                     )
                 })
                 .children(problem(ProfileField::Key))
@@ -500,24 +507,24 @@ impl MainView {
         let name = if form.is_new() {
             v_flex()
                 .gap_1()
-                .child(label("Network name (SSID)"))
+                .child(label(tr!("wifi-profiles.network-name-ssid")))
                 .child(
                     InputGroup::new("wifi-form-ssid")
-                        .input(Input::new(&self.wifi_profile_ssid_input))
+                        .input(text_input(&self.wifi_profile_ssid_input))
                         .invalid(form.problem(ProfileField::Ssid).is_some()),
                 )
                 .children(problem(ProfileField::Ssid))
-                .child(label("Profile name"))
+                .child(label(tr!("common.profile-name")))
                 .child(
                     InputGroup::new("wifi-form-name")
-                        .input(Input::new(&self.wifi_profile_name_input))
+                        .input(text_input(&self.wifi_profile_name_input))
                         .invalid(form.problem(ProfileField::Name).is_some()),
                 )
                 .children(problem(ProfileField::Name))
         } else {
             v_flex()
                 .gap_1()
-                .child(label("Network name (SSID)"))
+                .child(label(tr!("wifi-profiles.network-name-ssid")))
                 .child(fixed(settings.ssid.clone()))
         };
         let check = |id: &'static str,
@@ -550,18 +557,23 @@ impl MainView {
                 .bg(theme.sidebar)
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(form.title()))
                 .child(name)
-                .child(v_flex().gap_1().child(label("Security")).child(security))
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .child(label(tr!("common.security")))
+                        .child(security),
+                )
                 .children(key)
                 .child(check(
                     "wifi-form-auto",
-                    "Connect automatically when in range",
+                    tr!("wifi-profiles.connect-automatically-when-in-range"),
                     settings.auto_connect,
                     netmorph_ui::ProfileForm::set_auto_connect,
                     cx,
                 ))
                 .child(check(
                     "wifi-form-hidden",
-                    "Connect even if the network hides its name",
+                    tr!("wifi-profiles.connect-even-if-the-network"),
                     settings.hidden,
                     netmorph_ui::ProfileForm::set_hidden,
                     cx,
@@ -569,7 +581,7 @@ impl MainView {
                 .when(form.is_new(), |panel| {
                     panel.child(check(
                         "wifi-form-all-users",
-                        "For all users of this computer",
+                        tr!("wifi-profiles.for-all-users-of-this"),
                         form.all_users(),
                         netmorph_ui::ProfileForm::set_all_users,
                         cx,
@@ -579,12 +591,14 @@ impl MainView {
                     h_flex()
                         .gap_2()
                         .justify_end()
-                        .child(Button::new("wifi-form-cancel").label("Cancel").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.state.wifi_profiles_mut().close_form();
-                                cx.notify();
-                            }),
-                        ))
+                        .child(
+                            Button::new("wifi-form-cancel")
+                                .label(tr!("common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.wifi_profiles_mut().close_form();
+                                    cx.notify();
+                                })),
+                        )
                         .child(
                             Button::new("wifi-form-save")
                                 .primary()
@@ -620,7 +634,7 @@ impl MainView {
                     .child(
                         Button::new("wifi-question-no")
                             .small()
-                            .label("Cancel")
+                            .label(tr!("common.cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.state.wifi_profiles_mut().answer(false);
                                 cx.notify();

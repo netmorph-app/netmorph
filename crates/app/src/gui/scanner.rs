@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use async_channel::{Receiver, Sender};
 use netmorph_core::oui::Vendors;
 use netmorph_core::scanner::{ScanEnding, ScanEvent, ScanRequest};
+use netmorph_i18n::tr;
 use netmorph_platform::scanner::SystemProber;
 
 /// Least time between two batches of events, so that a scan of many
@@ -66,13 +67,19 @@ pub fn spawn() -> (ScannerWorker, Receiver<ScannerReply>) {
             move || run_scans(&scan_queue, &stop, &replies)
         });
     if let Err(error) = spawned {
-        eprintln!("netmorph-app: cannot start the scanner thread: {error}");
+        eprintln!(
+            "netmorph-app: {}",
+            tr!("scanner.cannot-start-the-scanner-thread", error)
+        );
     }
     let spawned = std::thread::Builder::new()
         .name("netmorph-vendors".to_owned())
         .spawn(move || run_vendor_jobs(&vendor_queue, &reply_sender));
     if let Err(error) = spawned {
-        eprintln!("netmorph-app: cannot start the vendor thread: {error}");
+        eprintln!(
+            "netmorph-app: {}",
+            tr!("scanner.cannot-start-the-vendor-thread", error)
+        );
     }
     (
         ScannerWorker {

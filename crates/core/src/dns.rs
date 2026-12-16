@@ -18,6 +18,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -35,32 +36,35 @@ pub const MAX_LABEL_LEN: usize = 63;
 /// all. International names are written in their ASCII form (`xn--…`).
 pub fn check_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
-        return Err("the name is empty".to_owned());
+        return Err(tr!("dns.the-name-is-empty").to_owned());
     }
     if name.len() > MAX_NAME_LEN {
-        return Err(format!("{name} is longer than {MAX_NAME_LEN} characters"));
+        return Err(tr!(
+            "dns.is-longer-than-characters",
+            name,
+            max_name_len = MAX_NAME_LEN
+        ));
     }
     for label in name.split('.') {
         if label.is_empty() {
-            return Err(format!("{name} has an empty part between dots"));
+            return Err(tr!("dns.has-an-empty-part-between", name));
         }
         if label.len() > MAX_LABEL_LEN {
-            return Err(format!(
-                "{name}: the part {label} is longer than {MAX_LABEL_LEN} characters"
+            return Err(tr!(
+                "dns.the-part-is-longer-than",
+                name,
+                label,
+                max_label_len = MAX_LABEL_LEN
             ));
         }
         if let Some(bad) = label
             .chars()
             .find(|c| !(c.is_ascii_alphanumeric() || *c == '-' || *c == '_'))
         {
-            return Err(format!(
-                "{name} contains '{bad}', only letters, digits, '-' and '_' are allowed"
-            ));
+            return Err(tr!("dns.contains-only-letters-digits-and", name, bad));
         }
         if label.starts_with('-') || label.ends_with('-') {
-            return Err(format!(
-                "{name}: the part {label} starts or ends with a hyphen"
-            ));
+            return Err(tr!("dns.the-part-starts-or-ends", name, label));
         }
     }
     Ok(())
@@ -83,11 +87,19 @@ pub fn same_name(a: &str, b: &str) -> bool {
 
 /// A suffix for messages: the name, or `none` if it is empty.
 fn shown(suffix: &str) -> &str {
-    if suffix.is_empty() { "none" } else { suffix }
+    if suffix.is_empty() {
+        tr!("common.none")
+    } else {
+        suffix
+    }
 }
 
 fn on_off(on: bool) -> &'static str {
-    if on { "on" } else { "off" }
+    if on {
+        tr!("common.on-lower")
+    } else {
+        tr!("common.off-lower")
+    }
 }
 
 const fn yes() -> bool {
@@ -137,10 +149,10 @@ impl Default for DnsSuffixSetting {
 impl DnsSuffixSetting {
     /// Title of the step, e.g. `DNS suffix plant.example, registration on`.
     pub fn describe(&self) -> String {
-        format!(
-            "DNS suffix {}, registration {}",
-            shown(&self.suffix),
-            on_off(self.register_addresses)
+        tr!(
+            "dns.dns-suffix-registration",
+            suffix = shown(&self.suffix),
+            state = on_off(self.register_addresses)
         )
     }
 
@@ -148,12 +160,12 @@ impl DnsSuffixSetting {
     pub fn validate(&self) -> Vec<SettingIssue> {
         let mut issues = Vec::new();
         if let Err(error) = check_suffix(&self.suffix) {
-            issues.push(SettingIssue::error(format!("DNS suffix: {error}")));
+            issues.push(SettingIssue::error(tr!("dns.suffix-error", error)));
         }
         if self.use_suffix_when_registering && !self.register_addresses {
-            issues.push(SettingIssue::warning(
-                "using the suffix when registering has no effect while registration is off",
-            ));
+            issues.push(SettingIssue::warning(tr!(
+                "dns.using-the-suffix-when-registering"
+            )));
         }
         issues
     }
@@ -166,7 +178,7 @@ impl DnsSuffixSetting {
             use_suffix_when_registering: state.use_suffix_when_registering,
         };
         if let Err(error) = check_suffix(&setting.suffix) {
-            return Err(format!("the DNS suffix cannot be captured: {error}"));
+            return Err(tr!("dns.the-dns-suffix-cannot-be", error));
         }
         Ok((setting, Vec::new()))
     }
@@ -218,13 +230,13 @@ impl DnsSuffixChanges {
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         if let Some(suffix) = &self.suffix {
-            parts.push(format!("DNS suffix {}", shown(suffix)));
+            parts.push(tr!("dns.suffix", suffix = shown(suffix)));
         }
         if let Some(on) = self.register_addresses {
-            parts.push(format!("registration {}", on_off(on)));
+            parts.push(tr!("dns.registration", on = on_off(on)));
         }
         if let Some(on) = self.use_suffix_when_registering {
-            parts.push(format!("registration with suffix {}", on_off(on)));
+            parts.push(tr!("dns.registration-with-suffix", on = on_off(on)));
         }
         parts.join("; ")
     }
@@ -245,7 +257,7 @@ pub fn apply_suffix(
     interface: &impl DnsSuffixInterface,
 ) -> StepOutcome {
     apply_changes(
-        "the DNS suffix",
+        tr!("dns.the-dns-suffix"),
         setting.validate(),
         || interface.read(),
         |state| {
@@ -287,21 +299,21 @@ pub struct PrimaryDnsSuffixSetting {
 impl PrimaryDnsSuffixSetting {
     /// Title of the step, e.g. `Primary DNS suffix corp.example`.
     pub fn describe(&self) -> String {
-        format!("Primary DNS suffix {}", shown(&self.suffix))
+        tr!("dns.primary-suffix", suffix = shown(&self.suffix))
     }
 
     /// Errors of the setting.
     pub fn validate(&self) -> Vec<SettingIssue> {
         match check_suffix(&self.suffix) {
             Ok(()) => Vec::new(),
-            Err(error) => vec![SettingIssue::error(format!("primary DNS suffix: {error}"))],
+            Err(error) => vec![SettingIssue::error(tr!("dns.primary-suffix-error", error))],
         }
     }
 
     /// The setting for the state of the computer.
     pub fn from_state(state: &SystemDnsState) -> Result<(Self, Vec<String>), String> {
         check_suffix(&state.primary_suffix)
-            .map_err(|error| format!("the primary DNS suffix cannot be captured: {error}"))?;
+            .map_err(|error| tr!("dns.the-primary-dns-suffix-cannot", error))?;
         Ok((
             Self {
                 suffix: state.primary_suffix.clone(),
@@ -335,9 +347,9 @@ impl DnsSearchListSetting {
     /// Title of the step, e.g. `DNS search list plant.example +1`.
     pub fn describe(&self) -> String {
         match self.suffixes.as_slice() {
-            [] => "DNS search list from the suffixes".to_owned(),
-            [first] => format!("DNS search list {first}"),
-            [first, rest @ ..] => format!("DNS search list {first} +{}", rest.len()),
+            [] => tr!("dns.dns-search-list-from-the").to_owned(),
+            [first] => tr!("dns.search-list-first", first),
+            [first, rest @ ..] => tr!("dns.search-list-first-and-more", first, count = rest.len()),
         }
     }
 
@@ -346,7 +358,7 @@ impl DnsSearchListSetting {
         let mut issues = Vec::new();
         for suffix in &self.suffixes {
             if let Err(error) = check_name(suffix) {
-                issues.push(SettingIssue::error(format!("DNS search list: {error}")));
+                issues.push(SettingIssue::error(tr!("dns.search-list-error", error)));
             }
         }
         for (index, suffix) in self.suffixes.iter().enumerate() {
@@ -356,8 +368,9 @@ impl DnsSearchListSetting {
                 .iter()
                 .any(|other| same_name(other, suffix));
             if first && later_twice {
-                issues.push(SettingIssue::error(format!(
-                    "DNS search list: {suffix} is listed twice"
+                issues.push(SettingIssue::error(tr!(
+                    "dns.dns-search-list-is-listed",
+                    suffix
                 )));
             }
         }
@@ -371,11 +384,9 @@ impl DnsSearchListSetting {
         let mut dropped = Vec::new();
         for suffix in &state.search_list {
             if let Err(error) = check_name(suffix) {
-                dropped.push(format!("search list entry left out: {error}"));
+                dropped.push(tr!("dns.search-list-entry-left-out", error));
             } else if suffixes.iter().any(|known| same_name(known, suffix)) {
-                dropped.push(format!(
-                    "{suffix} listed twice in the search list, second left out"
-                ));
+                dropped.push(tr!("dns.listed-twice-in-the-search", suffix));
             } else {
                 suffixes.push(suffix.clone());
             }
@@ -419,14 +430,14 @@ pub fn apply_primary_suffix(
     dns: &impl SystemDns,
 ) -> StepOutcome {
     apply_changes(
-        "the primary DNS suffix",
+        tr!("dns.the-primary-dns-suffix"),
         setting.validate(),
         || dns.read(),
         |state| {
             let warnings = match &state.domain {
-                Some(domain) if !same_name(domain, &setting.suffix) => vec![format!(
-                    "the computer is a member of the domain {domain}; another primary DNS suffix can disturb name resolution and registration in the domain"
-                )],
+                Some(domain) if !same_name(domain, &setting.suffix) => {
+                    vec![tr!("dns.the-computer-is-a-member", domain)]
+                }
                 _ => Vec::new(),
             };
             Plan {
@@ -440,11 +451,11 @@ pub fn apply_primary_suffix(
             let effective = dns.read().map(|state| state.primary_suffix);
             let warnings = match effective {
                 Ok(effective) if same_name(&effective, suffix) => Vec::new(),
-                Ok(_) => vec!["Windows uses the new suffix after a restart".to_owned()],
-                Err(error) => vec![format!("cannot read the suffix back: {error}")],
+                Ok(_) => vec![tr!("dns.windows-uses-the-new-suffix").to_owned()],
+                Err(error) => vec![tr!("dns.cannot-read-the-suffix-back", error)],
             };
             Ok(Written {
-                summary: format!("primary DNS suffix {}", shown(suffix)),
+                summary: tr!("dns.primary-suffix-lower", suffix = shown(suffix)),
                 warnings,
             })
         },
@@ -455,7 +466,7 @@ pub fn apply_primary_suffix(
 /// compared without regard to case, in order.
 pub fn apply_search_list(setting: &DnsSearchListSetting, dns: &impl SystemDns) -> StepOutcome {
     apply_changes(
-        "the DNS search list",
+        tr!("dns.the-dns-search-list"),
         setting.validate(),
         || dns.read(),
         |state| {
@@ -474,9 +485,8 @@ pub fn apply_search_list(setting: &DnsSearchListSetting, dns: &impl SystemDns) -
             dns.set_search_list(suffixes)?;
             Ok(Written {
                 summary: match suffixes.as_slice() {
-                    [] => "DNS search list from the primary and connection-specific suffixes"
-                        .to_owned(),
-                    suffixes => format!("DNS search list {}", suffixes.join(", ")),
+                    [] => tr!("dns.dns-search-list-from-the-primary").to_owned(),
+                    suffixes => tr!("dns.search-list-suffixes", suffixes = suffixes.join(", ")),
                 },
                 warnings: Vec::new(),
             })

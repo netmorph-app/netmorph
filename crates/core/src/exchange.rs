@@ -24,6 +24,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::Path;
 
+use netmorph_i18n::tr;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -71,12 +72,9 @@ pub enum ReadError {
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotNetmorph => f.write_str("the file holds no profiles of netmorph"),
-            Self::Encrypted => f.write_str(
-                "the file is an encrypted profile file of netmorph, only the service of the \
-                 computer it comes from can read it",
-            ),
-            Self::Unreadable(error) => write!(f, "the file cannot be read: {error}"),
+            Self::NotNetmorph => f.write_str(tr!("exchange.the-file-holds-no-profiles")),
+            Self::Encrypted => f.write_str(tr!("exchange.the-file-is-an-encrypted")),
+            Self::Unreadable(error) => f.write_str(&tr!("common.the-file-cannot-be-read", error)),
         }
     }
 }
@@ -171,15 +169,15 @@ pub fn read(bytes: &[u8]) -> Result<ProfileDocument, ReadError> {
 /// is a text for the user.
 pub fn read_file(path: &Path) -> Result<ProfileDocument, String> {
     let size = fs::metadata(path)
-        .map_err(|error| format!("the file cannot be read: {error}"))?
+        .map_err(|error| tr!("common.the-file-cannot-be-read", error))?
         .len();
     if size > MAX_FILE_SIZE {
-        return Err(format!(
-            "the file is larger than {} MB",
-            MAX_FILE_SIZE / (1024 * 1024)
+        return Err(tr!(
+            "exchange.the-file-is-larger-than",
+            max_file_size = MAX_FILE_SIZE / (1024 * 1024)
         ));
     }
-    let bytes = fs::read(path).map_err(|error| format!("the file cannot be read: {error}"))?;
+    let bytes = fs::read(path).map_err(|error| tr!("common.the-file-cannot-be-read", error))?;
     read(&bytes).map_err(|error| error.to_string())
 }
 
@@ -239,9 +237,9 @@ impl fmt::Display for Conflict {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} '{}'", self.kind, self.name)?;
         if self.place.is_empty() {
-            f.write_str(" on the top level")
+            f.write_str(tr!("exchange.on-the-top-level"))
         } else {
-            write!(f, " in '{}'", self.place.join(" / "))
+            f.write_str(&tr!("exchange.in-group", place = self.place.join(" / ")))
         }
     }
 }
@@ -294,7 +292,7 @@ impl fmt::Display for MergeError {
         match self {
             Self::Tree(error) => error.fmt(f),
             Self::Undecided(conflict) => {
-                write!(f, "{conflict} exists already and nothing says what to do")
+                f.write_str(&tr!("exchange.exists-already-and-nothing-says", conflict))
             }
             Self::Invalid(error) => error.fmt(f),
         }
@@ -332,23 +330,24 @@ impl Merged {
         let mut parts = Vec::new();
         let added = self.added.len();
         if added > 0 || (self.replaced.is_empty() && self.added_groups == 0) {
-            parts.push(format!(
-                "{added} profile{} added",
-                if added == 1 { "" } else { "s" }
-            ));
+            parts.push(if added == 1 {
+                tr!("exchange.1-profile-added").to_owned()
+            } else {
+                tr!("exchange.profiles-added", count = added)
+            });
         }
         if self.added_groups > 0 {
-            parts.push(format!(
-                "{} group{} added",
-                self.added_groups,
-                if self.added_groups == 1 { "" } else { "s" }
-            ));
+            parts.push(if self.added_groups == 1 {
+                tr!("exchange.1-group-added").to_owned()
+            } else {
+                tr!("exchange.groups-added", count = self.added_groups)
+            });
         }
         if !self.replaced.is_empty() {
-            parts.push(format!("{} replaced", self.replaced.len()));
+            parts.push(tr!("exchange.replaced", count = self.replaced.len()));
         }
         if self.skipped > 0 {
-            parts.push(format!("{} skipped", self.skipped));
+            parts.push(tr!("exchange.skipped", skipped = self.skipped));
         }
         parts.join(", ")
     }

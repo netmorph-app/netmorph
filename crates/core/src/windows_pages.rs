@@ -4,6 +4,8 @@
 //! Pages of the Windows settings that the menu "Windows settings" opens.
 //! Details in `docs/tools.md#windows-settings`.
 
+use netmorph_i18n::tr;
+
 /// A page of the Windows settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WindowsPage {
@@ -41,11 +43,11 @@ impl WindowsPage {
     /// Text of the menu entry.
     pub fn label(self) -> &'static str {
         match self {
-            Self::NetworkConnections => "Network connections",
-            Self::NetworkSettings => "Network settings",
-            Self::Firewall => "Firewall",
-            Self::DeviceManager => "Device Manager",
-            Self::Proxy => "Proxy settings",
+            Self::NetworkConnections => tr!("windows-pages.network-connections"),
+            Self::NetworkSettings => tr!("windows-pages.network-settings"),
+            Self::Firewall => tr!("windows-pages.firewall"),
+            Self::DeviceManager => tr!("windows-pages.device-manager"),
+            Self::Proxy => tr!("windows-pages.proxy-settings"),
         }
     }
 
@@ -78,7 +80,7 @@ impl WindowsPage {
 
     /// Message for a page that did not open.
     pub fn failure(self, reason: &str) -> String {
-        format!("\"{}\" was not opened: {reason}", self.label())
+        tr!("windows-pages.was-not-opened", value = self.label(), reason)
     }
 }
 

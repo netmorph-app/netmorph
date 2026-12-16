@@ -17,6 +17,7 @@ use async_channel::{Receiver, Sender};
 use netmorph_core::central::items_below;
 use netmorph_core::profile::{ItemId, Profile};
 use netmorph_core::statistics::Statistics;
+use netmorph_i18n::tr;
 use netmorph_platform::client::{
     ActivationCallbacks, ServiceConnection, UserSettings, import_args, read_document, read_rules,
 };
@@ -395,7 +396,7 @@ fn read_data(profiles: &Profiles) -> Result<ProfileData, String> {
     let central = profiles
         .central
         .iter()
-        .map(|id| id.parse().map_err(|_| format!("'{id}' is not an ID")))
+        .map(|id| id.parse().map_err(|_| tr!("service.is-not-an-id", id)))
         .collect::<Result<_, _>>()?;
     Ok(ProfileData {
         central: items_below(&document, &central),
@@ -407,7 +408,7 @@ fn read_data(profiles: &Profiles) -> Result<ProfileData, String> {
 fn to_map(content: serde_json::Result<Value>) -> Result<Map<String, Value>, String> {
     match content.map_err(|e| e.to_string())? {
         Value::Object(content) => Ok(content),
-        _ => Err("the content is no JSON object".to_owned()),
+        _ => Err(tr!("service.the-content-is-no-json").to_owned()),
     }
 }
 
@@ -501,7 +502,7 @@ async fn activate(
 
 fn describe(error: &io::Error) -> String {
     if error.raw_os_error() == Some(ERROR_CANCELLED) {
-        "the administrator prompt was declined.".to_owned()
+        tr!("service.the-administrator-prompt-was-declined").to_owned()
     } else {
         error.to_string()
     }

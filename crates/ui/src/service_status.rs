@@ -3,6 +3,7 @@
 
 //! What the user interface knows about the service, and the hint it shows.
 
+use netmorph_i18n::tr;
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::message::StoreState;
 
@@ -49,8 +50,8 @@ impl ServiceAction {
     /// Text of the button.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Start => "Start service",
-            Self::Retry => "Retry",
+            Self::Start => tr!("service-status.start-service"),
+            Self::Retry => tr!("common.retry"),
         }
     }
 }
@@ -76,12 +77,12 @@ impl ServiceStatus {
                 StoreState::Loaded { .. } => None,
                 StoreState::Unreadable { reason } => hint(
                     HintKind::Warning,
-                    format!("The profile file cannot be read. It is kept unchanged. {reason}"),
+                    tr!("service-status.the-profile-file-cannot-be", reason),
                     None,
                 ),
                 StoreState::Unavailable { reason } => hint(
                     HintKind::Warning,
-                    format!("The service cannot use its data folder. {reason}"),
+                    tr!("service-status.the-service-cannot-use-its", reason),
                     None,
                 ),
             },
@@ -96,12 +97,12 @@ impl ServiceStatus {
             ),
             Self::Starting => hint(
                 HintKind::Info,
-                "Starting the netmorph service…".to_owned(),
+                tr!("service-status.starting-the-netmorph-service").to_owned(),
                 None,
             ),
             Self::StartFailed(reason) => hint(
                 HintKind::Error,
-                format!("The netmorph service was not started: {reason}"),
+                tr!("service-status.the-netmorph-service-was-not", reason),
                 Some(ServiceAction::Start),
             ),
         }

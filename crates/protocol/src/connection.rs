@@ -16,6 +16,7 @@ use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::{fmt, io};
 
+use netmorph_i18n::{Language, tr};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -62,7 +63,7 @@ impl Callbacks for NoCallbacks {
     async fn run_user_step(&mut self, _: UserStep) -> UserStepResult {
         UserStepResult {
             status: StepStatus::Warning,
-            message: Some("the client does not run user steps".to_owned()),
+            message: Some(tr!("connection.the-client-does-not-run").to_owned()),
         }
     }
 }
@@ -131,8 +132,10 @@ where
                     outcome,
                 } => {
                     if answered != id {
-                        return Err(CallError::Protocol(format!(
-                            "response to request {answered} instead of {id}"
+                        return Err(CallError::Protocol(tr!(
+                            "connection.response-to-request-instead-of",
+                            answered,
+                            id
                         )));
                     }
                     return match outcome {
@@ -394,7 +397,10 @@ where
 }
 
 fn unexpected(response: &Response) -> CallError {
-    CallError::Protocol(format!("unexpected response {response:?}"))
+    CallError::Protocol(tr!(
+        "connection.unexpected-response",
+        response = format_args!("{:?}", response)
+    ))
 }
 
 async fn client_handshake<S>(stream: &mut S) -> Result<ServiceHello, ServiceUnavailable>
@@ -402,23 +408,23 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let failed = |error: io::Error| ServiceUnavailable::Failed(error.to_string());
-    stream
-        .write_all(&ClientHello::current().encode())
-        .await
-        .map_err(failed)?;
+    let mut hello = ClientHello::current().encode().to_vec();
+    hello.push(netmorph_i18n::language() as u8);
+    stream.write_all(&hello).await.map_err(failed)?;
     stream.flush().await.map_err(failed)?;
     let mut answer = [0; ServiceHello::LEN];
     match stream.read_exact(&mut answer).await {
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
             return Err(ServiceUnavailable::Failed(
-                "the service closed the connection during the handshake".to_owned(),
+                tr!("connection.the-service-closed-during-the-handshake").to_owned(),
             ));
         }
         Err(error) => return Err(failed(error)),
     }
-    ServiceHello::decode(answer)
-        .ok_or_else(|| ServiceUnavailable::Failed("unexpected answer to the handshake".to_owned()))
+    ServiceHello::decode(answer).ok_or_else(|| {
+        ServiceUnavailable::Failed(tr!("connection.unexpected-answer-to-the-handshake").to_owned())
+    })
 }
 
 /// Why a call failed.
@@ -438,9 +444,14 @@ impl fmt::Display for CallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Fault(fault) => write!(f, "{fault}"),
-            Self::Closed => f.write_str("the service closed the connection"),
-            Self::Io(error) => write!(f, "connection to the service failed: {error}"),
-            Self::Protocol(reason) => write!(f, "unexpected message from the service: {reason}"),
+            Self::Closed => f.write_str(tr!("connection.the-service-closed-the-connection")),
+            Self::Io(error) => {
+                f.write_str(&tr!("connection.connection-to-the-service-failed", error))
+            }
+            Self::Protocol(reason) => f.write_str(&tr!(
+                "connection.unexpected-message-from-the-service",
+                reason
+            )),
         }
     }
 }
@@ -485,14 +496,14 @@ pub enum AcceptError {
 impl fmt::Display for AcceptError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TimedOut => f.write_str("no handshake in time"),
-            Self::NotAHandshake => f.write_str("the client did not send a handshake"),
-            Self::ProtocolMismatch { client_version } => write!(
-                f,
-                "client uses protocol version {client_version}, the service {}",
-                crate::PROTOCOL_VERSION
-            ),
-            Self::Rejected(reason) => write!(f, "caller not identified: {reason}"),
+            Self::TimedOut => f.write_str(tr!("connection.no-handshake-in-time")),
+            Self::NotAHandshake => f.write_str(tr!("connection.the-client-did-not-send")),
+            Self::ProtocolMismatch { client_version } => f.write_str(&tr!(
+                "connection.client-uses-protocol-version-the",
+                client_version,
+                protocol_version = crate::PROTOCOL_VERSION
+            )),
+            Self::Rejected(reason) => f.write_str(&tr!("connection.caller-not-identified", reason)),
             Self::Io(error) => write!(f, "{error}"),
         }
     }
@@ -505,24 +516,17 @@ impl std::error::Error for AcceptError {}
 /// Reads the hello of the client, then calls `identify` to find out who is
 /// calling. `identify` runs after the first read, as Windows requires before
 /// impersonating a pipe client. Only if both succeed is the connection
-/// accepted.
+/// accepted. Returns the result of `identify` and the language of the client.
 pub async fn accept<S, T, E>(
     stream: &mut S,
     identify: impl FnOnce(&S) -> Result<T, E>,
-) -> Result<T, AcceptError>
+) -> Result<(T, Language), AcceptError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     E: fmt::Display,
 {
     let mut bytes = [0; ClientHello::LEN];
-    match timeout(HANDSHAKE_TIMEOUT, stream.read_exact(&mut bytes)).await {
-        Err(_) => return Err(AcceptError::TimedOut),
-        Ok(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
-            return Err(AcceptError::NotAHandshake);
-        }
-        Ok(Err(error)) => return Err(AcceptError::Io(error)),
-        Ok(Ok(_)) => {}
-    }
+    read_hello(stream, &mut bytes).await?;
     let hello = ClientHello::decode(bytes).ok_or(AcceptError::NotAHandshake)?;
     if !crate::is_compatible(hello.version) {
         answer(stream, HandshakeStatus::ProtocolMismatch).await?;
@@ -530,15 +534,31 @@ where
             client_version: hello.version,
         });
     }
+    let mut language = [0];
+    read_hello(stream, &mut language).await?;
     match identify(stream) {
         Ok(caller) => {
             answer(stream, HandshakeStatus::Accepted).await?;
-            Ok(caller)
+            Ok((caller, Language::from_byte(language[0])))
         }
         Err(error) => {
             answer(stream, HandshakeStatus::Rejected).await?;
             Err(AcceptError::Rejected(error.to_string()))
         }
+    }
+}
+
+async fn read_hello<S>(stream: &mut S, bytes: &mut [u8]) -> Result<(), AcceptError>
+where
+    S: AsyncRead + Unpin,
+{
+    match timeout(HANDSHAKE_TIMEOUT, stream.read_exact(bytes)).await {
+        Err(_) => Err(AcceptError::TimedOut),
+        Ok(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
+            Err(AcceptError::NotAHandshake)
+        }
+        Ok(Err(error)) => Err(AcceptError::Io(error)),
+        Ok(Ok(_)) => Ok(()),
     }
 }
 
@@ -588,7 +608,7 @@ pub enum CallbackError {
 impl fmt::Display for CallbackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Closed => f.write_str("the client closed the connection"),
+            Self::Closed => f.write_str(tr!("connection.the-client-closed-the-connection")),
             Self::Fault(fault) => write!(f, "{fault}"),
         }
     }
@@ -666,7 +686,7 @@ impl fmt::Display for ServeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Frame(error) => write!(f, "{error}"),
-            Self::Malformed(error) => write!(f, "invalid message: {error}"),
+            Self::Malformed(error) => f.write_str(&tr!("connection.invalid-message", error)),
             Self::Io(error) => write!(f, "{error}"),
         }
     }
@@ -746,7 +766,7 @@ where
                                 id,
                                 outcome: Outcome::Error(Fault::new(
                                     FaultCode::Busy,
-                                    format!("the connection is busy with request {}", running.id),
+                                    tr!("connection.the-connection-is-busy-with", id = running.id),
                                 )),
                             });
                         } else {
@@ -922,6 +942,14 @@ mod tests {
         }
     }
 
+    async fn write_hello(client: &mut DuplexStream, language: Language) {
+        client
+            .write_all(&ClientHello::current().encode())
+            .await
+            .unwrap();
+        client.write_all(&[language as u8]).await.unwrap();
+    }
+
     #[derive(Default)]
     struct Recorder(Vec<String>);
 
@@ -946,7 +974,7 @@ mod tests {
     }
 
     async fn run_service<H: Handler>(mut stream: DuplexStream, handler: impl FnOnce(Caller) -> H) {
-        let caller = accept(&mut stream, |_| Ok::<_, String>(caller()))
+        let (caller, _) = accept(&mut stream, |_| Ok::<_, String>(caller()))
             .await
             .unwrap();
         serve(&mut stream, &handler(caller)).await.unwrap();
@@ -1036,10 +1064,7 @@ mod tests {
                 .unwrap();
             serve(&mut service, &handler).await
         });
-        client
-            .write_all(&ClientHello::current().encode())
-            .await
-            .unwrap();
+        write_hello(&mut client, Language::English).await;
         let mut answer = [0; ServiceHello::LEN];
         client.read_exact(&mut answer).await.unwrap();
         let request = ClientMessage::Request {
@@ -1060,10 +1085,7 @@ mod tests {
     async fn second_request_meanwhile_is_busy() {
         let (mut client, service) = duplex(4096);
         tokio::spawn(run_service(service, |_| ActivationHandler::new(true)));
-        client
-            .write_all(&ClientHello::current().encode())
-            .await
-            .unwrap();
+        write_hello(&mut client, Language::English).await;
         let mut answer = [0; ServiceHello::LEN];
         client.read_exact(&mut answer).await.unwrap();
         for id in [1, 2] {
@@ -1127,6 +1149,19 @@ mod tests {
             service.await.unwrap(),
             Err(AcceptError::Rejected(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn service_learns_the_language_of_the_client() {
+        for language in Language::ALL {
+            let (client, mut service) = duplex(1024);
+            let (connection, accepted) = tokio::join!(
+                netmorph_i18n::scope(language, Connection::open(client)),
+                accept(&mut service, |_| Ok::<_, String>(())),
+            );
+            connection.unwrap();
+            assert_eq!(accepted.unwrap(), ((), language));
+        }
     }
 
     #[tokio::test]
@@ -1205,10 +1240,7 @@ mod tests {
                 .unwrap();
             serve(&mut service, &InfoHandler(caller())).await
         });
-        client
-            .write_all(&ClientHello::current().encode())
-            .await
-            .unwrap();
+        write_hello(&mut client, Language::English).await;
         let mut answer = [0; ServiceHello::LEN];
         client.read_exact(&mut answer).await.unwrap();
         frame::write_frame(

@@ -11,6 +11,8 @@
 use std::collections::HashSet;
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 use crate::profile::{ItemId, Profile, ProfileDocument, ProfileGroup};
 
 /// Why a change to the tree was refused.
@@ -31,20 +33,12 @@ pub enum TreeError {
 impl fmt::Display for TreeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::GroupNotFound(id) => write!(f, "no group with ID {id}"),
-            Self::ItemNotFound(id) => write!(f, "no group or profile with ID {id}"),
-            Self::IdInUse(id) => write!(f, "the ID {id} is in use already"),
-            Self::IntoItself(id) => {
-                write!(
-                    f,
-                    "group {id} cannot be moved into itself or its own groups"
-                )
-            }
+            Self::GroupNotFound(id) => f.write_str(&tr!("tree.no-group-with-id", id)),
+            Self::ItemNotFound(id) => f.write_str(&tr!("tree.no-group-or-profile-with", id)),
+            Self::IdInUse(id) => f.write_str(&tr!("tree.the-id-is-in-use", id)),
+            Self::IntoItself(id) => f.write_str(&tr!("tree.group-cannot-be-moved-into", id)),
             Self::BeforeMovedItem(id) => {
-                write!(
-                    f,
-                    "items cannot be placed before {id}, which is moved itself"
-                )
+                f.write_str(&tr!("tree.items-cannot-be-placed-before", id))
             }
         }
     }

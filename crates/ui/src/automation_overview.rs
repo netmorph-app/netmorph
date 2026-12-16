@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use netmorph_core::automation::{self, Facts, Standing, Verdict};
 use netmorph_core::log::{self, Level, LogEntry};
 use netmorph_core::profile::{ItemId, ProfileDocument};
+use netmorph_i18n::tr;
 
 use crate::automation::{AutomationInputs, AutomationRunner, Phase};
 
@@ -93,15 +94,15 @@ pub struct AutomationOverview {
 
 fn quoted(document: &ProfileDocument, id: ItemId) -> String {
     document.find_profile(id).map_or_else(
-        || "a deleted profile".to_owned(),
+        || tr!("common.a-deleted-profile").to_owned(),
         |profile| format!("\"{}\"", profile.name),
     )
 }
 
 fn seconds_text(seconds: u64) -> String {
     match seconds {
-        0 => "now".to_owned(),
-        seconds => format!("in {seconds} s"),
+        0 => tr!("automation-overview.now").to_owned(),
+        seconds => tr!("automation-overview.in-s", seconds),
     }
 }
 
@@ -113,7 +114,7 @@ impl AutomationRunner {
         let Some(document) = inputs.document else {
             return AutomationOverview {
                 on,
-                headline: "The profiles have not been read yet.".to_owned(),
+                headline: tr!("automation-overview.the-profiles-have-not-been").to_owned(),
                 ..AutomationOverview::default()
             };
         };
@@ -167,26 +168,47 @@ fn row(
     phase: &Phase,
 ) -> AutomationRow {
     let (light, state, note) = match standing {
-        Standing::Off if automation.conditions.is_empty() => {
-            (Light::Irrelevant, "No conditions", None)
-        }
-        Standing::Off => (Light::Irrelevant, "Switched off for this profile", None),
-        Standing::Chosen => (Light::Met, "Conditions met", chosen_note(id, phase)),
+        Standing::Off if automation.conditions.is_empty() => (
+            Light::Irrelevant,
+            tr!("automation-overview.no-conditions"),
+            None,
+        ),
+        Standing::Off => (
+            Light::Irrelevant,
+            tr!("automation-overview.switched-off-for-this-profile"),
+            None,
+        ),
+        Standing::Chosen => (
+            Light::Met,
+            tr!("automation-overview.conditions-met"),
+            chosen_note(id, phase),
+        ),
         Standing::Outranked(first) => (
             Light::Irrelevant,
-            "Conditions met",
-            Some(format!("{} above comes first", quoted(document, first))),
+            tr!("automation-overview.conditions-met"),
+            Some(tr!(
+                "automation-overview.above-comes-first",
+                first = quoted(document, first)
+            )),
         ),
         Standing::Waiting(first) => (
             Light::Unknown,
-            "Conditions met",
-            Some(format!(
-                "Waits for {} above, which cannot be checked yet",
-                quoted(document, first)
+            tr!("automation-overview.conditions-met"),
+            Some(tr!(
+                "automation-overview.waits-for-above-which-cannot",
+                first = quoted(document, first)
             )),
         ),
-        Standing::NotMet => (Light::NotMet, "Conditions not met", None),
-        Standing::Unknown => (Light::Unknown, "Cannot be checked yet", None),
+        Standing::NotMet => (
+            Light::NotMet,
+            tr!("automation-overview.conditions-not-met"),
+            None,
+        ),
+        Standing::Unknown => (
+            Light::Unknown,
+            tr!("automation-overview.cannot-be-checked-yet"),
+            None,
+        ),
     };
     AutomationRow {
         id,
@@ -221,12 +243,15 @@ fn row(
 /// What the runner does about the chosen profile `id`.
 fn chosen_note(id: ItemId, phase: &Phase) -> Option<String> {
     match phase {
-        Phase::Running(running) if *running == id => Some("Is being activated".to_owned()),
-        Phase::Due(due, seconds) if *due == id => {
-            Some(format!("Is activated {}", seconds_text(*seconds)))
+        Phase::Running(running) if *running == id => {
+            Some(tr!("automation-overview.is-being-activated").to_owned())
         }
+        Phase::Due(due, seconds) if *due == id => Some(tr!(
+            "automation-overview.is-activated",
+            when = seconds_text(*seconds)
+        )),
         Phase::Refused(refused, reason) if *refused == id => {
-            Some(format!("Cannot be activated now: {reason}"))
+            Some(tr!("automation-overview.cannot-be-activated-now", reason))
         }
         Phase::Done(done, line) if *done == id => line.clone(),
         _ => None,
@@ -240,10 +265,13 @@ fn headline(
     phase: &Phase,
 ) -> String {
     if !on {
-        return "Automatic activation is off. The list shows what it would do.".to_owned();
+        return tr!("automation-overview.automatic-activation-is-off-the").to_owned();
     }
     if let Phase::Running(id) = phase {
-        return format!("Activating {}…", quoted(document, *id));
+        return tr!(
+            "automation-overview.activating",
+            profile = quoted(document, *id)
+        );
     }
     let find = |wanted: Standing| {
         standings
@@ -255,28 +283,36 @@ fn headline(
         let name = quoted(document, id);
         return match phase {
             Phase::Due(due, seconds) if *due == id => {
-                format!("{name} is activated {}", seconds_text(*seconds))
+                tr!(
+                    "automation-overview.profile-is-activated",
+                    name,
+                    when = seconds_text(*seconds)
+                )
             }
             Phase::Refused(refused, reason) if *refused == id => {
-                format!("{name} cannot be activated now: {reason}")
+                tr!(
+                    "automation-overview.profile-cannot-be-activated-now",
+                    name,
+                    reason
+                )
             }
             Phase::Done(done, Some(line)) if *done == id => line.clone(),
-            _ => format!("The conditions of {name} are met"),
+            _ => tr!("automation-overview.the-conditions-of-are-met", name),
         };
     }
     if let Some(id) = find(Standing::Unknown) {
-        return format!(
-            "Nothing is activated while the conditions of {} cannot be checked",
-            quoted(document, id)
+        return tr!(
+            "automation-overview.nothing-is-activated-while-the",
+            profile = quoted(document, id)
         );
     }
     if standings
         .iter()
         .all(|(_, standing)| *standing == Standing::Off)
     {
-        return "No profile has conditions that are switched on.".to_owned();
+        return tr!("automation-overview.no-profile-has-conditions-that").to_owned();
     }
-    "No profile has its conditions met. Nothing is activated.".to_owned()
+    tr!("automation-overview.no-profile-has-its-conditions").to_owned()
 }
 
 /// A line of the log of the automation in the area.

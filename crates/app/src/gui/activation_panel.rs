@@ -21,6 +21,7 @@ use gpui_kit::{
     AnyElement, App, ClipboardItem, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{LogLevel, StepStatus};
 use netmorph_ui::{ActivationDialog, Details, StepRow, StepState, level_text};
 
@@ -148,22 +149,22 @@ pub fn activation_panel(
     if dialog.is_running() {
         buttons.push(
             Button::new("activation-cancel")
-                .label("Cancel")
+                .label(tr!("common.cancel"))
                 .disabled(!dialog.can_cancel())
                 .on_click(on_action(handler, DialogAction::Cancel)),
         );
     } else {
         buttons.push(
             Button::new("activation-retry")
-                .label("Retry")
+                .label(tr!("common.retry"))
                 .disabled(!options.can_retry)
-                .tooltip("Activate the saved profile again")
+                .tooltip(tr!("activation-panel.activate-the-saved-profile-again"))
                 .on_click(on_action(handler, DialogAction::Retry)),
         );
         buttons.push(
             Button::new("activation-close")
                 .primary()
-                .label("Close")
+                .label(tr!("common.close"))
                 .on_click(on_action(handler, DialogAction::Close)),
         );
     }
@@ -210,9 +211,9 @@ pub fn activation_panel(
                             .text_sm()
                             .text_color(theme.muted_foreground)
                             .child(if dialog.is_running() {
-                                "Waiting for the plan of the service…"
+                                tr!("activation-panel.waiting-for-the-plan-of")
                             } else {
-                                "No steps."
+                                tr!("activation-panel.no-steps")
                             }),
                     )
                 }),
@@ -224,7 +225,9 @@ pub fn activation_panel(
         .child({
             let handler = handler.clone();
             Checkbox::new("close-on-success")
-                .label("Close automatically after a successful activation")
+                .label(tr!(
+                    "activation-panel.close-automatically-after-a-successful"
+                ))
                 .checked(options.close_on_success)
                 .on_click(move |checked: &bool, _, cx| {
                     handler(DialogAction::CloseOnSuccess(*checked), cx);
@@ -257,7 +260,7 @@ fn render_details(
                 } else {
                     IconName::ChevronRight
                 })
-                .label("Log of this activation")
+                .label(tr!("activation-panel.log-of-this-activation"))
                 .on_click(on_action(handler, DialogAction::ToggleDetails)),
         )
         .child(div().flex_1())
@@ -266,7 +269,7 @@ fn render_details(
                 .ghost()
                 .small()
                 .icon(IconName::Copy)
-                .tooltip("Copy the log of this activation")
+                .tooltip(tr!("activation-panel.copy-the-log-of-this"))
                 .on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 })
@@ -276,15 +279,15 @@ fn render_details(
             Details::None => div().into_any_element(),
             Details::Loading => div()
                 .text_color(theme.muted_foreground)
-                .child("Reading the log…")
+                .child(tr!("activation-panel.reading-the-log"))
                 .into_any_element(),
             Details::Failed(error) => div()
                 .text_color(theme.danger)
-                .child(format!("The log cannot be read: {error}"))
+                .child(tr!("common.the-log-cannot-be-read", error))
                 .into_any_element(),
             Details::Loaded(rows) if rows.is_empty() => div()
                 .text_color(theme.muted_foreground)
-                .child("The log has no entries of this activation.")
+                .child(tr!("activation-panel.the-log-has-no-entries"))
                 .into_any_element(),
             Details::Loaded(rows) => v_flex()
                 .children(rows.iter().map(|row| {

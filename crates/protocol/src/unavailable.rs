@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 /// Why a client has no connection to the service.
 ///
 /// Clients do not treat a missing service as a crash: the user interface shows
@@ -46,28 +48,26 @@ impl ServiceUnavailable {
 impl fmt::Display for ServiceUnavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotSupported => {
-                f.write_str("netmorph cannot change network settings on this operating system.")
+            Self::NotSupported => f.write_str(tr!(
+                "service-status.netmorph-cannot-change-network-settings"
+            )),
+            Self::NotInstalled => f.write_str(tr!("service-status.the-netmorph-service-is-not")),
+            Self::Stopped => f.write_str(tr!("service-status.the-netmorph-service-is-stopped")),
+            Self::Pending => f.write_str(tr!("service-status.the-netmorph-service-is-starting")),
+            Self::NotResponding => f.write_str(tr!("service-status.the-netmorph-service-does-not")),
+            Self::ProtocolMismatch { service_version } => f.write_str(&tr!(
+                "service-status.the-netmorph-service-uses-protocol",
+                service_version,
+                protocol_version = crate::PROTOCOL_VERSION
+            )),
+            Self::AccessDenied => {
+                f.write_str(tr!("service-status.the-netmorph-service-denied-access"))
             }
-            Self::NotInstalled => f.write_str("The netmorph service is not installed."),
-            Self::Stopped => f.write_str("The netmorph service is stopped."),
-            Self::Pending => f.write_str("The netmorph service is starting or stopping."),
-            Self::NotResponding => f.write_str("The netmorph service does not respond."),
-            Self::ProtocolMismatch { service_version } => write!(
-                f,
-                "The netmorph service uses protocol version {service_version}, this program \
-                 version {}. Install netmorph again.",
-                crate::PROTOCOL_VERSION
-            ),
-            Self::AccessDenied => f.write_str(
-                "The netmorph service denied access. Only interactively logged-on users and \
-                 administrators may use it.",
-            ),
-            Self::Untrusted => f.write_str(
-                "The pipe of the netmorph service belongs to another process. The connection \
-                 was not used.",
-            ),
-            Self::Failed(reason) => write!(f, "Cannot connect to the netmorph service: {reason}"),
+            Self::Untrusted => f.write_str(tr!("service-status.the-pipe-of-the-netmorph")),
+            Self::Failed(reason) => f.write_str(&tr!(
+                "service-status.cannot-connect-to-the-netmorph",
+                reason
+            )),
         }
     }
 }

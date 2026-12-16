@@ -11,6 +11,7 @@
 //!
 //! Design: `docs/wifi.md#setting-wifi-connection`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -70,9 +71,13 @@ impl WifiConnectionSetting {
     /// Title of the step, e.g. `Connect Wi-Fi with Plant`.
     pub fn describe(&self) -> String {
         match (self.is_disconnect(), self.bssid) {
-            (true, _) => "Disconnect Wi-Fi".to_owned(),
-            (false, None) => format!("Connect Wi-Fi with {}", self.profile),
-            (false, Some(bssid)) => format!("Connect Wi-Fi with {} over {bssid}", self.profile),
+            (true, _) => tr!("wifi-connection.disconnect-wi-fi").to_owned(),
+            (false, None) => tr!("wifi-connection.connect-wi-fi-with", profile = self.profile),
+            (false, Some(bssid)) => tr!(
+                "wifi-connection.connect-wi-fi-with-over",
+                profile = self.profile,
+                bssid
+            ),
         }
     }
 
@@ -81,23 +86,25 @@ impl WifiConnectionSetting {
     pub fn validate(&self) -> Vec<SettingIssue> {
         let mut issues = Vec::new();
         if self.profile.chars().any(char::is_control) {
-            issues.push(SettingIssue::error(
-                "the name of the Wi-Fi profile contains a control character",
-            ));
+            issues.push(SettingIssue::error(tr!(
+                "wifi-connection.the-name-of-the-wi"
+            )));
         }
         if self.profile.chars().count() > MAX_NAME_LEN {
-            issues.push(SettingIssue::error(format!(
-                "the name of the Wi-Fi profile is longer than {MAX_NAME_LEN} characters"
+            issues.push(SettingIssue::error(tr!(
+                "wifi-connection.the-name-of-the-wi-fi",
+                max_name_len = MAX_NAME_LEN
             )));
         }
         if let Some(bssid) = self.bssid {
             if self.is_disconnect() {
-                issues.push(SettingIssue::error(
-                    "an access point needs the Wi-Fi profile to connect with",
-                ));
+                issues.push(SettingIssue::error(tr!(
+                    "wifi-connection.an-access-point-needs-the"
+                )));
             } else if bssid.is_zero() || bssid.bytes()[0] & 0x01 != 0 {
-                issues.push(SettingIssue::error(format!(
-                    "{bssid} is not the address of an access point"
+                issues.push(SettingIssue::error(tr!(
+                    "wifi-connection.is-not-the-address-of",
+                    bssid
                 )));
             }
         }
@@ -175,33 +182,38 @@ pub fn apply(setting: &WifiConnectionSetting, device: &impl WifiDevice) -> StepO
     }
     let state = match device.read() {
         Ok(state) => state,
-        Err(error) => return StepOutcome::failed(format!("cannot read the Wi-Fi: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("common.cannot-read-the-wi-fi", error)),
     };
     if setting.is_disconnect() {
         let Some(connection) = state.connection else {
             return StepOutcome::skipped();
         };
         return match device.disconnect() {
-            Ok(()) => succeeded(format!("disconnected from {}", connection.profile)),
-            Err(error) => StepOutcome::failed(format!("disconnecting failed: {error}")),
+            Ok(()) => succeeded(tr!(
+                "wifi-connection.disconnected-from",
+                profile = connection.profile
+            )),
+            Err(error) => StepOutcome::failed(tr!("wifi-connection.disconnecting-failed", error)),
         };
     }
     if !state.profiles.contains(&setting.profile) {
-        return StepOutcome::failed(format!(
-            "the adapter has no Wi-Fi profile '{}'",
-            setting.profile
+        return StepOutcome::failed(tr!(
+            "wifi-connection.the-adapter-has-no-wi-fi",
+            profile = setting.profile
         ));
     }
     if state.is_connected_as(setting) {
         return StepOutcome::skipped();
     }
     let target = match setting.bssid {
-        Some(bssid) => format!("{} over {bssid}", setting.profile),
+        Some(bssid) => tr!("common.over", profile = setting.profile, bssid),
         None => setting.profile.clone(),
     };
     match device.connect(&setting.profile, setting.bssid) {
-        Ok(()) => succeeded(format!("connected with {target}")),
-        Err(error) => StepOutcome::failed(format!("connecting with {target} failed: {error}")),
+        Ok(()) => succeeded(tr!("wifi-connection.connected-with", target)),
+        Err(error) => {
+            StepOutcome::failed(tr!("wifi-connection.connecting-with-failed", target, error))
+        }
     }
 }
 

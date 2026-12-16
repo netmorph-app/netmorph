@@ -12,6 +12,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RegDeleteKeyValueW};
@@ -52,7 +53,12 @@ fn read_family(
             "SELECT AutomaticMetric, InterfaceMetric FROM MSFT_NetIPInterface WHERE {}",
             interface.of(family)
         ))
-        .map_err(|error| context("reading the interface metric", cim_error(error)))?;
+        .map_err(|error| {
+            context(
+                tr!("interface-metric.reading-the-interface-metric"),
+                cim_error(error),
+            )
+        })?;
     Ok(rows.first().map(|row| FamilyMetric {
         automatic: row.automatic_metric != Some(0),
         metric: row.interface_metric.unwrap_or_default(),
@@ -67,7 +73,7 @@ pub(crate) fn write(id: AdapterId, changes: &InterfaceMetricChanges) -> io::Resu
         let Some(metric) = change else {
             continue;
         };
-        let action = "setting the interface metric";
+        let action = tr!("interface-metric.setting-the-interface-metric");
         // uint8 travels as VT_UI1, uint32 as VT_I4.
         let properties: Vec<(&str, Variant)> = match metric {
             None => vec![("AutomaticMetric", Variant::UI1(1))],

@@ -10,6 +10,7 @@ use std::{fmt, io};
 
 use netmorph_core::automation::Engine;
 use netmorph_core::log::{Level, LogEntry, Logger};
+use netmorph_i18n::tr;
 use netmorph_platform::pipe::{self, PipeListener};
 use netmorph_platform::security;
 use netmorph_protocol::connection;
@@ -59,9 +60,9 @@ impl RunError {
 impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Runtime(error) => write!(f, "cannot create the runtime: {error}"),
+            Self::Runtime(error) => f.write_str(&tr!("service.cannot-create-the-runtime", error)),
             Self::PipeInUse(error) => write!(f, "{error}"),
-            Self::Pipe(error) => write!(f, "pipe failed: {error}"),
+            Self::Pipe(error) => f.write_str(&tr!("service.pipe-failed", error)),
         }
     }
 }
@@ -85,8 +86,8 @@ pub async fn run(
 ) -> Result<(), RunError> {
     let result = run_logged(stop, &logger, on_ready).await;
     match &result {
-        Ok(()) => logger.info(SERVICE, "service stopped"),
-        Err(error) => logger.error(SERVICE, format!("service ended: {error}")),
+        Ok(()) => logger.info(SERVICE, tr!("service.service-stopped")),
+        Err(error) => logger.error(SERVICE, tr!("service.service-ended", error)),
     }
     logger.close();
     result
@@ -109,7 +110,7 @@ async fn run_logged(
         LogEntry::new(
             Level::Info,
             SERVICE,
-            format!("service {} ready", netmorph_core::VERSION),
+            tr!("service.service-ready", version = netmorph_core::VERSION),
         )
         .field("pipe", pipe::PIPE_NAME)
         .field("protocol", netmorph_protocol::PROTOCOL_VERSION),
@@ -132,9 +133,9 @@ async fn run_logged(
     if !shared.stop_activation(STOP_WAIT).await {
         logger.warning(
             SERVICE,
-            format!(
-                "the running activation did not end within {} s and is cut off",
-                STOP_WAIT.as_secs()
+            tr!(
+                "service.the-running-activation-did-not",
+                seconds = STOP_WAIT.as_secs()
             ),
         );
     }
@@ -151,13 +152,20 @@ fn prepare_data_dir(logger: &Logger) -> io::Result<PathBuf> {
     let secured = security::secure_data_dir(&dir).inspect_err(|error| {
         logger.error(
             SERVICE,
-            format!("cannot secure the data folder {}: {error}", dir.display()),
+            tr!(
+                "service.cannot-secure-the-data-folder",
+                dir = dir.display(),
+                error
+            ),
         );
     })?;
     for path in secured.removed {
         logger.warning(
             SERVICE,
-            format!("removed {} from the data folder", path.display()),
+            tr!(
+                "service.removed-from-the-data-folder",
+                path = path.display()
+            ),
         );
     }
     Ok(dir)
@@ -194,15 +202,15 @@ pub async fn serve(
 
 async fn handle_connection(mut pipe: NamedPipeServer, shared: Arc<Shared>) {
     let logger = shared.logger().clone();
-    let caller = match connection::accept(&mut pipe, pipe::identify_client).await {
-        Ok(caller) => caller,
+    let (caller, language) = match connection::accept(&mut pipe, pipe::identify_client).await {
+        Ok(accepted) => accepted,
         Err(error) => {
-            logger.warning(CONNECTION, format!("connection refused: {error}"));
+            logger.warning(CONNECTION, tr!("service.connection-refused", error));
             return;
         }
     };
     logger.log(
-        LogEntry::new(Level::Debug, CONNECTION, "client connected")
+        LogEntry::new(Level::Debug, CONNECTION, tr!("service.client-connected"))
             .field("caller", caller.account.as_str())
             .field("process", caller.process_id)
             .field("session", caller.session_id)
@@ -210,12 +218,14 @@ async fn handle_connection(mut pipe: NamedPipeServer, shared: Arc<Shared>) {
     );
     let account = caller.account.clone();
     let handler = ConnectionHandler::new(caller, shared);
-    if let Err(error) = connection::serve(&mut pipe, &handler).await {
+    // Answers and log entries about requests are in the language of the client.
+    let served = netmorph_i18n::scope(language, connection::serve(&mut pipe, &handler)).await;
+    if let Err(error) = served {
         logger.log(
             LogEntry::new(
                 Level::Warning,
                 CONNECTION,
-                format!("connection closed: {error}"),
+                tr!("service.connection-closed", error),
             )
             .field("caller", account),
         );
@@ -257,6 +267,42 @@ mod tests {
             let info = connection.service_info().await.unwrap();
             assert_eq!(info.store, StoreState::Loaded { profiles: 0 });
             assert_eq!(info.caller.process_id, std::process::id());
+        }
+
+        stop.send(true).unwrap();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_client_is_answered_in_its_language() {
+        use netmorph_i18n::{Language, scope};
+        use netmorph_protocol::connection::{CallError, NoCallbacks};
+
+        let name = unique_name("language");
+        let dir = tempfile::tempdir().unwrap();
+        let shared = Arc::new(Shared::open(Ok(dir.path().to_owned()), Logger::new(false)));
+        let listener = PipeListener::bind(&name).unwrap();
+        let (stop, stopped) = watch::channel(false);
+        let server = tokio::spawn(serve(listener, shared, stopped));
+
+        let id = "3c4d5e6f-0000-4000-8000-000000000001";
+        for (language, text) in [
+            (Language::German, "kein Profil mit ID"),
+            (Language::English, "no profile with ID"),
+        ] {
+            let stream = pipe::open_verified(&name, ServerCheck::Process(std::process::id()))
+                .await
+                .unwrap();
+            let mut connection = scope(language, Connection::open(stream)).await.unwrap();
+            let result = connection
+                .activate_profile(id, &mut NoCallbacks, std::future::pending())
+                .await;
+            match result {
+                Err(CallError::Fault(fault)) => {
+                    assert!(fault.message.contains(text), "{}", fault.message);
+                }
+                other => panic!("unexpected {other:?}"),
+            }
         }
 
         stop.send(true).unwrap();

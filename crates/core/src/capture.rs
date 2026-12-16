@@ -17,6 +17,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 use crate::adapter::{
     AdapterId, AdapterKind, AdapterReference, AdapterStatus, FixedAdapter, NetworkAdapter,
     find_usable_adapter,
@@ -119,10 +121,10 @@ pub enum CaptureStatus {
 impl fmt::Display for CaptureStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Captured => "captured",
-            Self::Warning => "warning",
-            Self::Failed => "failed",
-            Self::NotSupported => "not supported",
+            Self::Captured => tr!("capture.captured"),
+            Self::Warning => tr!("capture.warning"),
+            Self::Failed => tr!("capture.failed"),
+            Self::NotSupported => tr!("common.not-supported"),
         })
     }
 }
@@ -168,9 +170,9 @@ impl SettingCapture {
         Self {
             status: CaptureStatus::NotSupported,
             kind: None,
-            message: Some(format!(
-                "settings of kind '{}' cannot be captured",
-                kind.name()
+            message: Some(tr!(
+                "capture.settings-of-kind-cannot-be",
+                kind = kind.name()
             )),
         }
     }
@@ -335,104 +337,114 @@ fn capture_with(
         SettingKind::Ipv4(_) => on_adapter(adapter, adapters, |found| {
             let state = reader
                 .ipv4(found.id)
-                .map_err(|error| format!("cannot read the IPv4 configuration: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-ipv4-configuration", error))?;
             let (setting, dropped) = Ipv4Setting::from_state(&state)?;
             Ok((SettingKind::Ipv4(setting), dropped))
         }),
         SettingKind::Ipv6(_) => on_adapter(adapter, adapters, |found| {
             let state = reader
                 .ipv6(found.id)
-                .map_err(|error| format!("cannot read the IPv6 configuration: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-ipv6-configuration", error))?;
             let (setting, dropped) = Ipv6Setting::from_state(&state)?;
             Ok((SettingKind::Ipv6(setting), dropped))
         }),
         SettingKind::DnsSuffix(_) => on_adapter(adapter, adapters, |found| {
             let state = reader
                 .dns_suffix(found.id)
-                .map_err(|error| format!("cannot read the DNS suffix: {error}"))?;
+                .map_err(|error| tr!("capture.cannot-read-the-dns-suffix", error))?;
             let (setting, dropped) = DnsSuffixSetting::from_state(&state)?;
             Ok((SettingKind::DnsSuffix(setting), dropped))
         }),
         SettingKind::Netbios(_) => on_adapter(adapter, adapters, |found| {
             let mode = reader
                 .netbios(found.id)
-                .map_err(|error| format!("cannot read NetBIOS over TCP/IP: {error}"))?;
+                .map_err(|error| tr!("capture.cannot-read-netbios-over-tcp", error))?;
             Ok((SettingKind::Netbios(NetbiosSetting::new(mode)), Vec::new()))
         }),
         SettingKind::InterfaceMetric(_) => on_adapter(adapter, adapters, |found| {
             let state = reader
                 .interface_metric(found.id)
-                .map_err(|error| format!("cannot read the interface metric: {error}"))?;
+                .map_err(|error| tr!("capture.cannot-read-the-interface-metric", error))?;
             let (setting, dropped) = InterfaceMetricSetting::from_state(&state)?;
             Ok((SettingKind::InterfaceMetric(setting), dropped))
         }),
         SettingKind::Routes(_) => on_adapter(adapter, adapters, |found| {
             let routes = reader
                 .routes(found.id)
-                .map_err(|error| format!("cannot read the routes: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-routes", error))?;
             let (setting, dropped) = RoutesSetting::from_state(&routes)?;
             Ok((SettingKind::Routes(setting), dropped))
         }),
-        SettingKind::PrimaryDnsSuffix(_) => {
-            on_computer(reader.system_dns(), "the DNS settings", |state| {
+        SettingKind::PrimaryDnsSuffix(_) => on_computer(
+            reader.system_dns(),
+            tr!("capture.the-dns-settings"),
+            |state| {
                 let (setting, dropped) = PrimaryDnsSuffixSetting::from_state(state)?;
                 Ok((SettingKind::PrimaryDnsSuffix(setting), dropped))
-            })
-        }
-        SettingKind::DnsSearchList(_) => {
-            on_computer(reader.system_dns(), "the DNS settings", |state| {
+            },
+        ),
+        SettingKind::DnsSearchList(_) => on_computer(
+            reader.system_dns(),
+            tr!("capture.the-dns-settings"),
+            |state| {
                 let (setting, dropped) = DnsSearchListSetting::from_state(state)?;
                 Ok((SettingKind::DnsSearchList(setting), dropped))
+            },
+        ),
+        SettingKind::Hosts(_) => {
+            on_computer(reader.hosts(), tr!("common.the-hosts-file"), |content| {
+                let (setting, dropped) = HostsSetting::from_file(content)
+                    .map_err(|error| tr!("capture.the-hosts-file-cannot-be", error))?;
+                Ok((SettingKind::Hosts(setting), dropped))
             })
         }
-        SettingKind::Hosts(_) => on_computer(reader.hosts(), "the hosts file", |content| {
-            let (setting, dropped) = HostsSetting::from_file(content)
-                .map_err(|error| format!("the hosts file cannot be captured: {error}"))?;
-            Ok((SettingKind::Hosts(setting), dropped))
-        }),
         SettingKind::NetworkDrives(_) => without_adapter(
-            "User session",
+            tr!("capture.user-session"),
             reader.network_drives(),
-            "the network drives",
+            tr!("capture.the-network-drives"),
             |drives| {
                 let (setting, dropped) = NetworkDrivesSetting::from_state(drives);
                 Ok((SettingKind::NetworkDrives(setting), dropped))
             },
         ),
-        SettingKind::DefaultPrinter(_) => {
-            without_adapter("User session", reader.printers(), "the printers", |state| {
+        SettingKind::DefaultPrinter(_) => without_adapter(
+            tr!("capture.user-session"),
+            reader.printers(),
+            tr!("capture.the-printers"),
+            |state| {
                 let setting = DefaultPrinterSetting::from_state(state)?;
                 Ok((SettingKind::DefaultPrinter(setting), Vec::new()))
-            })
-        }
-        SettingKind::Proxy(_) => {
-            without_adapter("User session", reader.proxy(), "the proxy", |state| {
-                Ok((SettingKind::Proxy(state.normalized()), Vec::new()))
-            })
-        }
-        SettingKind::WinhttpProxy(_) => {
-            on_computer(reader.winhttp_proxy(), "the proxy of WinHTTP", |state| {
-                Ok((SettingKind::WinhttpProxy(state.normalized()), Vec::new()))
-            })
-        }
+            },
+        ),
+        SettingKind::Proxy(_) => without_adapter(
+            tr!("capture.user-session"),
+            reader.proxy(),
+            tr!("common.the-proxy"),
+            |state| Ok((SettingKind::Proxy(state.normalized()), Vec::new())),
+        ),
+        SettingKind::WinhttpProxy(_) => on_computer(
+            reader.winhttp_proxy(),
+            tr!("common.the-proxy-of-winhttp"),
+            |state| Ok((SettingKind::WinhttpProxy(state.normalized()), Vec::new())),
+        ),
         SettingKind::DriverProperties(_) => on_adapter(adapter, adapters, |found| {
             let properties = reader
                 .driver_properties(found.id)
-                .map_err(|error| format!("cannot read the properties of the driver: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-properties-of", error))?;
             let (setting, dropped) = DriverPropertiesSetting::from_driver(&properties)?;
             Ok((SettingKind::DriverProperties(setting), dropped))
         }),
         SettingKind::MacAddress(_) => on_adapter(adapter, adapters, |found| {
             let state = reader
                 .mac_address(found.id)
-                .map_err(|error| format!("cannot read the MAC address: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-mac-address", error))?;
             let (setting, dropped) = MacAddressSetting::from_state(&state)?;
             Ok((SettingKind::MacAddress(setting), dropped))
         }),
         SettingKind::Bindings(_) => on_adapter(adapter, adapters, |found| {
             let bindings = reader
                 .bindings(found.id)
-                .map_err(|error| format!("cannot read the bindings: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-bindings", error))?;
             Ok((
                 SettingKind::Bindings(BindingsSetting::from_state(&bindings)),
                 Vec::new(),
@@ -441,14 +453,14 @@ fn capture_with(
         SettingKind::NetworkCategory(_) => on_adapter(adapter, adapters, |found| {
             let networks = reader
                 .networks(found.id)
-                .map_err(|error| format!("cannot read the network: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-network", error))?;
             let (setting, dropped) = NetworkCategorySetting::from_state(&networks)?;
             Ok((SettingKind::NetworkCategory(setting), dropped))
         }),
         SettingKind::WifiConnection(_) => on_adapter(adapter, adapters, |found| {
             let state = reader
                 .wifi(found.id)
-                .map_err(|error| format!("cannot read the Wi-Fi: {error}"))?;
+                .map_err(|error| tr!("common.cannot-read-the-wi-fi", error))?;
             Ok((
                 SettingKind::WifiConnection(WifiConnectionSetting::from_state(&state)),
                 Vec::new(),
@@ -473,7 +485,7 @@ fn on_computer<S>(
     what: &str,
     read: impl FnOnce(&S) -> Result<(SettingKind, Vec<String>), String>,
 ) -> SettingCapture {
-    without_adapter("Computer", state, what, read)
+    without_adapter(tr!("capture.computer"), state, what, read)
 }
 
 /// Captures a setting that concerns no adapter from a state named by `what`
@@ -487,7 +499,7 @@ fn without_adapter<S>(
     let state = match state {
         Ok(state) => state,
         Err(error) => {
-            return SettingCapture::failed(format!("{label}: cannot read {what}: {error}"));
+            return SettingCapture::failed(tr!("capture.cannot-read", label, what, error));
         }
     };
     match read(&state) {
@@ -504,12 +516,12 @@ fn on_adapter(
     read: impl FnOnce(&NetworkAdapter) -> Result<(SettingKind, Vec<String>), String>,
 ) -> SettingCapture {
     if reference.is_none() {
-        return SettingCapture::failed("the subprofile has no network adapter");
+        return SettingCapture::failed(tr!("common.the-subprofile-has-no-network"));
     }
     let adapters = match adapters {
         Ok(adapters) => adapters,
         Err(error) => {
-            return SettingCapture::failed(format!("cannot read the network adapters: {error}"));
+            return SettingCapture::failed(tr!("common.cannot-read-the-network-adapters", error));
         }
     };
     let found = match find_usable_adapter(reference, adapters) {

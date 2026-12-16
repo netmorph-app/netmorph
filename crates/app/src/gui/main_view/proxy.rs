@@ -9,6 +9,7 @@
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use netmorph_i18n::tr;
 use netmorph_ui::{TcpipField, TcpipForm, TcpipSetting};
 
 use super::MainView;
@@ -28,14 +29,10 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(
-                    "Proxy of Windows for the user who activates. Every part is switched on or \
-                     off as set here; with nothing set the connection is direct. Programs take \
-                     the change over without signing in again.",
-                )
+                .child(tr!("proxy.proxy-of-windows-for-the"))
                 .into_any_element(),
             Checkbox::new("proxy-auto-detect")
-                .label("Detect the settings automatically")
+                .label(tr!("proxy.detect-the-settings-automatically"))
                 .checked(form.proxy_auto_detect())
                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                     let checked = *checked;
@@ -46,13 +43,13 @@ impl MainView {
                 .into_any_element(),
             v_flex()
                 .gap_1()
-                .child(div().text_sm().child("Setup script"))
+                .child(div().text_sm().child(tr!("proxy.setup-script")))
                 .child(self.tcpip_field_input(form, TcpipField::ProxyScript, None))
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("Address of a PAC file. Empty for no script."),
+                        .child(tr!("proxy.address-of-a-pac-file")),
                 )
                 .into_any_element(),
         ];
@@ -80,11 +77,7 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(
-                    "Proxy of WinHTTP for the whole computer, as \"netsh winhttp show proxy\" \
-                     shows it. Services use it; browsers use the proxy of the user. Without a \
-                     server the connection is direct.",
-                )
+                .child(tr!("proxy.proxy-of-winhttp-for-the"))
                 .into_any_element(),
         ];
         body.extend(self.render_server_fields(
@@ -122,8 +115,8 @@ impl MainView {
                         .w_full()
                         .gap_2()
                         .text_sm()
-                        .child(div().flex_1().min_w_0().child("Proxy server"))
-                        .child(div().flex_none().w(px(PORT_WIDTH)).child("Port")),
+                        .child(div().flex_1().min_w_0().child(tr!("proxy.proxy-server")))
+                        .child(div().flex_none().w(px(PORT_WIDTH)).child(tr!("proxy.port"))),
                 )
                 .child(
                     h_flex()
@@ -137,25 +130,28 @@ impl MainView {
                     div()
                         .text_xs()
                         .text_color(theme.danger)
-                        .child(format!("Port: {message}"))
+                        .child(tr!("common.port", message))
                 }))
-                .child(div().text_xs().text_color(theme.muted_foreground).child(
-                    "Empty for no proxy server. One server per protocol goes whole into the \
-                     first field, e.g. http=proxy:8080;https=proxy:8443.",
-                ))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("proxy.empty-for-no-proxy-server")),
+                )
                 .into_any_element(),
             v_flex()
                 .gap_1()
-                .child(div().text_sm().child("Exceptions"))
+                .child(div().text_sm().child(tr!("proxy.exceptions")))
                 .child(self.tcpip_field_input(form, exceptions, None))
                 .child(
-                    div().text_xs().text_color(theme.muted_foreground).child(
-                        "Addresses reached without the proxy server, separated by semicolons.",
-                    ),
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tr!("proxy.addresses-reached-without-the-proxy")),
                 )
                 .into_any_element(),
             Checkbox::new(id)
-                .label("Reach names without a dot without the proxy server")
+                .label(tr!("proxy.reach-names-without-a-dot"))
                 .checked(form.bypass_local(setting))
                 .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                     let checked = *checked;

@@ -12,12 +12,15 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::{AnyElement, Context, IntoElement as _};
 use netmorph_core::default_printer::same_printer;
+use netmorph_i18n::tr;
 use netmorph_platform::default_printer;
 
 use super::MainView;
 
 /// Label of the entry and the button without a printer.
-const MANAGED_BY_WINDOWS: &str = "Managed by Windows";
+fn managed_by_windows() -> &'static str {
+    tr!("common.managed-by-windows")
+}
 
 impl MainView {
     /// The button with the chosen printer and its menu.
@@ -25,7 +28,7 @@ impl MainView {
         let entity = cx.entity();
         let chosen = chosen.to_owned();
         let label = if chosen.is_empty() {
-            MANAGED_BY_WINDOWS.to_owned()
+            managed_by_windows().to_owned()
         } else {
             chosen.clone()
         };
@@ -34,10 +37,7 @@ impl MainView {
             .small()
             .label(label)
             .icon(IconName::ChevronDown)
-            .tooltip(
-                "The printer that becomes the default for the user who activates; \
-                 Windows then no longer makes the printer used last the default",
-            )
+            .tooltip(tr!("printer.the-printer-that-becomes-the"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: String, printer: String, checked: bool| {
                     let entity = entity.clone();
@@ -53,7 +53,7 @@ impl MainView {
                 };
                 let menu = menu
                     .item(item(
-                        MANAGED_BY_WINDOWS.to_owned(),
+                        managed_by_windows().to_owned(),
                         String::new(),
                         chosen.is_empty(),
                     ))
@@ -62,7 +62,7 @@ impl MainView {
                     Ok(state) => state,
                     Err(error) => {
                         return menu.item(
-                            PopupMenuItem::new(format!("Cannot read the printers: {error}"))
+                            PopupMenuItem::new(tr!("printer.cannot-read-the-printers", error))
                                 .disabled(true),
                         );
                     }
@@ -75,17 +75,19 @@ impl MainView {
                     menu
                 } else {
                     menu.item(item(
-                        format!("{chosen} (not installed)"),
+                        tr!("printer.not-installed", chosen),
                         chosen.clone(),
                         true,
                     ))
                 };
                 if state.printers.is_empty() {
-                    return menu.item(PopupMenuItem::new("No printer is installed").disabled(true));
+                    return menu.item(
+                        PopupMenuItem::new(tr!("printer.no-printer-is-installed")).disabled(true),
+                    );
                 }
                 state.printers.iter().fold(menu, |menu, printer| {
                     let label = if state.is_default(printer) {
-                        format!("{printer} (current default)")
+                        tr!("printer.current-default", printer)
                     } else {
                         printer.clone()
                     };

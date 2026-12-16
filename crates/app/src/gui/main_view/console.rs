@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputGroup, InputState};
+use gpui_kit::component::input::{InputEvent, InputGroup, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tab::TabBar;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
@@ -24,10 +24,12 @@ use gpui_kit::{
 use netmorph_core::console::{
     Family, Ipconfig, Protocol, RecordType, TargetGroup, TargetKind, Tool, targets,
 };
+use netmorph_i18n::tr;
 use netmorph_ui::{ConsoleField, ConsoleSwitch, LineKind};
 
 use super::MainView;
 use crate::gui::console::ConsoleReply;
+use crate::gui::text_input::text_input;
 
 /// Height of a line of the output.
 const LINE_HEIGHT: f32 = 18.;
@@ -37,7 +39,7 @@ const LINE_HEIGHT: f32 = 18.;
 const END_TOLERANCE: f32 = 1.;
 
 /// Width of the labels of the form.
-const LABEL_WIDTH: f32 = 112.;
+const LABEL_WIDTH: f32 = 136.;
 
 /// A field that takes the room left keeps this width; what follows it in
 /// its line moves below it in a narrow window.
@@ -91,7 +93,7 @@ impl MainView {
             if self.workers.console.runs.try_send(run).is_err() {
                 self.state
                     .console_mut()
-                    .ended(Err("the thread of the console is not running".to_owned()));
+                    .ended(Err(tr!("console.the-thread-of-the-console").to_owned()));
             }
         }
         cx.notify();
@@ -246,7 +248,7 @@ impl MainView {
                     .children(Family::ALL.map(Family::label));
                 let mut second = vec![family.into_any_element()];
                 second.extend(switches);
-                rows.push(self.console_row("IP version", second));
+                rows.push(self.console_row(tr!("console.ip-version"), second));
             }
             Tool::Nslookup => {
                 rows.push(self.console_row(
@@ -256,7 +258,7 @@ impl MainView {
                             ConsoleField::Target,
                             self.render_target_menu(ConsoleField::Target, false, cx),
                         ),
-                        self.console_pair("Type", self.render_record_menu(cx)),
+                        self.console_pair(tr!("common.type"), self.render_record_menu(cx)),
                     ],
                 ));
                 rows.push(self.console_row(
@@ -268,8 +270,10 @@ impl MainView {
                 ));
             }
             Tool::Netstat => {
-                rows.push(self.console_row("Show", switches));
-                rows.push(self.console_row("Protocol", vec![self.render_protocol_menu(cx)]));
+                rows.push(self.console_row(tr!("common.show"), switches));
+                rows.push(
+                    self.console_row(tr!("common.protocol"), vec![self.render_protocol_menu(cx)]),
+                );
             }
             Tool::Ipconfig => {
                 let modes = TabBar::new("console-ipconfig")
@@ -287,7 +291,7 @@ impl MainView {
                         }
                     }))
                     .children(Ipconfig::ALL.map(Ipconfig::label));
-                rows.push(self.console_row("Action", vec![modes.into_any_element()]));
+                rows.push(self.console_row(tr!("console.action"), vec![modes.into_any_element()]));
             }
         }
         let options = ConsoleField::Options(tool);
@@ -304,13 +308,13 @@ impl MainView {
         };
         let action = if running {
             Button::new("console-stop")
-                .label("Stop")
+                .label(tr!("common.stop"))
                 .danger()
                 .disabled(console.is_stopping())
                 .on_click(cx.listener(|this, _, _, cx| this.stop_console(cx)))
         } else {
             Button::new("console-run")
-                .label("Run")
+                .label(tr!("console.run"))
                 .primary()
                 .disabled(!console.can_run())
                 .on_click(cx.listener(|this, _, _, cx| this.run_console(cx)))
@@ -336,10 +340,10 @@ impl MainView {
             }))
             .child(
                 Button::new("console-copy")
-                    .label("Copy")
+                    .label(tr!("common.copy"))
                     .icon(IconName::Copy)
                     .disabled(console.line_count() == 0)
-                    .tooltip("Copy the output as text")
+                    .tooltip(tr!("console.copy-the-output-as-text"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(text) = this.state.console().copy_text() {
                             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -348,9 +352,9 @@ impl MainView {
             )
             .child(
                 Button::new("console-clear")
-                    .label("Clear")
+                    .label(tr!("console.clear"))
                     .disabled(console.line_count() == 0)
-                    .tooltip("Empty the output")
+                    .tooltip(tr!("console.empty-the-output"))
                     .on_click(cx.listener(|this, _, _, cx| this.clear_console(cx))),
             )
             .child(action);
@@ -416,7 +420,7 @@ impl MainView {
                 .px_4()
                 .py_3()
                 .text_color(theme.muted_foreground)
-                .child("The output of the commands appears here.")
+                .child(tr!("console.the-output-of-the-commands"))
                 .into_any_element()
         } else {
             lines.into_any_element()
@@ -500,7 +504,7 @@ impl MainView {
         let console = self.state.console();
         let group = InputGroup::new(("console-field", field_id(field)))
             .small()
-            .input(Input::new(input).disabled(!console.is_field_used(field)))
+            .input(text_input(input).disabled(!console.is_field_used(field)))
             .invalid(console.is_field_used(field) && console.field_error(field).is_some());
         match width {
             Some(width) => div().flex_none().w(px(width)).child(group),
@@ -531,9 +535,9 @@ impl MainView {
             .small()
             .icon(IconName::ChevronDown)
             .tooltip(if servers_only {
-                "Take a DNS server of an adapter"
+                tr!("console.take-a-dns-server-of")
             } else {
-                "Take an address of an adapter or a target used before"
+                tr!("console.take-an-address-of-an")
             })
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: String, text: String| {
@@ -548,7 +552,7 @@ impl MainView {
                 let mut empty = true;
                 if !recent.is_empty() {
                     empty = false;
-                    menu = menu.label("Used before");
+                    menu = menu.label(tr!("console.used-before"));
                     for target in &recent {
                         menu = menu.item(item(target.clone(), target.clone()));
                     }
@@ -557,7 +561,7 @@ impl MainView {
                     Ok(addresses) => targets(&adapters, &hidden, &addresses),
                     Err(error) => {
                         return menu.item(
-                            PopupMenuItem::new(format!("Cannot read the addresses: {error}"))
+                            PopupMenuItem::new(tr!("common.cannot-read-the-addresses", error))
                                 .disabled(true),
                         );
                     }
@@ -588,9 +592,9 @@ impl MainView {
                 if empty {
                     menu = menu.item(
                         PopupMenuItem::new(if servers_only {
-                            "No adapter has a DNS server"
+                            tr!("console.no-adapter-has-a-dns")
                         } else {
-                            "No adapter has an address"
+                            tr!("console.no-adapter-has-an-address")
                         })
                         .disabled(true),
                     );
@@ -602,15 +606,17 @@ impl MainView {
 
     /// The choice of the record type of `nslookup`.
     fn render_record_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        const ADDRESSES: &str = "Addresses";
+        fn addresses() -> &'static str {
+            tr!("common.addresses")
+        }
         let entity = cx.entity();
         let chosen = self.state.console().record();
         Button::new("console-record")
             .outline()
             .small()
-            .label(chosen.map_or(ADDRESSES, RecordType::label))
+            .label(chosen.map_or(addresses(), RecordType::label))
             .icon(IconName::ChevronDown)
-            .tooltip("The type of the records to ask for")
+            .tooltip(tr!("console.the-type-of-the-records"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: &'static str, record: Option<RecordType>| {
                     let entity = entity.clone();
@@ -623,7 +629,7 @@ impl MainView {
                         })
                 };
                 RecordType::ALL.iter().fold(
-                    menu.item(item(ADDRESSES, None)).separator(),
+                    menu.item(item(addresses(), None)).separator(),
                     |menu, &kind| menu.item(item(kind.label(), Some(kind))),
                 )
             })
@@ -632,13 +638,15 @@ impl MainView {
 
     /// The choice of the protocol of `netstat`.
     fn render_protocol_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        const EVERY: &str = "All protocols";
+        fn every() -> &'static str {
+            tr!("console.all-protocols")
+        }
         let entity = cx.entity();
         let chosen = self.state.console().protocol();
         Button::new("console-protocol")
             .outline()
             .small()
-            .label(chosen.map_or(EVERY, Protocol::label))
+            .label(chosen.map_or(every(), Protocol::label))
             .icon(IconName::ChevronDown)
             .tooltip("netstat -p")
             .dropdown_menu(move |menu, _, _| {
@@ -654,7 +662,7 @@ impl MainView {
                 };
                 Protocol::ALL
                     .iter()
-                    .fold(menu.item(item(EVERY, None)).separator(), |menu, &kind| {
+                    .fold(menu.item(item(every(), None)).separator(), |menu, &kind| {
                         menu.item(item(kind.label(), Some(kind)))
                     })
             })

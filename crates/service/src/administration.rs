@@ -25,10 +25,11 @@ use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
 use argon2::{Algorithm, Argon2, Params, Version};
 use netmorph_core::administration::{
-    AdministrationFile, Protection, Refusal, Rules, UNLOCK_HINT, password_problem,
+    AdministrationFile, Protection, Refusal, Rules, password_problem, unlock_hint,
 };
 use netmorph_core::log::{Level, LogEntry, Logger};
 use netmorph_core::profile::ProfileDocument;
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{
     Administration as View, AdministrationState, Caller, Fault, FaultCode, Password,
 };
@@ -131,7 +132,9 @@ impl Inner {
         if matches!(self.mode, Mode::Off) || caller.elevated || self.is_unlocked(caller, now) {
             Ok(())
         } else {
-            Err(protected("the administrator password is set"))
+            Err(protected(tr!(
+                "administration.the-administrator-password-is-set"
+            )))
         }
     }
 
@@ -149,7 +152,7 @@ impl Inner {
             Ok(Value::Object(rules)) => Ok(View { state, rules }),
             _ => Err(Fault::new(
                 FaultCode::Internal,
-                "the rules of the administration mode cannot be sent",
+                tr!("administration.the-rules-of-the-administration"),
             )),
         }
     }
@@ -158,7 +161,7 @@ impl Inner {
         self.path.clone().ok_or_else(|| {
             Fault::new(
                 FaultCode::Unavailable,
-                "the data folder is not available, the administration mode cannot be changed",
+                tr!("administration.the-data-folder-is-not"),
             )
         })
     }
@@ -166,13 +169,13 @@ impl Inner {
 
 /// The fault for an operation that needs the password.
 fn protected(reason: &str) -> Fault {
-    Fault::new(FaultCode::Protected, format!("{reason}{UNLOCK_HINT}"))
+    Fault::new(FaultCode::Protected, format!("{reason}{}", unlock_hint()))
 }
 
 fn not_saved(error: &std::io::Error) -> Fault {
     Fault::new(
         FaultCode::Unavailable,
-        format!("the administration mode cannot be saved: {error}"),
+        tr!("administration.the-administration-mode-cannot-be", error),
     )
 }
 
@@ -214,8 +217,8 @@ async fn verify(password: Password, hash: String) -> Result<bool, Fault> {
 pub fn check_hash(hash: &str) -> Result<(), String> {
     match PasswordHash::new(hash) {
         Ok(hash) if hash.algorithm.as_str() == Algorithm::Argon2id.as_str() => Ok(()),
-        Ok(_) => Err("the password hash is not an Argon2id hash".to_owned()),
-        Err(error) => Err(format!("the password hash is invalid: {error}")),
+        Ok(_) => Err(tr!("administration.the-password-hash-is-not").to_owned()),
+        Err(error) => Err(tr!("administration.the-password-hash-is-invalid", error)),
     }
 }
 
@@ -225,10 +228,10 @@ async fn blocking<T: Send + 'static>(
     let internal = |error: String| {
         Fault::new(
             FaultCode::Internal,
-            format!("the password cannot be processed: {error}"),
+            tr!("administration.the-password-cannot-be-processed", error),
         )
     };
-    tokio::task::spawn_blocking(work)
+    tokio::task::spawn_blocking(netmorph_i18n::inherit(work))
         .await
         .map_err(|error| internal(error.to_string()))?
         .map_err(internal)
@@ -260,10 +263,7 @@ impl Administration {
             Some(Err(error)) => {
                 logger.error(
                     ADMINISTRATION,
-                    format!(
-                        "cannot read the file of the administration mode, everything is \
-                         protected: {error}"
-                    ),
+                    tr!("administration.cannot-read-the-file-of", error),
                 );
                 Mode::Damaged(error.to_string())
             }
@@ -317,16 +317,13 @@ impl Administration {
             Mode::Off => {
                 return Err(Fault::new(
                     FaultCode::InvalidArguments,
-                    "no administrator password is set",
+                    tr!("administration.no-administrator-password-is-set"),
                 ));
             }
             Mode::Damaged(reason) => {
                 return Err(Fault::new(
                     FaultCode::Unavailable,
-                    format!(
-                        "the file with the administrator password cannot be read: {reason}. An \
-                         administrator can reset it with \"netmorph admin remove-password\""
-                    ),
+                    tr!("administration.the-file-with-the-administrator", reason),
                 ));
             }
             Mode::On(file) => file.password_hash.clone(),
@@ -336,7 +333,7 @@ impl Administration {
                 logger,
                 Level::Warning,
                 caller,
-                "Wrong administrator password",
+                tr!("administration.wrong-administrator-password"),
             );
             // In a task of its own: a client that closes the connection does
             // not get the next try earlier.
@@ -347,7 +344,7 @@ impl Administration {
             let _ = delay.await;
             return Err(Fault::new(
                 FaultCode::Protected,
-                "the administrator password is wrong",
+                tr!("administration.the-administrator-password-is-wrong"),
             ));
         }
         let now = Instant::now();
@@ -356,11 +353,16 @@ impl Administration {
         if !matches!(&inner.mode, Mode::On(file) if file.password_hash == hash) {
             return Err(Fault::new(
                 FaultCode::Protected,
-                "the administrator password has changed, try again",
+                tr!("administration.the-administrator-password-has-changed"),
             ));
         }
         inner.unlock(caller, now);
-        log(logger, Level::Info, caller, "Administration mode unlocked");
+        log(
+            logger,
+            Level::Info,
+            caller,
+            tr!("administration.administration-mode-unlocked"),
+        );
         inner.view(caller, now)
     }
 
@@ -370,7 +372,12 @@ impl Administration {
         let mut inner = self.inner();
         if inner.is_unlocked(caller, now) {
             inner.unlocked.retain(|unlocked| !unlocked.is_for(caller));
-            log(logger, Level::Info, caller, "Administration mode locked");
+            log(
+                logger,
+                Level::Info,
+                caller,
+                tr!("administration.administration-mode-locked"),
+            );
         }
         inner.view(caller, now)
     }
@@ -394,9 +401,18 @@ impl Administration {
         inner.check_password_change(caller, now)?;
         let path = inner.path()?;
         let (rules, message) = match &inner.mode {
-            Mode::Off => (Rules::default(), "Administrator password set"),
-            Mode::On(file) => (file.rules.clone(), "Administrator password changed"),
-            Mode::Damaged(_) => (Rules::default(), "Administrator password reset"),
+            Mode::Off => (
+                Rules::default(),
+                tr!("administration.administrator-password-set"),
+            ),
+            Mode::On(file) => (
+                file.rules.clone(),
+                tr!("administration.administrator-password-changed"),
+            ),
+            Mode::Damaged(_) => (
+                Rules::default(),
+                tr!("administration.administrator-password-reset"),
+            ),
         };
         let file = AdministrationFile {
             password_hash,
@@ -424,7 +440,7 @@ impl Administration {
                 logger,
                 Level::Info,
                 caller,
-                "Administrator password removed, nothing is protected",
+                tr!("administration.administrator-password-removed-nothing-is"),
             );
         }
         inner.view(caller, now)
@@ -438,7 +454,10 @@ impl Administration {
             Mode::On(file) => Ok(Some(file.clone())),
             Mode::Damaged(reason) => Err(Fault::new(
                 FaultCode::Unavailable,
-                format!("the file with the administrator password cannot be read: {reason}"),
+                tr!(
+                    "administration.the-file-with-the-administrator-password",
+                    reason
+                ),
             )),
         }
     }
@@ -466,7 +485,7 @@ impl Administration {
             logger,
             Level::Info,
             caller,
-            "Administrator password and rules deployed",
+            tr!("administration.administrator-password-and-rules-deployed"),
         );
         Ok(())
     }
@@ -483,7 +502,7 @@ impl Administration {
         let mut rules: Rules = serde_json::from_value(Value::Object(rules)).map_err(|error| {
             Fault::new(
                 FaultCode::InvalidArguments,
-                format!("the rules of the administration mode are invalid: {error}"),
+                tr!("administration.the-rules-of-the-administration-mode", error),
             )
         })?;
         retain_profiles(&mut rules, document);
@@ -494,7 +513,7 @@ impl Administration {
             Mode::Off => {
                 return Err(Fault::new(
                     FaultCode::InvalidArguments,
-                    "the administration mode needs a password first",
+                    tr!("administration.the-administration-mode-needs-a"),
                 ));
             }
             Mode::On(file) if unlocked => AdministrationFile {
@@ -502,13 +521,17 @@ impl Administration {
                 ..file.clone()
             },
             Mode::On(_) | Mode::Damaged(_) => {
-                return Err(protected("the rules are protected"));
+                return Err(protected(tr!("administration.the-rules-are-protected")));
             }
         };
         file.save(&inner.path()?)
             .map_err(|error| not_saved(&error))?;
-        let entry = LogEntry::new(Level::Info, ADMINISTRATION, "Rules changed")
-            .field("caller", caller.account.as_str());
+        let entry = LogEntry::new(
+            Level::Info,
+            ADMINISTRATION,
+            tr!("administration.rules-changed"),
+        )
+        .field("caller", caller.account.as_str());
         logger.log(match serde_json::to_value(&file.rules) {
             Ok(rules) => entry.field("rules", rules),
             Err(_) => entry,

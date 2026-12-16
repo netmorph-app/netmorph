@@ -12,6 +12,8 @@
 use std::fmt;
 use std::io;
 
+use netmorph_i18n::tr;
+
 /// First line of an encrypted profile file. No JSON starts like this, so a
 /// version without encryption rejects the file instead of misreading it.
 const HEADER: &[u8] = b"netmorph encrypted profiles 1\n";
@@ -49,7 +51,7 @@ pub fn is_encrypted(bytes: &[u8]) -> bool {
 pub(crate) fn seal(cipher: &dyn Cipher, plain: &[u8]) -> io::Result<Vec<u8>> {
     let encrypted = cipher
         .encrypt(plain)
-        .map_err(|error| with_text("the file cannot be encrypted", &error))?;
+        .map_err(|error| with_text(tr!("cipher.the-file-cannot-be-encrypted"), &error))?;
     Ok([HEADER, &encrypted].concat())
 }
 
@@ -58,13 +60,9 @@ pub(crate) fn open(cipher: &dyn Cipher, bytes: &[u8]) -> io::Result<Option<Vec<u
     bytes
         .strip_prefix(HEADER)
         .map(|encrypted| {
-            cipher.decrypt(encrypted).map_err(|error| {
-                with_text(
-                    "the file is encrypted and cannot be decrypted, it may come from another \
-                     computer or Windows installation",
-                    &error,
-                )
-            })
+            cipher
+                .decrypt(encrypted)
+                .map_err(|error| with_text(tr!("cipher.the-file-is-encrypted-and"), &error))
         })
         .transpose()
 }
@@ -90,7 +88,10 @@ impl Cipher for TestCipher {
     fn decrypt(&self, encrypted: &[u8]) -> io::Result<Vec<u8>> {
         match encrypted.split_first() {
             Some((key, rest)) if *key == self.0 => Ok(rest.iter().map(|byte| !byte).collect()),
-            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "wrong key")),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                tr!("cipher.wrong-key"),
+            )),
         }
     }
 }

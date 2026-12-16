@@ -6,7 +6,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
@@ -17,9 +16,11 @@ use gpui_kit::{
     div, px,
 };
 use netmorph_core::wifi::{ExportFormat, MarkColor};
+use netmorph_i18n::tr;
 use netmorph_ui::{WifiColumn, WifiRow, WifiTab};
 
 use super::MainView;
+use crate::gui::text_input::text_input;
 use crate::gui::wifi::{ScanRequest, WifiReply};
 
 /// Page of the Windows settings with the location permission.
@@ -94,7 +95,7 @@ impl MainView {
                     .notes()
                     .save(path)
                     .map_err(|error| error.to_string()),
-                None => Err("the folder for user data is unknown".to_owned()),
+                None => Err(tr!("common.the-folder-for-user-data").to_owned()),
             };
             self.state.wifi_mut().notes_saved(result);
         }
@@ -138,9 +139,9 @@ impl MainView {
     fn export_wifi(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
         if let Some((text, count)) = self.state.wifi().export_text(format) {
             let done = if count == 1 {
-                "Exported 1 access point".to_owned()
+                tr!("wifi.exported-1-access-point").to_owned()
             } else {
-                format!("Exported {count} access points")
+                tr!("wifi.exported-access-points", count)
             };
             self.export_to_file(
                 text,
@@ -165,12 +166,16 @@ impl MainView {
             .items_center()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Wi-Fi"))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr!("common.wi-fi")),
+            )
             .child(self.render_wifi_tabs(cx))
             .child(
                 div()
                     .w(px(240.))
-                    .child(Input::new(&self.wifi_search_input).small().cleanable(true)),
+                    .child(text_input(&self.wifi_search_input).small().cleanable(true)),
             )
             .child(
                 div()
@@ -181,19 +186,19 @@ impl MainView {
             .child(div().flex_1())
             .child(
                 Button::new("copy-wifi")
-                    .label("Copy")
+                    .label(tr!("common.copy"))
                     .icon(IconName::Copy)
                     .disabled(!has_rows)
                     .tooltip(if wifi.selected().is_some() {
-                        "Copy the selected access point"
+                        tr!("wifi.copy-the-selected-access-point")
                     } else {
-                        "Copy the access points shown"
+                        tr!("wifi.copy-the-access-points-shown")
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.copy_wifi(cx))),
             )
             .child(
                 Button::new("export-wifi")
-                    .label("Export")
+                    .label(tr!("common.export"))
                     .icon(IconName::ChevronDown)
                     .disabled(!has_rows)
                     .dropdown_menu(move |menu, _, _| {
@@ -215,7 +220,7 @@ impl MainView {
             .child(
                 Button::new("scan-wifi")
                     .primary()
-                    .label("Scan")
+                    .label(tr!("common.scan"))
                     .loading(wifi.is_scanning())
                     .on_click(cx.listener(|this, _, _, cx| this.scan_wifi(cx))),
             )
@@ -305,7 +310,8 @@ impl MainView {
                     .rounded_full()
                     .when(connected, |dot| {
                         dot.bg(theme.success).tooltip(|window, cx| {
-                            Tooltip::new("Connected to this access point").build(window, cx)
+                            Tooltip::new(tr!("wifi.connected-to-this-access-point"))
+                                .build(window, cx)
                         })
                     }),
             )
@@ -412,7 +418,8 @@ impl MainView {
                 })
                 .when_some(color, |swatch, color| swatch.bg(mark_color(color)))
                 .tooltip(move |window, cx| {
-                    Tooltip::new(color.map_or("No color", MarkColor::name)).build(window, cx)
+                    Tooltip::new(color.map_or(tr!("wifi.no-color"), MarkColor::name))
+                        .build(window, cx)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.set_wifi_color(color, cx)))
         };
@@ -451,7 +458,7 @@ impl MainView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(Input::new(&self.wifi_description_input).small()),
+                        .child(text_input(&self.wifi_description_input).small()),
                 )
                 .child(h_flex().flex_none().gap_1().children(swatches))
                 .into_any_element(),
@@ -514,7 +521,7 @@ impl MainView {
                 .when(wifi.offers_location_settings(), |message| {
                     message.child(
                         Button::new("wifi-location-settings")
-                            .label("Open location settings")
+                            .label(tr!("wifi.open-location-settings"))
                             .on_click(|_, _, cx| cx.open_url(LOCATION_SETTINGS)),
                     )
                 })

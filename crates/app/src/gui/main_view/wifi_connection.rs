@@ -12,13 +12,16 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::{AnyElement, Context, IntoElement as _, ParentElement as _, Styled as _};
 use netmorph_core::adapter::Resolution;
+use netmorph_i18n::tr;
 use netmorph_platform::wifi_profiles;
 use netmorph_ui::{AdapterField, ProfileEditor, wifi_choices};
 
 use super::MainView;
 
 /// Label of the entry and the button without a profile.
-const DISCONNECT: &str = "Disconnect";
+fn disconnect() -> &'static str {
+    tr!("common.disconnect")
+}
 
 impl MainView {
     /// The button with the chosen profile, its menu and the field for the
@@ -39,7 +42,7 @@ impl MainView {
             }
         });
         let label = if chosen.is_empty() {
-            DISCONNECT.to_owned()
+            disconnect().to_owned()
         } else {
             chosen.clone()
         };
@@ -48,10 +51,7 @@ impl MainView {
             .small()
             .label(label)
             .icon(IconName::ChevronDown)
-            .tooltip(
-                "The Wi-Fi profile of Windows the adapter connects with when the profile is \
-                 activated; profiles are managed under Wi-Fi",
-            )
+            .tooltip(tr!("wifi-connection.the-wi-fi-profile-of"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: String, profile: String, checked: bool| {
                     let entity = entity.clone();
@@ -69,7 +69,7 @@ impl MainView {
                 let menu = menu
                     .scrollable(true)
                     .item(item(
-                        DISCONNECT.to_owned(),
+                        disconnect().to_owned(),
                         String::new(),
                         chosen.is_empty(),
                     ))
@@ -91,7 +91,8 @@ impl MainView {
                 let choices = wifi_choices(&chosen, adapter, &interfaces, &profiles);
                 if choices.is_empty() {
                     return menu.item(
-                        PopupMenuItem::new("The adapter has no Wi-Fi profile").disabled(true),
+                        PopupMenuItem::new(tr!("wifi-connection.the-adapter-has-no-wi"))
+                            .disabled(true),
                     );
                 }
                 choices.into_iter().fold(menu, |menu, choice| {

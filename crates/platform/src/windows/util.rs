@@ -9,6 +9,7 @@ use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
 use std::path::PathBuf;
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Globalization::{CP_OEMCP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
 use windows::Win32::Security::Authorization::{
@@ -69,9 +70,7 @@ pub(crate) fn system_directory() -> io::Result<PathBuf> {
         return Err(io::Error::last_os_error());
     }
     if length > buffer.len() {
-        return Err(io::Error::other(
-            "the path of the system folder is too long",
-        ));
+        return Err(io::Error::other(tr!("util.the-path-of-the-system")));
     }
     Ok(PathBuf::from(String::from_utf16_lossy(&buffer[..length])))
 }

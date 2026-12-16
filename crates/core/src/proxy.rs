@@ -18,6 +18,7 @@
 //!
 //! Design: `docs/workplace.md#setting-proxy`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -139,10 +140,10 @@ impl ProxySetting {
         let setting = self.normalized();
         let mut parts: Vec<String> = Vec::new();
         if setting.auto_detect {
-            parts.push("automatic detection".to_owned());
+            parts.push(tr!("proxy.automatic-detection").to_owned());
         }
         if !setting.script.is_empty() {
-            parts.push(format!("script {}", setting.script));
+            parts.push(tr!("proxy.script", script = setting.script));
         }
         if !setting.server.is_empty() {
             parts.push(server_summary(
@@ -152,7 +153,7 @@ impl ProxySetting {
             ));
         }
         if parts.is_empty() {
-            "direct connection".to_owned()
+            tr!("proxy.direct-connection").to_owned()
         } else {
             parts.join(", ")
         }
@@ -160,7 +161,7 @@ impl ProxySetting {
 
     /// Title of the step, e.g. `Proxy: server proxy.example:8080`.
     pub fn describe(&self) -> String {
-        format!("Proxy: {}", self.summary())
+        tr!("proxy.proxy", value = self.summary())
     }
 
     /// Errors and warnings of the setting.
@@ -168,18 +169,16 @@ impl ProxySetting {
         let mut issues = Vec::new();
         let script = self.script.trim();
         if script.chars().any(|c| c.is_control() || c.is_whitespace()) {
-            issues.push(SettingIssue::error(
-                "the address of the setup script contains a space or control character",
-            ));
+            issues.push(SettingIssue::error(tr!("proxy.the-address-of-the-setup")));
         } else if script.len() > MAX_SCRIPT_LENGTH {
-            issues.push(SettingIssue::error(format!(
-                "the address of the setup script is longer than {MAX_SCRIPT_LENGTH} characters"
+            issues.push(SettingIssue::error(tr!(
+                "proxy.the-address-of-the-setup-script",
+                max_script_length = MAX_SCRIPT_LENGTH
             )));
         } else if has_password(script) {
-            issues.push(SettingIssue::warning(
-                "the address of the setup script contains a password, which every user of the \
-                 computer and every export shows",
-            ));
+            issues.push(SettingIssue::warning(tr!(
+                "proxy.the-address-of-the-setup-script-contains"
+            )));
         }
         issues.extend(server_issues(
             &self.server,
@@ -231,7 +230,7 @@ impl WinhttpProxySetting {
     pub fn summary(&self) -> String {
         let setting = self.normalized();
         if setting.server.is_empty() {
-            "direct connection".to_owned()
+            tr!("proxy.direct-connection").to_owned()
         } else {
             server_summary(&setting.server, &setting.exceptions, setting.bypass_local)
         }
@@ -239,7 +238,7 @@ impl WinhttpProxySetting {
 
     /// Title of the step, e.g. `WinHTTP proxy: direct connection`.
     pub fn describe(&self) -> String {
-        format!("WinHTTP proxy: {}", self.summary())
+        tr!("proxy.winhttp-proxy", value = self.summary())
     }
 
     /// Errors and warnings of the setting.
@@ -279,9 +278,9 @@ fn same_server(left: (&str, &[String], bool), right: (&str, &[String], bool)) ->
 fn server_summary(server: &str, exceptions: &[String], bypass_local: bool) -> String {
     let count = exceptions.len() + usize::from(bypass_local);
     match count {
-        0 => format!("server {server}"),
-        1 => format!("server {server} with 1 exception"),
-        count => format!("server {server} with {count} exceptions"),
+        0 => tr!("proxy.server", server),
+        1 => tr!("proxy.server-with-1-exception", server),
+        count => tr!("proxy.server-with-exceptions", server, count),
     }
 }
 
@@ -297,23 +296,25 @@ fn server_issues(server: &str, exceptions: &[String], bypass_local: bool) -> Vec
             continue;
         }
         if exception.eq_ignore_ascii_case(LOCAL) {
-            issues.push(SettingIssue::error(format!(
-                "the exception {LOCAL} is the property bypassLocal"
+            issues.push(SettingIssue::error(tr!(
+                "proxy.the-exception-is-the-property",
+                local = LOCAL
             )));
         } else if exception
             .chars()
             .any(|c| c == ';' || c.is_control() || c.is_whitespace())
         {
-            issues.push(SettingIssue::error(format!(
-                "the exception '{exception}' contains a space, semicolon or control character"
+            issues.push(SettingIssue::error(tr!(
+                "proxy.the-exception-contains-a-space",
+                exception
             )));
         }
     }
     let has_exceptions = bypass_local || exceptions.iter().any(|entry| !entry.trim().is_empty());
     if server.is_empty() && has_exceptions {
-        issues.push(SettingIssue::warning(
-            "the exceptions are not used without a proxy server",
-        ));
+        issues.push(SettingIssue::warning(tr!(
+            "proxy.the-exceptions-are-not-used"
+        )));
     }
     issues
 }
@@ -335,15 +336,16 @@ pub fn check_server(server: &str) -> Result<(), String> {
         return Ok(());
     }
     if server.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err("the proxy server contains a space or control character".to_owned());
+        return Err(tr!("proxy.the-proxy-server-contains-a").to_owned());
     }
     for entry in server.split(';') {
         let address = match entry.split_once('=') {
             Some((protocol, address)) => {
                 if !PROTOCOLS.contains(&protocol.to_ascii_lowercase().as_str()) {
-                    return Err(format!(
-                        "the proxy server names the unknown protocol '{protocol}'; known are {}",
-                        PROTOCOLS.join(", ")
+                    return Err(tr!(
+                        "proxy.the-proxy-server-names-the",
+                        protocol,
+                        protocols = PROTOCOLS.join(", ")
                     ));
                 }
                 address
@@ -370,19 +372,15 @@ pub fn check_server(server: &str) -> Result<(), String> {
             }
         };
         if host.is_empty() || host.contains(['/', '=', '[', ']']) {
-            return Err(format!("'{entry}' is not a proxy server like proxy:8080"));
+            return Err(tr!("proxy.is-not-a-proxy-server", entry));
         }
         if !address.starts_with('[') && host.contains(':') {
-            return Err(format!(
-                "'{entry}' is not a proxy server like proxy:8080; an IPv6 address goes in brackets"
-            ));
+            return Err(tr!("proxy.is-not-a-proxy-server-like", entry));
         }
         if let Some(port) = port
             && !port.parse::<u16>().is_ok_and(|port| port != 0)
         {
-            return Err(format!(
-                "the port of the proxy server '{entry}' is not a number from 1 to 65535"
-            ));
+            return Err(tr!("proxy.the-port-of-the-proxy", entry));
         }
     }
     Ok(())
@@ -484,7 +482,7 @@ pub fn apply(setting: &ProxySetting, session: &impl ProxySession) -> StepOutcome
         |proxy| session.write(proxy),
         ProxySetting::same,
         ProxySetting::summary,
-        "the proxy",
+        tr!("common.the-proxy"),
     )
 }
 
@@ -500,7 +498,7 @@ pub fn apply_winhttp(setting: &WinhttpProxySetting, computer: &impl ComputerProx
         |proxy| computer.write(proxy),
         WinhttpProxySetting::same,
         WinhttpProxySetting::summary,
-        "the proxy of WinHTTP",
+        tr!("common.the-proxy-of-winhttp"),
     )
 }
 
@@ -515,21 +513,22 @@ fn change<S>(
     let before = match read() {
         Ok(state) if same(&state, wanted) => return StepOutcome::skipped(),
         Ok(state) => state,
-        Err(error) => return StepOutcome::failed(format!("cannot read {what}: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("proxy.cannot-read", what, error)),
     };
     if let Err(error) = write(wanted) {
-        return StepOutcome::failed(format!("setting {what} failed: {error}"));
+        return StepOutcome::failed(tr!("proxy.setting-failed", what, error));
     }
     match read() {
         Ok(state) if same(&state, wanted) => StepOutcome {
-            message: Some(format!("was {}", summary(&before))),
+            message: Some(tr!("proxy.was", before = summary(&before))),
             ..StepOutcome::succeeded()
         },
-        Ok(state) => StepOutcome::failed(format!(
-            "Windows did not take {what} over, it is: {}",
-            summary(&state)
+        Ok(state) => StepOutcome::failed(tr!(
+            "proxy.windows-did-not-take-over",
+            what,
+            state = summary(&state)
         )),
-        Err(error) => StepOutcome::failed(format!("cannot read {what} after setting it: {error}")),
+        Err(error) => StepOutcome::failed(tr!("proxy.cannot-read-after-setting-it", what, error)),
     }
 }
 

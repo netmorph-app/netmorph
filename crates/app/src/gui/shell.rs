@@ -25,11 +25,12 @@ use netmorph_core::log::{self, Level, LogEntry, LogQuery, Logger};
 use netmorph_core::preferences::{TrayAction, UserPreferences};
 use netmorph_core::wifi_options::lan_connected;
 use netmorph_core::windows_pages::WindowsPage;
+use netmorph_i18n::tr;
 use netmorph_protocol::message::ActivationReport;
 use netmorph_ui::{
     AppCommand, Area, AutomationInputs, AutomationRunner, AutomationStep, ClickResult,
-    InfoWindowState, MAX_LOG_ROWS, MainWindowState, NetworkInfo, Notice, TrayClicks,
-    WINDOWS_PAGES_LABEL, WifiMenu, WifiTarget, with_automation, with_wifi,
+    InfoWindowState, MAX_LOG_ROWS, MainWindowState, NetworkInfo, Notice, TrayClicks, WifiMenu,
+    WifiTarget, windows_pages_label, with_automation, with_wifi,
 };
 use tray_icon::TrayIcon;
 
@@ -227,7 +228,9 @@ impl Shell {
             needs: Needs::default(),
             observed: Observed::default(),
             user: netmorph_platform::conditions::user_name()
-                .inspect_err(|error| eprintln!("netmorph-app: cannot read the user: {error}"))
+                .inspect_err(|error| {
+                    eprintln!("netmorph-app: {}", tr!("app.cannot-read-the-user", error))
+                })
                 .ok(),
             adapters: Vec::new(),
             hidden: BTreeSet::new(),
@@ -242,7 +245,7 @@ impl Shell {
             shell.automation.set_on(true);
             shell.log_automation(
                 Level::Info,
-                "netmorph started, automatic activation is on",
+                tr!("app.netmorph-started-automatic-activation-is"),
                 cx,
             );
         }
@@ -337,7 +340,7 @@ impl Shell {
                     super::notify(
                         Notice {
                             tag: "windows-settings".to_owned(),
-                            title: WINDOWS_PAGES_LABEL.to_owned(),
+                            title: windows_pages_label().to_owned(),
                             body: text,
                         },
                         cx,
@@ -461,7 +464,10 @@ impl Shell {
             }
             Ok((handle, _)) => remove_window(handle, cx),
             Err(error) if wanted => {
-                eprintln!("netmorph-app: cannot open the activation window: {error}");
+                eprintln!(
+                    "netmorph-app: {}",
+                    tr!("common.cannot-open-the-activation-window", error)
+                );
                 self.activation_window = Popup::Closed;
                 self.show_main(cx);
             }
@@ -520,7 +526,10 @@ impl Shell {
             }
             Ok((handle, _)) => remove_window(handle, cx),
             Err(error) if wanted => {
-                eprintln!("netmorph-app: cannot open the network info: {error}");
+                eprintln!(
+                    "netmorph-app: {}",
+                    tr!("app.cannot-open-the-network-info", error)
+                );
                 self.info_window = Popup::Closed;
                 self.info_state.hide();
             }
@@ -568,7 +577,7 @@ impl Shell {
                 .main
                 .update(cx, |main, cx| main.add_automation_log(&entries, cx)),
             Err(error) => {
-                eprintln!("netmorph-app: cannot read the log of the automation: {error}");
+                eprintln!("netmorph-app: {}", tr!("app.cannot-read-the-log-of", error));
             }
         }
     }
@@ -587,7 +596,7 @@ impl Shell {
             {
                 Ok(()) => self.automation_log = Some(logger),
                 Err(error) => {
-                    eprintln!("netmorph-app: cannot open the log of the automation: {error}");
+                    eprintln!("netmorph-app: {}", tr!("app.cannot-open-the-log-of", error));
                     return;
                 }
             }
@@ -694,7 +703,10 @@ impl Shell {
             }
             Ok((handle, _)) => remove_window(handle, cx),
             Err(error) if wanted => {
-                eprintln!("netmorph-app: cannot open the countdown: {error}");
+                eprintln!(
+                    "netmorph-app: {}",
+                    tr!("app.cannot-open-the-countdown", error)
+                );
                 self.countdown_window = Popup::Closed;
             }
             Err(_) => {}
@@ -818,7 +830,10 @@ impl Shell {
         let mut preferences = UserPreferences::load(path);
         change(&mut preferences);
         if let Err(error) = preferences.save(path) {
-            eprintln!("netmorph-app: cannot save the preferences: {error}");
+            eprintln!(
+                "netmorph-app: {}",
+                tr!("common.cannot-save-the-preferences", error)
+            );
         }
     }
 
@@ -852,7 +867,12 @@ impl Shell {
                 super::notify(
                     Notice {
                         tag: "wifi".to_owned(),
-                        title: if ok { "Wi-Fi" } else { "Wi-Fi failed" }.to_owned(),
+                        title: if ok {
+                            tr!("common.wi-fi")
+                        } else {
+                            tr!("app.wi-fi-failed")
+                        }
+                        .to_owned(),
                         body: text,
                     },
                     cx,
@@ -891,9 +911,9 @@ impl Shell {
                         Some(dialog) if dialog.is_running() => None,
                         Some(dialog) => Some(match dialog.report() {
                             Some(report) => Ok(report.clone()),
-                            None => Err(dialog.error().unwrap_or("no result").to_owned()),
+                            None => Err(dialog.error().unwrap_or(tr!("app.no-result")).to_owned()),
                         }),
-                        None => Some(Err("the result is not known".to_owned())),
+                        None => Some(Err(tr!("app.the-result-is-not-known").to_owned())),
                     })
                     .flatten(),
             )

@@ -17,6 +17,7 @@ use netmorph_core::scanner::{
     DEFAULT_TIMEOUT_MS, Favorite, Host, HostRow, MAX_TIMEOUT_MS, RangeError, ScanEnding, ScanEvent,
     ScanRange, ScanRequest, ScanSource, TextFormat, free_ranges, hosts_text, merge,
 };
+use netmorph_i18n::tr;
 
 /// What a scan asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -35,8 +36,8 @@ impl ScanMethod {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Range => "Address range",
-            Self::Neighbors => "Neighbor cache",
+            Self::Range => tr!("scanner.address-range"),
+            Self::Neighbors => tr!("scanner.neighbor-cache"),
         }
     }
 }
@@ -58,8 +59,8 @@ impl ScannerView {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Hosts => "Hosts",
-            Self::Free => "Free addresses",
+            Self::Hosts => tr!("scanner.hosts"),
+            Self::Free => tr!("scanner.free-addresses"),
         }
     }
 }
@@ -82,9 +83,9 @@ impl ScannerField {
     /// Text in the empty field.
     pub fn placeholder(self) -> &'static str {
         match self {
-            Self::Range => "192.168.0.1-254 or 192.168.0.0/24",
+            Self::Range => tr!("scanner.192-168-0-1-254"),
             Self::Timeout => "1000 ms",
-            Self::Filter => "Filter by address, name, MAC address, vendor or share",
+            Self::Filter => tr!("scanner.filter-by-address-name-mac"),
         }
     }
 }
@@ -123,7 +124,7 @@ impl ScannerRow {
     /// The shares as text: their names, or why there are none.
     pub fn shares_text(&self) -> String {
         match &self.host.shares {
-            Some(Ok(names)) if names.is_empty() => "None".to_owned(),
+            Some(Ok(names)) if names.is_empty() => tr!("scanner.none").to_owned(),
             Some(Ok(names)) => names.join(", "),
             Some(Err(error)) => error.clone(),
             None => String::new(),
@@ -247,10 +248,11 @@ impl Scanner {
         }
         match text.parse::<u32>() {
             Ok(ms) if (1..=MAX_TIMEOUT_MS).contains(&ms) => Ok(ms),
-            Ok(_) => Err(format!(
-                "The timeout is from 1 to {MAX_TIMEOUT_MS} milliseconds"
+            Ok(_) => Err(tr!(
+                "scanner.the-timeout-is-from-1",
+                max_timeout_ms = MAX_TIMEOUT_MS
             )),
-            Err(_) => Err("The timeout is not a number".to_owned()),
+            Err(_) => Err(tr!("scanner.the-timeout-is-not-a").to_owned()),
         }
     }
 
@@ -373,24 +375,24 @@ impl Scanner {
     pub fn status(&self) -> Option<String> {
         let (done, total) = self.progress;
         let found = match self.hosts.len() {
-            1 => "1 host".to_owned(),
-            count => format!("{count} hosts"),
+            1 => tr!("scanner.1-host").to_owned(),
+            count => tr!("scanner.count-hosts", count),
         };
         if self.running {
             return Some(if self.stopping {
-                format!("Stopping… {found} so far")
+                tr!("scanner.stopping-so-far", found)
             } else if total == 0 {
-                "Starting the scan…".to_owned()
+                tr!("scanner.starting-the-scan").to_owned()
             } else {
-                format!("{done} of {total} addresses asked, {found}")
+                tr!("scanner.of-addresses-asked", done, total, found)
             });
         }
         Some(match self.ending.as_ref()? {
-            Ok(ScanEnding::Finished) => format!("{found} of {total} addresses"),
+            Ok(ScanEnding::Finished) => tr!("scanner.of-addresses", found, total),
             Ok(ScanEnding::Stopped) => {
-                format!("Stopped after {done} of {total} addresses, {found}")
+                tr!("scanner.stopped-after-of-addresses", done, total, found)
             }
-            Err(error) => format!("The scan failed: {error}"),
+            Err(error) => tr!("scanner.the-scan-failed", error),
         })
     }
 
@@ -428,7 +430,7 @@ impl Scanner {
     fn vendor(&self, mac: Option<MacAddress>) -> Option<String> {
         let mac = mac?;
         if is_locally_administered(mac) {
-            return Some("Locally administered".to_owned());
+            return Some(tr!("scanner.locally-administered").to_owned());
         }
         match &self.vendors {
             VendorList::Loaded(vendors) => vendors.lookup(mac).map(str::to_owned),
@@ -579,15 +581,12 @@ impl Scanner {
     /// A sentence above the free addresses: how sure they are.
     pub fn free_status(&self) -> String {
         match (&self.scanned, self.running, &self.ending) {
-            (None, _, _) => "Scan an address range to find its free addresses.".to_owned(),
-            (Some(_), true, _) => "The scan runs; the list is complete at its end.".to_owned(),
-            (Some(range), false, Some(Ok(ScanEnding::Finished))) => format!(
-                "Nobody answered from these addresses of {range}. A device that is off or \
-                 does not answer may still use one."
-            ),
-            (Some(_), false, _) => {
-                "The scan did not finish; addresses not asked count as free.".to_owned()
+            (None, _, _) => tr!("scanner.scan-an-address-range-to").to_owned(),
+            (Some(_), true, _) => tr!("scanner.the-scan-runs-the-list").to_owned(),
+            (Some(range), false, Some(Ok(ScanEnding::Finished))) => {
+                tr!("scanner.nobody-answered-from-these-addresses", range)
             }
+            (Some(_), false, _) => tr!("scanner.the-scan-did-not-finish").to_owned(),
         }
     }
 
@@ -671,18 +670,20 @@ impl Scanner {
     /// A sentence about the vendor list.
     pub fn vendor_status(&self) -> String {
         if self.downloading {
-            return "Loading the vendor list…".to_owned();
+            return tr!("scanner.loading-the-vendor-list").to_owned();
         }
         if let Some(error) = &self.download_error {
-            return format!("The vendor list was not loaded: {error}");
+            return tr!("scanner.the-vendor-list-was-not", error);
         }
         match &self.vendors {
-            VendorList::Unknown | VendorList::Reading => "Reading the vendor list…".to_owned(),
-            VendorList::Missing => {
-                "Without the vendor list of the IEEE no vendors are shown.".to_owned()
+            VendorList::Unknown | VendorList::Reading => {
+                tr!("scanner.reading-the-vendor-list").to_owned()
             }
-            VendorList::Loaded(vendors) => format!("Vendor list with {} entries", vendors.len()),
-            VendorList::Failed(error) => format!("The vendor list cannot be read: {error}"),
+            VendorList::Missing => tr!("scanner.without-the-vendor-list-of").to_owned(),
+            VendorList::Loaded(vendors) => {
+                tr!("scanner.vendor-list-with-entries", count = vendors.len())
+            }
+            VendorList::Failed(error) => tr!("scanner.the-vendor-list-cannot-be", error),
         }
     }
 }

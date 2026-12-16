@@ -18,6 +18,7 @@ use netmorph_core::automation::{self, Choice, Decision, Engine, Facts, SignedIn}
 use netmorph_core::condition::{LocalTime, Observed};
 use netmorph_core::log::Level;
 use netmorph_core::profile::{ItemId, ProfileDocument};
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{ActivationReport, StepStatus};
 
 /// Category of the log entries of the automatic activation before sign-in.
@@ -115,10 +116,7 @@ impl PreLogon {
                     self.sessions_logged = true;
                     actions.push(Action::Log(
                         Level::Warning,
-                        format!(
-                            "Nothing is activated before sign-in: who is signed in cannot be \
-                             read: {error}"
-                        ),
+                        tr!("before-sign-in.nothing-is-activated-before-sign", error),
                     ));
                 }
             }
@@ -134,12 +132,12 @@ impl PreLogon {
         };
         if active {
             actions.push(info(
-                "Nobody is signed in: profiles are activated automatically".to_owned(),
+                tr!("before-sign-in.nobody-is-signed-in-profiles").to_owned(),
             ));
         } else if let (true, Some(Ok(users))) = (inputs.enabled, inputs.signed_in) {
-            actions.push(info(format!(
-                "{} signed in: the automatic activation before sign-in rests",
-                users.join(", ")
+            actions.push(info(tr!(
+                "before-sign-in.signed-in-the-automatic-activation",
+                users = users.join(", ")
             )));
         }
     }
@@ -178,10 +176,10 @@ impl PreLogon {
             if now.saturating_sub(since) >= UNKNOWN_LOG_MS
                 && let Some((id, conditions)) = automation::waiting_for(document, &facts)
             {
-                let line = format!(
-                    "Nothing is activated while the conditions of {} cannot be checked: {}",
-                    name(document, id),
-                    conditions.join(", ")
+                let line = tr!(
+                    "before-sign-in.nothing-is-activated-while-the",
+                    profile = name(document, id),
+                    conditions = conditions.join(", ")
                 );
                 if self.unknown_logged.as_ref() != Some(&line) {
                     actions.push(Action::Log(Level::Warning, line.clone()));
@@ -213,15 +211,14 @@ impl PreLogon {
                 self.asked = Some(asked);
                 actions.push(Action::Activate(id));
             }
-            Some(Decision::Released(id)) => actions.push(info(format!(
-                "The conditions of {} are not met any more; no other profile takes its place",
-                name(document, id)
+            Some(Decision::Released(id)) => actions.push(info(tr!(
+                "common.the-conditions-of-are-not",
+                profile = name(document, id)
             ))),
-            Some(Decision::Held { profile, wait_ms }) => actions.push(info(format!(
-                "The conditions of {} are met again; waiting {} s because it was activated \
-                 automatically a moment ago",
-                name(document, profile),
-                wait_ms.div_ceil(1000)
+            Some(Decision::Held { profile, wait_ms }) => actions.push(info(tr!(
+                "common.the-conditions-of-are-met",
+                profile = name(document, profile),
+                seconds = wait_ms.div_ceil(1000)
             ))),
         }
         actions
@@ -233,9 +230,10 @@ impl PreLogon {
         let asked = self.asked.as_ref()?;
         self.engine.started(now, asked.id);
         self.refusal_logged = false;
-        Some(info(format!(
-            "Activating \"{}\" before sign-in: {}",
-            asked.name, asked.conditions
+        Some(info(tr!(
+            "before-sign-in.activating-before-sign-in",
+            name = asked.name,
+            conditions = asked.conditions
         )))
     }
 
@@ -250,9 +248,10 @@ impl PreLogon {
         self.refusal_logged = true;
         Some(Action::Log(
             Level::Warning,
-            format!(
-                "\"{}\" cannot be activated now: {reason}; trying again",
-                asked.name
+            tr!(
+                "common.cannot-be-activated-now-trying",
+                name = asked.name,
+                reason
             ),
         ))
     }
@@ -275,24 +274,24 @@ impl PreLogon {
         };
         let text = match report.status {
             StepStatus::Succeeded | StepStatus::Skipped => {
-                format!("\"{}\" activated before sign-in", asked.name)
+                tr!("before-sign-in.activated-before-sign-in", name = asked.name)
             }
-            StepStatus::Warning => format!(
-                "\"{}\" activated before sign-in with warnings in {} of {} steps",
-                asked.name,
-                count(StepStatus::Warning),
-                report.steps.len()
+            StepStatus::Warning => tr!(
+                "before-sign-in.activated-before-sign-in-with",
+                name = asked.name,
+                warning = count(StepStatus::Warning),
+                count = report.steps.len()
             ),
-            StepStatus::Failed => format!(
-                "Activation of \"{}\" before sign-in failed in {} of {} steps",
-                asked.name,
-                count(StepStatus::Failed),
-                report.steps.len()
+            StepStatus::Failed => tr!(
+                "before-sign-in.activation-of-before-sign-in",
+                name = asked.name,
+                failed = count(StepStatus::Failed),
+                count = report.steps.len()
             ),
             StepStatus::Canceled => {
-                format!(
-                    "Activation of \"{}\" before sign-in was canceled",
-                    asked.name
+                tr!(
+                    "before-sign-in.activation-of-before-sign-in-was",
+                    name = asked.name
                 )
             }
         };
@@ -303,7 +302,7 @@ impl PreLogon {
 /// The name of a profile in quotes, for the log.
 fn name(document: &ProfileDocument, id: ItemId) -> String {
     document.find_profile(id).map_or_else(
-        || "a deleted profile".to_owned(),
+        || tr!("common.a-deleted-profile").to_owned(),
         |profile| format!("\"{}\"", profile.name),
     )
 }

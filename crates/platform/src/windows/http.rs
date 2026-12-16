@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use std::io;
 use std::time::Duration;
 
+use netmorph_i18n::tr;
 use windows::Win32::Networking::WinHttp::{
     INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
     WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
@@ -114,8 +115,9 @@ pub(crate) fn get(host: &str, path: &str, timeout: Duration, limit: usize) -> io
     }
     .map_err(io_error)?;
     if status != STATUS_OK {
-        return Err(io::Error::other(format!(
-            "the server answered with status {status}"
+        return Err(io::Error::other(tr!(
+            "http.the-server-answered-with-status",
+            status
         )));
     }
     let mut body = Vec::new();
@@ -137,8 +139,9 @@ pub(crate) fn get(host: &str, path: &str, timeout: Duration, limit: usize) -> io
         }
         body.extend_from_slice(&chunk[..read as usize]);
         if body.len() > limit {
-            return Err(io::Error::other(format!(
-                "the answer is larger than {limit} bytes"
+            return Err(io::Error::other(tr!(
+                "http.the-answer-is-larger-than",
+                limit
             )));
         }
     }

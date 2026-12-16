@@ -18,6 +18,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::{
@@ -84,8 +85,8 @@ impl MatchMode {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All conditions",
-            Self::Any => "At least one condition",
+            Self::All => tr!("automation.all-conditions"),
+            Self::Any => tr!("automation.at-least-one-condition"),
         }
     }
 }
@@ -143,8 +144,8 @@ impl LinkState {
     /// Text of the choice and of descriptions.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Connected => "connected",
-            Self::Disconnected => "not connected",
+            Self::Connected => tr!("common.connected-lower"),
+            Self::Disconnected => tr!("common.not-connected"),
         }
     }
 }
@@ -260,10 +261,10 @@ impl Condition {
         match self {
             Self::Adapter(condition) => match &condition.adapter {
                 AdapterReference::Fixed(fixed) if fixed.name.trim().is_empty() => {
-                    Some("a condition names an adapter without name".to_owned())
+                    Some(tr!("automation.a-condition-names-an-adapter").to_owned())
                 }
                 AdapterReference::FirstConnected(kinds) if kinds.is_empty() => {
-                    Some("a condition names no kind of adapter".to_owned())
+                    Some(tr!("automation.a-condition-names-no-kind").to_owned())
                 }
                 _ => None,
             },
@@ -321,7 +322,10 @@ pub fn any_adapter_label(reference: &AdapterReference) -> String {
         AdapterReference::Fixed(fixed) => fixed.name.clone(),
         AdapterReference::FirstConnected(kinds) => {
             let kinds: Vec<String> = kinds.iter().map(ToString::to_string).collect();
-            format!("any {} adapter", kinds.join(" or "))
+            tr!(
+                "automation.any-adapter",
+                kinds = kinds.join(tr!("common.or"))
+            )
         }
     }
 }
@@ -379,8 +383,8 @@ impl Automation {
     /// adapter not connected`.
     pub fn describe(&self) -> String {
         let word = match self.match_mode {
-            MatchMode::All => " and ",
-            MatchMode::Any => " or ",
+            MatchMode::All => tr!("automation.and"),
+            MatchMode::Any => tr!("common.or"),
         };
         self.conditions
             .iter()
@@ -392,9 +396,10 @@ impl Automation {
     /// Why the automation cannot be saved, `None` if it can.
     pub fn problem(&self) -> Option<String> {
         if self.conditions.len() > MAX_CONDITIONS {
-            return Some(format!(
-                "{} conditions, allowed are up to {MAX_CONDITIONS}",
-                self.conditions.len()
+            return Some(tr!(
+                "automation.conditions-allowed-are-up-to",
+                count = self.conditions.len(),
+                max_conditions = MAX_CONDITIONS
             ));
         }
         self.conditions.iter().find_map(Condition::problem)

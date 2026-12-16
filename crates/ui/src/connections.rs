@@ -8,6 +8,7 @@
 //! [`Connections::loaded`]. Details in `docs/tools.md#connections`.
 
 use netmorph_core::connections::{Connection, Protocol, connections_text};
+use netmorph_i18n::tr;
 
 /// Which protocols the list shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,7 +29,7 @@ impl ProtocolFilter {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::All => "All",
+            Self::All => tr!("connections.all"),
             Self::Tcp => "TCP",
             Self::Udp => "UDP",
         }
@@ -129,16 +130,20 @@ impl Connections {
     /// A sentence about the list: how many entries it shows, or the error.
     pub fn status(&self) -> String {
         if let Some(error) = &self.error {
-            return format!("The connections cannot be read: {error}");
+            return tr!("connections.the-connections-cannot-be-read", error);
         }
         let Some(connections) = &self.connections else {
-            return "Reading the connections…".to_owned();
+            return tr!("connections.reading-the-connections").to_owned();
         };
         let (shown, total) = (self.rows().len(), connections.len());
         if shown == total {
-            format!("{total} {}", if total == 1 { "entry" } else { "entries" })
+            if total == 1 {
+                tr!("common.1-entry").to_owned()
+            } else {
+                tr!("common.count-entries", count = total)
+            }
         } else {
-            format!("{shown} of {total} entries")
+            tr!("connections.of-entries", shown, total)
         }
     }
 

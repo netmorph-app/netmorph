@@ -25,6 +25,7 @@ mod icmp;
 pub(crate) mod interface_metric;
 pub(crate) mod ipv4;
 pub(crate) mod ipv6;
+pub(crate) mod language;
 pub(crate) mod mac_address;
 pub(crate) mod netbios;
 pub(crate) mod network_category;

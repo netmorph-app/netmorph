@@ -9,6 +9,7 @@ use std::io;
 use std::sync::mpsc::Sender;
 
 use netmorph_core::adapter::{AdapterStatus, AdapterTraits, MacAddress, NetworkAdapter, classify};
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use windows::Win32::Foundation::{HANDLE, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -48,7 +49,7 @@ pub(crate) fn list() -> io::Result<Vec<NetworkAdapter>> {
 }
 
 fn wmi_error(error: wmi::WMIError) -> io::Error {
-    io::Error::other(format!("reading the network adapters failed: {error}"))
+    io::Error::other(tr!("adapters.reading-the-network-adapters-failed", error))
 }
 
 /// The adapter, or `None` without a usable interface GUID or name.

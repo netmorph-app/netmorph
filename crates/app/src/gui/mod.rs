@@ -29,6 +29,7 @@ mod scanner;
 mod service;
 mod shell;
 mod single_instance;
+mod text_input;
 mod tray;
 mod wifi;
 mod wifi_profiles;
@@ -43,6 +44,7 @@ use gpui_kit::{
     SystemNotification, Task, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 use netmorph_core::windows_pages::WindowsPage;
+use netmorph_i18n::tr;
 use netmorph_ui::{AppCommand, CloseAction, Notice, TrayEvent};
 
 use main_view::{MainView, Workers};
@@ -125,7 +127,10 @@ pub fn run(tray_only: bool) -> ExitCode {
     let instance = match single_instance::acquire(!tray_only) {
         Ok(instance) => instance,
         Err(error) => {
-            eprintln!("netmorph-app: single instance check failed: {error}");
+            eprintln!(
+                "netmorph-app: {}",
+                tr!("app.single-instance-check-failed", error)
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -176,7 +181,10 @@ pub fn run(tray_only: bool) -> ExitCode {
                     let (window, view) = match opened {
                         Ok(opened) => opened,
                         Err(error) => {
-                            eprintln!("netmorph-app: cannot open the main window: {error}");
+                            eprintln!(
+                                "netmorph-app: {}",
+                                tr!("app.cannot-open-the-main-window", error)
+                            );
                             cx.quit();
                             return;
                         }
@@ -184,7 +192,10 @@ pub fn run(tray_only: bool) -> ExitCode {
                     let tray = match tray::Tray::create(sender.clone()) {
                         Ok(tray) => Some(tray),
                         Err(error) => {
-                            eprintln!("netmorph-app: cannot create the tray icon: {error}");
+                            eprintln!(
+                                "netmorph-app: {}",
+                                tr!("app.cannot-create-the-tray-icon", error)
+                            );
                             None
                         }
                     };

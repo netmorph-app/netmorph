@@ -12,6 +12,7 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use netmorph_i18n::help;
 
 // Used by the Windows service only; tested on every system.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -34,6 +35,8 @@ mod windows;
 mod exit {
     /// An error, printed to stderr.
     pub const FAILURE: u8 = 1;
+    /// The arguments are wrong.
+    pub const USAGE: u8 = 2;
     /// The command needs administrator rights.
     pub const NOT_ADMIN: u8 = 5;
 }
@@ -72,7 +75,20 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    let args = Args::parse();
+    // An administrator runs the commands; the service has no user.
+    let runs_service = std::env::args_os().len() < 2;
+    if runs_service {
+        netmorph_i18n::set_language(netmorph_platform::language::of_system());
+    } else {
+        netmorph_platform::language::set_for_user();
+    }
+    let args: Args = match help::parse(std::env::args_os()) {
+        Ok(args) => args,
+        Err(error) => {
+            error.print();
+            return ExitCode::from(if error.is_error() { exit::USAGE } else { 0 });
+        }
+    };
     run(args.command)
 }
 
@@ -84,8 +100,11 @@ fn run(command: Option<Command>) -> ExitCode {
 #[cfg(not(windows))]
 fn run(_command: Option<Command>) -> ExitCode {
     eprintln!(
-        "netmorph-service {}: the service is only available on Windows.",
-        netmorph_core::VERSION
+        "{}",
+        netmorph_i18n::tr!(
+            "service.netmorph-service-the-service-is",
+            version = netmorph_core::VERSION
+        )
     );
     ExitCode::from(exit::FAILURE)
 }
@@ -98,6 +117,7 @@ mod tests {
     #[test]
     fn command_line_definition_is_valid() {
         Args::command().debug_assert();
+        assert_eq!(help::differences(&Args::command()), [""; 0]);
     }
 
     #[test]

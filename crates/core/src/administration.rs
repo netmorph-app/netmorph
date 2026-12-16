@@ -19,6 +19,7 @@ use std::fmt;
 use std::io::{self, Write as _};
 use std::path::Path;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::AdapterReference;
@@ -27,7 +28,9 @@ use crate::setting::Setting;
 
 /// End of the message with which the service refuses something for the lack
 /// of the password. A client that asks for the password leaves it out.
-pub const UNLOCK_HINT: &str = ", unlock the administration mode first";
+pub fn unlock_hint() -> &'static str {
+    tr!("administration.unlock-the-administration-mode-first")
+}
 
 /// Name of the file in the data folder of the service.
 pub const FILE_NAME: &str = "administration.json";
@@ -41,11 +44,12 @@ pub const MAX_PASSWORD_BYTES: usize = 1024;
 /// Why a text cannot be the administrator password, `None` if it can.
 pub fn password_problem(password: &str) -> Option<String> {
     if password.chars().count() < MIN_PASSWORD_CHARS {
-        Some(format!(
-            "The password needs at least {MIN_PASSWORD_CHARS} characters"
+        Some(tr!(
+            "administration.the-password-needs-at-least",
+            min_password_chars = MIN_PASSWORD_CHARS
         ))
     } else if password.len() > MAX_PASSWORD_BYTES {
-        Some("The password is too long".to_owned())
+        Some(tr!("administration.the-password-is-too-long").to_owned())
     } else {
         None
     }
@@ -80,22 +84,22 @@ impl Protection {
     /// Name shown to the user.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Exit => "Exit",
-            Self::Activate => "Activate profiles",
-            Self::EditProfiles => "Edit profiles",
-            Self::Settings => "Program settings",
-            Self::Updates => "Updates",
+            Self::Exit => tr!("common.exit"),
+            Self::Activate => tr!("administration.activate-profiles"),
+            Self::EditProfiles => tr!("administration.edit-profiles"),
+            Self::Settings => tr!("administration.program-settings"),
+            Self::Updates => tr!("administration.updates"),
         }
     }
 
     /// The action at the start of a sentence.
     fn action(self) -> &'static str {
         match self {
-            Self::Exit => "exiting netmorph",
-            Self::Activate => "activating profiles",
-            Self::EditProfiles => "changing profiles",
-            Self::Settings => "changing the settings",
-            Self::Updates => "installing updates",
+            Self::Exit => tr!("administration.exiting-netmorph"),
+            Self::Activate => tr!("administration.activating-profiles"),
+            Self::EditProfiles => tr!("administration.changing-profiles"),
+            Self::Settings => tr!("administration.changing-the-settings"),
+            Self::Updates => tr!("administration.installing-updates"),
         }
     }
 }
@@ -136,12 +140,12 @@ impl Category {
     pub fn label(self) -> &'static str {
         match self {
             Self::TcpIp => "TCP/IP",
-            Self::Adapter => "Adapter and driver",
-            Self::Hosts => "Hosts file",
-            Self::Wifi => "Wi-Fi connection",
-            Self::DrivesAndPrinter => "Network drives and printer",
-            Self::Proxy => "Proxy",
-            Self::Programs => "Scripts and programs",
+            Self::Adapter => tr!("administration.adapter-and-driver"),
+            Self::Hosts => tr!("common.hosts-file"),
+            Self::Wifi => tr!("common.wi-fi-connection"),
+            Self::DrivesAndPrinter => tr!("administration.network-drives-and-printer"),
+            Self::Proxy => tr!("common.proxy"),
+            Self::Programs => tr!("administration.scripts-and-programs"),
         }
     }
 }
@@ -180,21 +184,18 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Protected(protection) => write!(
-                f,
-                "{} is protected by the administrator password",
-                protection.action()
-            ),
-            Self::Locked(profile) => write!(
-                f,
-                "the profile '{profile}' is locked by the administrator password"
-            ),
-            Self::Restricted { category, profile } => write!(
-                f,
-                "the settings of the category '{}' in the profile '{profile}' are protected by \
-                 the administrator password",
-                category.label()
-            ),
+            Self::Protected(protection) => f.write_str(&tr!(
+                "administration.is-protected-by-the-administrator",
+                action = protection.action()
+            )),
+            Self::Locked(profile) => {
+                f.write_str(&tr!("administration.the-profile-is-locked-by", profile))
+            }
+            Self::Restricted { category, profile } => f.write_str(&tr!(
+                "administration.the-settings-of-the-category",
+                category = category.label(),
+                profile
+            )),
         }
     }
 }

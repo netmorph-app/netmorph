@@ -7,6 +7,7 @@ use std::io;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use netmorph_i18n::tr;
 use netmorph_platform::{scm, security};
 use netmorph_protocol::SERVICE_NAME;
 
@@ -16,10 +17,14 @@ use crate::{Command, exit};
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Name shown in the services console.
-const DISPLAY_NAME: &str = "netmorph Service";
+fn display_name() -> &'static str {
+    tr!("service.netmorph-service")
+}
 
 /// Description shown in the services console.
-const DESCRIPTION: &str = "Applies the network profiles of netmorph with administrator rights.";
+fn description() -> &'static str {
+    tr!("service.applies-the-network-profiles-of")
+}
 
 /// Runs a command. Prints nothing on success and the error on stderr.
 pub fn run(command: Command) -> ExitCode {
@@ -27,13 +32,16 @@ pub fn run(command: Command) -> ExitCode {
         Ok(true) => {}
         Ok(false) => {
             eprintln!(
-                "netmorph-service: this command needs administrator rights; run it from an \
-                 elevated prompt."
+                "netmorph-service: {}",
+                tr!("service.this-command-needs-administrator-rights")
             );
             return ExitCode::from(exit::NOT_ADMIN);
         }
         Err(error) => {
-            eprintln!("netmorph-service: cannot check administrator rights: {error}");
+            eprintln!(
+                "netmorph-service: {}",
+                tr!("service.cannot-check-administrator-rights", error)
+            );
             return ExitCode::from(exit::FAILURE);
         }
     }
@@ -57,17 +65,16 @@ pub fn run(command: Command) -> ExitCode {
 fn install(allow_unprotected_location: bool) -> io::Result<()> {
     let executable = std::env::current_exe()?;
     if !allow_unprotected_location && !security::is_protected_location(&executable)? {
-        return Err(io::Error::other(format!(
-            "{} is not below %ProgramFiles%. Whoever can replace the program of the service \
-             runs code as SYSTEM. On a development machine use --allow-unprotected-location.",
-            executable.display()
+        return Err(io::Error::other(tr!(
+            "service.is-not-below-programfiles-whoever",
+            executable = executable.display()
         )));
     }
     scm::install(
         &scm::InstallConfig {
             name: SERVICE_NAME.to_owned(),
-            display_name: DISPLAY_NAME.to_owned(),
-            description: DESCRIPTION.to_owned(),
+            display_name: display_name().to_owned(),
+            description: description().to_owned(),
             executable,
         },
         TIMEOUT,

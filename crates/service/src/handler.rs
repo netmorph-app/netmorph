@@ -31,6 +31,7 @@ use netmorph_core::setting::Context;
 use netmorph_core::statistics::{self, Statistics};
 use netmorph_core::store::{ProfileStore, StoreError, StoreOptions};
 use netmorph_core::tree::TreeError;
+use netmorph_i18n::{inherit, scope, tr};
 use netmorph_platform::data_protection::AccountCipher;
 use netmorph_protocol::connection::{CallbackError, Handler, Peer};
 use netmorph_protocol::message::{
@@ -192,7 +193,7 @@ impl<H> Shared<H> {
             Ok(dir) => {
                 let options = LogOptions::new(dir.join(log::LOG_DIR_NAME), LOG_PREFIX);
                 if let Err(error) = logger.open(options) {
-                    logger.error("service", format!("cannot open the log: {error}"));
+                    logger.error("service", tr!("service.cannot-open-the-log", error));
                 }
                 let mut store = ProfileStore::new(StoreOptions::new(dir)).with_cipher(cipher);
                 match store.load() {
@@ -201,7 +202,7 @@ impl<H> Shared<H> {
                         Store::Loaded(Mutex::new(store))
                     }
                     Err(error) => {
-                        logger.error(STORE, format!("cannot read the profiles: {error}"));
+                        logger.error(STORE, tr!("service.cannot-read-the-profiles", error));
                         Store::Unreadable(error.to_string())
                     }
                 }
@@ -264,7 +265,7 @@ impl<H> Shared<H> {
         let Some(path) = file.path.clone() else {
             return Err(Fault::new(
                 FaultCode::Unavailable,
-                "the data folder is not available, the settings cannot be saved",
+                tr!("service.the-data-folder-is-not"),
             ));
         };
         let mut settings = file.settings.clone();
@@ -273,19 +274,19 @@ impl<H> Shared<H> {
             settings.save(&path).map_err(|error| {
                 Fault::new(
                     FaultCode::Unavailable,
-                    format!("the settings cannot be saved: {error}"),
+                    tr!("service.the-settings-cannot-be-saved", error),
                 )
             })?;
             self.logger.log(
                 LogEntry::new(
                     Level::Info,
                     SETTINGS,
-                    format!(
-                        "Automatic activation before sign-in switched {}",
-                        if settings.automation_before_sign_in {
-                            "on"
+                    tr!(
+                        "service.automatic-activation-before-sign-in",
+                        state = if settings.automation_before_sign_in {
+                            tr!("common.on-lower")
                         } else {
-                            "off"
+                            tr!("common.off-lower")
                         }
                     ),
                 )
@@ -317,7 +318,11 @@ impl<H> Shared<H> {
     }
 
     fn set_profile_encryption(&self, caller: &Caller, enabled: bool) -> Result<(), Fault> {
-        let action = if enabled { "encrypted" } else { "decrypted" };
+        let action = if enabled {
+            tr!("service.encrypted")
+        } else {
+            tr!("service.decrypted")
+        };
         self.with_store(|store| {
             if store.is_encrypted() == enabled {
                 return Ok(());
@@ -325,27 +330,27 @@ impl<H> Shared<H> {
             let skipped = store.set_encrypted(enabled).map_err(|error| {
                 self.logger.error(
                     STORE,
-                    format!("the profile file cannot be {action}: {error}"),
+                    tr!("service.the-profile-file-cannot-be", action, error),
                 );
                 Fault::new(
                     FaultCode::Unavailable,
-                    format!("the profile file cannot be {action}: {error}"),
+                    tr!("service.the-profile-file-cannot-be", action, error),
                 )
             })?;
             self.logger.log(
                 LogEntry::new(
                     Level::Info,
                     STORE,
-                    format!("Profile file and backups {action}"),
+                    tr!("service.profile-file-and-backups", action),
                 )
                 .field("caller", caller.account.as_str()),
             );
             for path in skipped {
                 self.logger.warning(
                     STORE,
-                    format!(
-                        "the backup {} cannot be decrypted and stays encrypted",
-                        path.display()
+                    tr!(
+                        "service.the-backup-cannot-be-decrypted",
+                        path = path.display()
                     ),
                 );
             }
@@ -403,10 +408,8 @@ impl<H> Shared<H> {
                     let mut central = self.central();
                     let changed = central.profiles != profiles;
                     if changed && let Err(error) = store.write_central(Some(profiles.document())) {
-                        self.logger.warning(
-                            CENTRAL,
-                            format!("cannot keep a copy of the central profiles: {error}"),
-                        );
+                        self.logger
+                            .warning(CENTRAL, tr!("service.cannot-keep-a-copy-of", error));
                     }
                     central.profiles = profiles;
                     Ok(changed)
@@ -427,9 +430,13 @@ impl<H> Shared<H> {
                     self.logger.log(
                         entry(
                             Level::Info,
-                            format!(
-                                "Central profiles read, {}",
-                                if changed { "changed" } else { "unchanged" }
+                            tr!(
+                                "service.central-profiles-read",
+                                changed = if changed {
+                                    tr!("service.changed")
+                                } else {
+                                    tr!("service.unchanged")
+                                }
                             ),
                         )
                         .field("profiles", profiles),
@@ -441,13 +448,14 @@ impl<H> Shared<H> {
                 if new_path || central.problem.as_ref() != Some(&problem) {
                     self.logger.log(entry(
                         Level::Warning,
-                        format!(
-                            "Central profiles cannot be read, {}: {problem}",
-                            if central.profiles.is_empty() {
-                                "there are none"
+                        tr!(
+                            "service.central-profiles-cannot-be-read",
+                            remaining = if central.profiles.is_empty() {
+                                tr!("service.there-are-none")
                             } else {
-                                "those read before stay"
-                            }
+                                tr!("service.those-read-before-stay")
+                            },
+                            problem
                         ),
                     ));
                 }
@@ -469,14 +477,12 @@ impl<H> Shared<H> {
         if before.path.is_none() && before.profiles.is_empty() {
             return;
         }
-        self.logger.info(CENTRAL, "Central profiles removed");
+        self.logger
+            .info(CENTRAL, tr!("service.central-profiles-removed"));
         if let Err(fault) = removed {
             self.logger.warning(
                 CENTRAL,
-                format!(
-                    "cannot remove the copy of the central profiles: {}",
-                    fault.message
-                ),
+                tr!("service.cannot-remove-the-copy-of", message = fault.message),
             );
         }
     }
@@ -484,7 +490,7 @@ impl<H> Shared<H> {
     /// Logs that the policy with the file of the central profiles cannot be
     /// read. Everything stays as it is.
     pub fn central_policy_failed(&self, error: &io::Error) {
-        let problem = format!("the policy cannot be read: {error}");
+        let problem = tr!("service.the-policy-cannot-be-read", error);
         let mut central = self.central();
         if central.problem.as_ref() != Some(&problem) {
             self.logger.warning(CENTRAL, problem.as_str());
@@ -501,8 +507,12 @@ impl<H> Shared<H> {
         settings.encrypt_profiles = Some(self.profile_encryption()?.enabled);
         settings.administration = self.administration.file()?;
         self.logger.log(
-            LogEntry::new(Level::Info, SETTINGS, "Settings exported for deployment")
-                .field("caller", caller.account.as_str()),
+            LogEntry::new(
+                Level::Info,
+                SETTINGS,
+                tr!("service.settings-exported-for-deployment"),
+            )
+            .field("caller", caller.account.as_str()),
         );
         Ok(msg::DeploymentSettings {
             settings: settings.to_map(),
@@ -520,7 +530,7 @@ impl<H> Shared<H> {
                 let bytes = serde_json::to_vec(&content).map_err(|error| error.to_string())?;
                 let document = Format::CURRENT
                     .from_json(&bytes)
-                    .map_err(|error| format!("the profiles are invalid: {error}"))?
+                    .map_err(|error| tr!("common.the-profiles-are-invalid", error))?
                     .document;
                 Ok(document)
             })
@@ -563,7 +573,7 @@ impl<H> Shared<H> {
             let local = store.document().ok_or_else(not_loaded)?;
             if !local.groups.is_empty() || !local.profiles.is_empty() {
                 return Ok((
-                    "Deployed profiles left out: the computer has profiles of its own".to_owned(),
+                    tr!("service.deployed-profiles-left-out-the").to_owned(),
                     DeployedProfiles::Kept,
                 ));
             }
@@ -585,7 +595,7 @@ impl<H> Shared<H> {
                 !ids.is_empty()
             });
             Ok((
-                format!("{added} deployed profiles added"),
+                tr!("service.deployed-profiles-added", added),
                 DeployedProfiles::Added(added),
             ))
         })?;
@@ -628,11 +638,11 @@ impl<H> Shared<H> {
             Store::Loaded(store) => f(&mut store.lock().unwrap_or_else(PoisonError::into_inner)),
             Store::Unreadable(reason) => Err(Fault::new(
                 FaultCode::Unavailable,
-                format!("the profile file cannot be read: {reason}"),
+                tr!("service.the-profile-file-cannot-be-read", reason),
             )),
             Store::Unavailable(reason) => Err(Fault::new(
                 FaultCode::Unavailable,
-                format!("the data folder is not available: {reason}"),
+                tr!("service.the-data-folder-is-not-available", reason),
             )),
         }
     }
@@ -683,10 +693,8 @@ impl<H> Shared<H> {
         if change(&mut file.statistics)
             && let Err(error) = file.statistics.save(&file.path)
         {
-            self.logger.warning(
-                STORE,
-                format!("cannot save the statistics of the profiles: {error}"),
-            );
+            self.logger
+                .warning(STORE, tr!("service.cannot-save-the-statistics-of", error));
         }
     }
 
@@ -740,7 +748,10 @@ impl<H> Shared<H> {
                     LogEntry::new(
                         Level::Warning,
                         STORE,
-                        format!("Change of the profiles refused: {}", fault.message),
+                        tr!(
+                            "service.change-of-the-profiles-refused",
+                            message = fault.message
+                        ),
                     )
                     .field("caller", caller.account.as_str()),
                 );
@@ -781,7 +792,7 @@ where
         let Ok(_running) = self.activation.try_lock() else {
             return Err(Fault::new(
                 FaultCode::Busy,
-                "another activation is running, try again when it has ended",
+                tr!("service.another-activation-is-running-try"),
             ));
         };
         on_start();
@@ -797,9 +808,12 @@ where
         };
         match origin {
             Origin::Caller(caller) => logger.log(
-                entry(format!("Activation of profile '{}' started", profile.name))
-                    .field("caller", caller.account.as_str())
-                    .field("steps", steps.len()),
+                entry(tr!(
+                    "service.activation-of-profile-started",
+                    name = profile.name
+                ))
+                .field("caller", caller.account.as_str())
+                .field("steps", steps.len()),
             ),
             Origin::BeforeSignIn => {
                 let planned = steps.len();
@@ -809,11 +823,11 @@ where
                 }
                 let left_out = planned - steps.len();
                 logger.log(
-                    entry(format!(
-                        "Activation of profile '{}' started before sign-in",
-                        profile.name
+                    entry(tr!(
+                        "service.activation-of-profile-started-before",
+                        name = profile.name
                     ))
-                    .field("trigger", "before sign-in")
+                    .field("trigger", tr!("service.before-sign-in"))
                     .field("steps", steps.len())
                     .field("userStepsLeftOut", left_out),
                 );
@@ -822,10 +836,7 @@ where
                         LogEntry::new(
                             Level::Info,
                             ACTIVATION,
-                            format!(
-                                "{left_out} settings of the user session are left out: nobody \
-                                 is signed in"
-                            ),
+                            tr!("service.settings-of-the-user-session", left_out),
                         )
                         .activation(id),
                     );
@@ -865,7 +876,11 @@ where
             LogEntry::new(
                 level_of(report.status),
                 ACTIVATION,
-                format!("Activation of profile '{}' {}", profile.name, report.status),
+                tr!(
+                    "service.activation-of-profile",
+                    name = profile.name,
+                    status = report.status.label()
+                ),
             )
             .activation(id)
             .field("status", report.status.to_string()),
@@ -888,17 +903,20 @@ fn settings_to_protocol(settings: &ComputerSettings) -> msg::ComputerSettings {
 }
 
 fn not_found(id: ItemId) -> Fault {
-    Fault::new(FaultCode::NotFound, format!("no profile with ID {id}"))
+    Fault::new(FaultCode::NotFound, tr!("service.no-profile-with-id", id))
 }
 
 fn not_loaded() -> Fault {
-    Fault::new(FaultCode::Unavailable, "the profiles are not loaded")
+    Fault::new(
+        FaultCode::Unavailable,
+        tr!("service.the-profiles-are-not-loaded"),
+    )
 }
 
 fn not_saved(error: StoreError) -> Fault {
     Fault::new(
         FaultCode::Unavailable,
-        format!("the profiles cannot be saved: {error}"),
+        tr!("service.the-profiles-cannot-be-saved", error),
     )
 }
 
@@ -909,7 +927,7 @@ fn elevated(caller: &Caller) -> Result<(), Fault> {
     } else {
         Err(Fault::new(
             FaultCode::ElevationRequired,
-            "this needs administrator rights, run it elevated",
+            tr!("service.this-needs-administrator-rights-run"),
         ))
     }
 }
@@ -923,10 +941,7 @@ fn count(document: &ProfileDocument) -> u32 {
 /// readable one there are none until the file is read.
 fn central_copy(store: &ProfileStore, logger: &Logger) -> CentralProfiles {
     let copy = store.read_central().unwrap_or_else(|error| {
-        logger.warning(
-            CENTRAL,
-            format!("cannot read the copy of the central profiles: {error}"),
-        );
+        logger.warning(CENTRAL, tr!("service.cannot-read-the-copy-of", error));
         None
     });
     copy.map(CentralProfiles::from_copy).unwrap_or_default()
@@ -966,14 +981,15 @@ fn parse_id(text: &str, what: &str) -> Result<ItemId, Fault> {
         .ok_or_else(|| {
             Fault::new(
                 FaultCode::InvalidArguments,
-                format!("'{text}' is not a {what} ID"),
+                tr!("service.is-not-a-id", text, what),
             )
         })
 }
 
 /// Reads an optional group ID of an argument.
 fn parse_group(text: Option<&str>) -> Result<Option<ItemId>, Fault> {
-    text.map(|text| parse_id(text, "group")).transpose()
+    text.map(|text| parse_id(text, tr!("common.group-lower")))
+        .transpose()
 }
 
 /// Reads a profile sent as JSON with the strict rules of the profile file.
@@ -981,7 +997,7 @@ fn parse_profile(profile: serde_json::Map<String, serde_json::Value>) -> Result<
     serde_json::from_value(serde_json::Value::Object(profile)).map_err(|error| {
         Fault::new(
             FaultCode::InvalidArguments,
-            format!("the profile is invalid: {error}"),
+            tr!("service.the-profile-is-invalid", error),
         )
     })
 }
@@ -989,8 +1005,8 @@ fn parse_profile(profile: serde_json::Map<String, serde_json::Value>) -> Result<
 /// Where items went, for the log: `group 'Hall 3'` or `the top level`.
 fn place(document: &ProfileDocument, group: Option<ItemId>) -> String {
     match group.and_then(|id| document.find_group(id)) {
-        Some(group) => format!("group '{}'", group.name),
-        None => "the top level".to_owned(),
+        Some(group) => tr!("service.group", name = group.name),
+        None => tr!("service.the-top-level").to_owned(),
     }
 }
 
@@ -1109,7 +1125,7 @@ where
                         LogEntry::new(
                             Level::Warning,
                             SETTINGS,
-                            format!("Deployment refused: {}", fault.message),
+                            tr!("service.deployment-refused", message = fault.message),
                         )
                         .field("caller", self.caller.account.as_str()),
                     );
@@ -1137,7 +1153,7 @@ where
                     LogEntry::new(
                         Level::Warning,
                         ACTIVATION,
-                        format!("Activation refused: {}", fault.message),
+                        tr!("service.activation-refused", message = fault.message),
                     )
                     .field("caller", self.caller.account.as_str()),
                 );
@@ -1145,7 +1161,7 @@ where
         let profile_id: ItemId = args.profile_id.parse().map_err(|_| {
             Fault::new(
                 FaultCode::InvalidArguments,
-                format!("'{}' is not a profile ID", args.profile_id),
+                tr!("service.is-not-a-profile-id", id = args.profile_id),
             )
         })?;
         let profile = self.shared.find_profile(profile_id)?;
@@ -1160,22 +1176,26 @@ where
             let name = profile.name.clone();
             let id = profile.id;
             let added = document.put_profile(profile);
-            let verb = if added { "added" } else { "saved" };
+            let verb = if added {
+                tr!("service.added")
+            } else {
+                tr!("service.saved")
+            };
             Ok(Change {
-                message: format!("Profile '{name}' ({id}) {verb}"),
+                message: tr!("service.profile-changed", name, id, verb),
                 changed: vec![id],
             })
         })
     }
 
     fn save_group(&self, args: &SaveGroup) -> Result<Profiles, Fault> {
-        let id = parse_id(&args.group_id, "group")?;
+        let id = parse_id(&args.group_id, tr!("common.group-lower"))?;
         let parent = parse_group(args.parent_id.as_deref())?;
         let name = args.name.trim();
         if name.is_empty() {
             return Err(Fault::new(
                 FaultCode::InvalidArguments,
-                "a group needs a name",
+                tr!("service.a-group-needs-a-name"),
             ));
         }
         self.shared.change_profiles(&self.caller, |document| {
@@ -1184,18 +1204,18 @@ where
                 document
                     .rename_group(id, name)
                     .map_err(|error| tree_fault(&error))?;
-                return Ok(Change::new(format!(
-                    "Group '{old}' ({id}) renamed to '{name}'"
-                )));
+                return Ok(Change::new(tr!("service.group-renamed-to", old, id, name)));
             }
             let mut group = ProfileGroup::new(name);
             group.id = id;
             document
                 .add_group(parent, group)
                 .map_err(|error| tree_fault(&error))?;
-            Ok(Change::new(format!(
-                "Group '{name}' ({id}) added to {}",
-                place(document, parent)
+            Ok(Change::new(tr!(
+                "service.group-added-to",
+                name,
+                id,
+                parent = place(document, parent)
             )))
         })
     }
@@ -1214,7 +1234,11 @@ where
                 .add_profiles(group, profiles)
                 .map_err(|error| tree_fault(&error))?;
             Ok(Change {
-                message: format!("Profiles {names} added to {}", place(document, group)),
+                message: tr!(
+                    "service.profiles-added-to",
+                    names,
+                    group = place(document, group)
+                ),
                 changed,
             })
         })
@@ -1224,22 +1248,22 @@ where
         let ids = args
             .item_ids
             .iter()
-            .map(|id| parse_id(id, "group or profile"))
+            .map(|id| parse_id(id, tr!("service.group-or-profile")))
             .collect::<Result<Vec<_>, _>>()?;
         let group = parse_group(args.group_id.as_deref())?;
         let before = args
             .before_id
             .as_deref()
-            .map(|id| parse_id(id, "group or profile"))
+            .map(|id| parse_id(id, tr!("service.group-or-profile")))
             .transpose()?;
         self.shared.change_profiles(&self.caller, |document| {
             document
                 .move_items(&ids, group, before)
                 .map_err(|error| tree_fault(&error))?;
-            Ok(Change::new(format!(
-                "{} items moved to {}",
-                ids.len(),
-                place(document, group)
+            Ok(Change::new(tr!(
+                "service.items-moved-to",
+                count = ids.len(),
+                group = place(document, group)
             )))
         })
     }
@@ -1248,7 +1272,7 @@ where
         let ids = args
             .item_ids
             .iter()
-            .map(|id| parse_id(id, "group or profile"))
+            .map(|id| parse_id(id, tr!("service.group-or-profile")))
             .collect::<Result<Vec<_>, _>>()?;
         self.shared.change_profiles(&self.caller, |document| {
             let removed = document
@@ -1256,17 +1280,20 @@ where
                 .map_err(|error| tree_fault(&error))?;
             let mut parts = Vec::new();
             for group in &removed.groups {
-                parts.push(format!(
-                    "group '{}' ({}) with {} profiles",
-                    group.name,
-                    group.id,
-                    group.profile_count()
+                parts.push(tr!(
+                    "service.group-with-profiles",
+                    name = group.name,
+                    id = group.id,
+                    count = group.profile_count()
                 ));
             }
             for profile in &removed.profiles {
-                parts.push(format!("profile '{}' ({})", profile.name, profile.id));
+                parts.push(tr!("service.profile", name = profile.name, id = profile.id));
             }
-            Ok(Change::new(format!("Deleted {}", parts.join(", "))))
+            Ok(Change::new(tr!(
+                "service.deleted",
+                parts = parts.join(", ")
+            )))
         })
     }
 
@@ -1281,13 +1308,13 @@ where
                     ConflictDecision::KeepBoth => Decision::KeepBoth,
                     ConflictDecision::Skip => Decision::Skip,
                 };
-                Ok((parse_id(id, "group or profile")?, decision))
+                Ok((parse_id(id, tr!("service.group-or-profile"))?, decision))
             })
             .collect::<Result<std::collections::HashMap<_, _>, Fault>>()?;
         let invalid = |error: &dyn std::fmt::Display| {
             Fault::new(
                 FaultCode::InvalidArguments,
-                format!("the import is invalid: {error}"),
+                tr!("service.the-import-is-invalid", error),
             )
         };
         let bytes = serde_json::to_vec(&args.content).map_err(|error| invalid(&error))?;
@@ -1306,10 +1333,10 @@ where
                     },
                 )?;
             Ok(Change {
-                message: format!(
-                    "Import into {}: {}",
-                    place(document, group),
-                    merged.describe()
+                message: tr!(
+                    "service.import-into",
+                    group = place(document, group),
+                    merged = merged.describe()
                 ),
                 changed: merged.changed(),
             })
@@ -1320,7 +1347,7 @@ where
         let Some(options) = self.shared.logger.options() else {
             return Err(Fault::new(
                 FaultCode::Unavailable,
-                "the log is not available because the data folder could not be prepared",
+                tr!("service.the-log-is-not-available"),
             ));
         };
         let since = match &query.since {
@@ -1328,7 +1355,7 @@ where
             Some(text) => Some(log::parse_time(text).ok_or_else(|| {
                 Fault::new(
                     FaultCode::InvalidArguments,
-                    format!("'{text}' is not a time like 2026-12-05T11:37:00.000Z"),
+                    tr!("service.is-not-a-time-like", text),
                 )
             })?),
         };
@@ -1340,16 +1367,17 @@ where
                 usize::try_from(limit).unwrap_or(usize::MAX)
             }),
         };
-        let entries =
-            tokio::task::spawn_blocking(move || log::read(&options.dir, &options.prefix, &query))
-                .await
-                .map_err(|error| Fault::new(FaultCode::Internal, error.to_string()))?
-                .map_err(|error| {
-                    Fault::new(
-                        FaultCode::Unavailable,
-                        format!("the log cannot be read: {error}"),
-                    )
-                })?;
+        let entries = tokio::task::spawn_blocking(inherit(move || {
+            log::read(&options.dir, &options.prefix, &query)
+        }))
+        .await
+        .map_err(|error| Fault::new(FaultCode::Internal, error.to_string()))?
+        .map_err(|error| {
+            Fault::new(
+                FaultCode::Unavailable,
+                tr!("service.the-log-cannot-be-read", error),
+            )
+        })?;
         Ok(LogPage {
             entries: entries.into_iter().map(entry_to_protocol).collect(),
         })
@@ -1391,19 +1419,23 @@ where
                 let system = Arc::clone(self.system);
                 let kind = Arc::clone(&step.kind);
                 let adapter = step.adapter.clone();
-                match tokio::spawn(async move { system.apply(&kind, adapter.as_ref()).await }).await
-                {
+                let apply = async move { system.apply(&kind, adapter.as_ref()).await };
+                match tokio::spawn(scope(netmorph_i18n::language(), apply)).await {
                     Ok(outcome) => outcome,
                     Err(error) => {
                         self.logger.log(
                             LogEntry::new(
                                 Level::Error,
                                 ACTIVATION,
-                                format!("Step {} ended unexpectedly: {error}", step.index + 1),
+                                tr!(
+                                    "service.step-ended-unexpectedly",
+                                    index = step.index + 1,
+                                    error
+                                ),
                             )
                             .activation(self.id),
                         );
-                        StepOutcome::failed("internal error in the service, see the log")
+                        StepOutcome::failed(tr!("service.internal-error-in-the-service"))
                     }
                 }
             }
@@ -1415,7 +1447,7 @@ where
 async fn run_user_step(peer: &Peer, id: ActivationId, step: &Step) -> StepOutcome {
     let setting = match serde_json::to_value(&*step.kind) {
         Ok(serde_json::Value::Object(setting)) => setting,
-        Ok(_) | Err(_) => return StepOutcome::failed("the setting cannot be sent to the client"),
+        Ok(_) | Err(_) => return StepOutcome::failed(tr!("service.the-setting-cannot-be-sent")),
     };
     // Only a setting that applies to the adapter of its subprofile gets it.
     let adapter = match step.adapter.as_ref().filter(|_| step.kind.uses_adapter()) {
@@ -1423,7 +1455,7 @@ async fn run_user_step(peer: &Peer, id: ActivationId, step: &Step) -> StepOutcom
         Some(adapter) => match serde_json::to_value(adapter) {
             Ok(serde_json::Value::Object(adapter)) => Some(adapter),
             Ok(_) | Err(_) => {
-                return StepOutcome::failed("the adapter cannot be sent to the client");
+                return StepOutcome::failed(tr!("service.the-adapter-cannot-be-sent"));
             }
         },
     };
@@ -1444,9 +1476,7 @@ async fn run_user_step(peer: &Peer, id: ActivationId, step: &Step) -> StepOutcom
             },
             message: result.message,
         },
-        Err(CallbackError::Closed) => StepOutcome::warning(
-            "not run: no user process is connected to run settings of the user session",
-        ),
+        Err(CallbackError::Closed) => StepOutcome::warning(tr!("service.not-run-no-user-process")),
         Err(CallbackError::Fault(fault)) => StepOutcome::failed(fault.message),
     }
 }
@@ -1465,7 +1495,11 @@ impl ActivationObserver for Progress<'_> {
             LogEntry::new(
                 Level::Debug,
                 ACTIVATION,
-                format!("Waiting {seconds} s before step {}", next.index + 1),
+                tr!(
+                    "common.waiting-s-before-step",
+                    seconds,
+                    index = next.index + 1
+                ),
             )
             .activation(self.id),
         );
@@ -1481,7 +1515,11 @@ impl ActivationObserver for Progress<'_> {
             LogEntry::new(
                 Level::Debug,
                 ACTIVATION,
-                format!("Step {} started: {}", step.index + 1, step.title),
+                tr!(
+                    "service.step-started",
+                    index = step.index + 1,
+                    title = step.title
+                ),
             )
             .activation(self.id)
             .field("context", step.context.to_string()),
@@ -1496,11 +1534,11 @@ impl ActivationObserver for Progress<'_> {
         let mut entry = LogEntry::new(
             level_of(result.outcome.status),
             ACTIVATION,
-            format!(
-                "Step {} {}: {}",
-                step.index + 1,
-                result.outcome.status,
-                step.title
+            tr!(
+                "service.step",
+                index = step.index + 1,
+                status = result.outcome.status.label(),
+                title = step.title
             ),
         )
         .activation(self.id)

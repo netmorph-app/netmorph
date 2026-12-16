@@ -8,6 +8,7 @@
 //! stay as they are. Design:
 //! `docs/network.md#setting-bindings`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -53,7 +54,11 @@ impl BindingValue {
 }
 
 fn on_off(enabled: bool) -> &'static str {
-    if enabled { "on" } else { "off" }
+    if enabled {
+        tr!("common.on-lower")
+    } else {
+        tr!("common.off-lower")
+    }
 }
 
 /// The setting kind `bindings`. In the file:
@@ -75,9 +80,13 @@ impl BindingsSetting {
     /// Title of the step, e.g. `Bindings ms_tcpip6 off +1`.
     pub fn describe(&self) -> String {
         match self.bindings.as_slice() {
-            [] => "Bindings none".to_owned(),
-            [first] => format!("Bindings {}", first.label()),
-            [first, rest @ ..] => format!("Bindings {} +{}", first.label(), rest.len()),
+            [] => tr!("bindings.bindings-none").to_owned(),
+            [first] => tr!("bindings.first", first = first.label()),
+            [first, rest @ ..] => tr!(
+                "bindings.first-and-more",
+                first = first.label(),
+                count = rest.len()
+            ),
         }
     }
 
@@ -87,9 +96,9 @@ impl BindingsSetting {
         for (index, binding) in self.bindings.iter().enumerate() {
             let component = binding.component.trim();
             if component.is_empty() {
-                issues.push(SettingIssue::error(format!(
-                    "binding {} has no component",
-                    index + 1
+                issues.push(SettingIssue::error(tr!(
+                    "bindings.binding-has-no-component",
+                    index = index + 1
                 )));
                 continue;
             }
@@ -101,8 +110,9 @@ impl BindingsSetting {
                     .iter()
                     .any(|other| other.component.trim().eq_ignore_ascii_case(component))
             {
-                issues.push(SettingIssue::error(format!(
-                    "component '{component}' is listed twice"
+                issues.push(SettingIssue::error(tr!(
+                    "bindings.component-is-listed-twice",
+                    component
                 )));
             }
         }
@@ -112,9 +122,9 @@ impl BindingsSetting {
             })
         };
         if disabled(IPV4_COMPONENT) && disabled(IPV6_COMPONENT) {
-            issues.push(SettingIssue::warning(
-                "neither IPv4 nor IPv6 stays bound to the adapter",
-            ));
+            issues.push(SettingIssue::warning(tr!(
+                "bindings.neither-ipv4-nor-ipv6-stays"
+            )));
         }
         issues
     }
@@ -176,7 +186,7 @@ pub fn apply(setting: &BindingsSetting, interface: &impl BindingsInterface) -> S
     }
     let bindings = match interface.read() {
         Ok(bindings) => bindings,
-        Err(error) => return StepOutcome::failed(format!("cannot read the bindings: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("common.cannot-read-the-bindings", error)),
     };
     let mut changes = Vec::new();
     let mut missing = Vec::new();
@@ -193,9 +203,9 @@ pub fn apply(setting: &BindingsSetting, interface: &impl BindingsInterface) -> S
         }
     }
     if !missing.is_empty() {
-        return StepOutcome::failed(format!(
-            "the adapter has no binding for {}; nothing changed",
-            missing.join(", ")
+        return StepOutcome::failed(tr!(
+            "bindings.the-adapter-has-no-binding",
+            missing = missing.join(", ")
         ));
     }
     let warnings: Vec<String> = issues.into_iter().map(|issue| issue.message).collect();
@@ -211,12 +221,14 @@ pub fn apply(setting: &BindingsSetting, interface: &impl BindingsInterface) -> S
             let before = if done.is_empty() {
                 String::new()
             } else {
-                format!("; switched before: {}", done.join(", "))
+                tr!("bindings.switched-before", done = done.join(", "))
             };
-            return StepOutcome::failed(format!(
-                "switching {} {} failed: {error}{before}",
-                binding.name,
-                on_off(enabled)
+            return StepOutcome::failed(tr!(
+                "bindings.switching-failed",
+                name = binding.name,
+                state = on_off(enabled),
+                error,
+                before
             ));
         }
         done.push(format!("{} {}", binding.name, on_off(enabled)));

@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicBool;
 
 use async_channel::{Receiver, Sender};
 use netmorph_core::console::{Ending, OutputLine};
+use netmorph_i18n::tr;
 use netmorph_ui::ConsoleRun;
 
 /// What the thread reports about a run.
@@ -45,7 +46,10 @@ pub fn spawn() -> (ConsoleWorker, Receiver<ConsoleReply>) {
             move || run(&run_queue, &stop, &reply_sender)
         });
     if let Err(error) = spawned {
-        eprintln!("netmorph-app: cannot start the console thread: {error}");
+        eprintln!(
+            "netmorph-app: {}",
+            tr!("console.cannot-start-the-console-thread", error)
+        );
     }
     (ConsoleWorker { runs, stop }, replies)
 }

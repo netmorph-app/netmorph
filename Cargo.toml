@@ -56,6 +56,7 @@ windows-service = "0.8"
 wmi = { version = "0.18", default-features = false }
 
 netmorph-core = { path = "crates/core" }
+netmorph-i18n = { path = "crates/i18n" }
 netmorph-platform = { path = "crates/platform" }
 netmorph-protocol = { path = "crates/protocol" }
 netmorph-ui = { path = "crates/ui" }

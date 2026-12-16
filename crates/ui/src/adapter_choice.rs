@@ -10,6 +10,7 @@ use netmorph_core::adapter::{
     AdapterId, AdapterReference, AdapterStatus, ConnectionKind, FixedAdapter, MatchedBy,
     NetworkAdapter, Resolution,
 };
+use netmorph_i18n::tr;
 
 /// The adapter reference "first connected adapter" that the choice offers:
 /// LAN before WLAN.
@@ -40,7 +41,7 @@ pub fn adapter_options(
 ) -> (Vec<AdapterOption>, usize) {
     let mut options = vec![
         AdapterOption {
-            label: "No adapter".to_owned(),
+            label: tr!("adapter-choice.no-adapter").to_owned(),
             reference: None,
         },
         AdapterOption {
@@ -65,7 +66,7 @@ pub fn adapter_options(
         .position(|option| same_choice(option.reference.as_ref(), current));
     let selected = selected.unwrap_or_else(|| {
         let label = match current {
-            Some(AdapterReference::Fixed(fixed)) => format!("{} (not present)", fixed.name),
+            Some(AdapterReference::Fixed(fixed)) => tr!("common.not-present", name = fixed.name),
             Some(reference) => capitalize(&reference.describe()),
             None => String::new(),
         };
@@ -147,28 +148,38 @@ pub fn adapter_match(
     Some(match reference.resolve(adapters) {
         Resolution::Found { adapter, by } => match by {
             MatchedBy::Id => found(
-                format!("matched by ID, {}", status_text(adapter.status)),
+                tr!(
+                    "adapter-choice.matched-by-id",
+                    status = status_text(adapter.status)
+                ),
                 MatchKind::Info,
                 adapter,
             ),
             MatchedBy::MacAddress => found(
-                format!("found by MAC address: {}", adapter.name),
+                tr!("adapter-choice.found-by-mac-address", name = adapter.name),
                 MatchKind::Warning,
                 adapter,
             ),
             MatchedBy::Name => found(
-                format!("found by name: {}", adapter.description),
+                tr!(
+                    "adapter-choice.found-by-name",
+                    description = adapter.description
+                ),
                 MatchKind::Warning,
                 adapter,
             ),
-            MatchedBy::FirstConnected(_) => {
-                found(format!("now {}", adapter.name), MatchKind::Info, adapter)
-            }
+            MatchedBy::FirstConnected(_) => found(
+                tr!("adapter-choice.now", name = adapter.name),
+                MatchKind::Info,
+                adapter,
+            ),
         },
-        Resolution::Ambiguous => not_found("several adapters match"),
+        Resolution::Ambiguous => not_found(tr!("adapter-choice.several-adapters-match")),
         Resolution::NotFound => match reference {
-            AdapterReference::FirstConnected(_) => not_found("no adapter connected"),
-            AdapterReference::Fixed(_) => not_found("not found"),
+            AdapterReference::FirstConnected(_) => {
+                not_found(tr!("adapter-choice.no-adapter-connected"))
+            }
+            AdapterReference::Fixed(_) => not_found(tr!("common.not-found")),
         },
     })
 }

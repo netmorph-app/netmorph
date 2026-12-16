@@ -17,6 +17,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -55,8 +56,10 @@ pub enum ClipboardError {
 impl fmt::Display for ClipboardError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotNetmorph => f.write_str("the clipboard holds no profiles or settings"),
-            Self::Unreadable(error) => write!(f, "the clipboard cannot be read: {error}"),
+            Self::NotNetmorph => f.write_str(tr!("clipboard.the-clipboard-holds-no-profiles")),
+            Self::Unreadable(error) => {
+                f.write_str(&tr!("clipboard.the-clipboard-cannot-be-read", error))
+            }
         }
     }
 }

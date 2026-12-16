@@ -10,6 +10,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter_state::{AdapterAction, AdapterStateSetting};
@@ -546,7 +547,7 @@ pub(crate) fn apply_changes<S, C>(
     let mut warnings: Vec<String> = issues.into_iter().map(|issue| issue.message).collect();
     let state = match read() {
         Ok(state) => state,
-        Err(error) => return StepOutcome::failed(format!("cannot read {noun}: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("setting.cannot-read", noun, error)),
     };
     let plan = plan(&state);
     warnings.extend(plan.warnings);
@@ -557,7 +558,7 @@ pub(crate) fn apply_changes<S, C>(
         };
     };
     match write(&changes) {
-        Err(error) => StepOutcome::failed(format!("changing {noun} failed: {error}")),
+        Err(error) => StepOutcome::failed(tr!("setting.changing-failed", noun, error)),
         Ok(written) => {
             warnings.extend(written.warnings);
             if warnings.is_empty() {

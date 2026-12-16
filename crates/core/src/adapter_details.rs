@@ -14,6 +14,8 @@ use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::{Duration, SystemTime};
 
+use netmorph_i18n::{decimal_separator, tr};
+
 use crate::adapter::{AdapterStatus, NetworkAdapter};
 use crate::addresses::is_placeholder_dns;
 use crate::bindings::Binding;
@@ -121,10 +123,10 @@ impl AddressOrigin {
     /// Text behind an address; none where it tells nothing.
     fn label(self) -> Option<&'static str> {
         match self {
-            Self::Manual => Some("manual"),
+            Self::Manual => Some(tr!("common.manual-lower")),
             Self::Dhcp => Some("DHCP"),
-            Self::RouterAdvertisement => Some("router advertisement"),
-            Self::LinkLocal => Some("link-local"),
+            Self::RouterAdvertisement => Some(tr!("adapter-details.router-advertisement")),
+            Self::LinkLocal => Some(tr!("adapter-details.link-local")),
             Self::Other => None,
         }
     }
@@ -242,20 +244,21 @@ impl AdapterDetails {
             }
             Ok(None) => sections.push(
                 Rows::new().section(
-                    "IP configuration",
+                    tr!("adapter-details.ip-configuration"),
                     Some(
                         if self.adapter.status == AdapterStatus::Disabled {
-                            "None while the adapter is disabled."
+                            tr!("adapter-details.none-while-the-adapter-is")
                         } else {
-                            "The system reports none for this adapter."
+                            tr!("adapter-details.the-system-reports-none-for")
                         }
                         .to_owned(),
                     ),
                 ),
             ),
-            Err(error) => sections.push(
-                Rows::new().section("IP configuration", Some(format!("Cannot be read: {error}"))),
-            ),
+            Err(error) => sections.push(Rows::new().section(
+                tr!("adapter-details.ip-configuration"),
+                Some(tr!("adapter-details.cannot-be-read", error)),
+            )),
         }
         sections.push(self.driver_section());
         sections.push(self.driver_settings_section());
@@ -265,31 +268,37 @@ impl AdapterDetails {
 
     fn adapter_section(&self) -> DetailSection {
         let mut rows = Rows::new();
-        rows.one("Description", self.adapter.description.as_str());
-        rows.one("Type", self.adapter.kind.to_string());
-        rows.one("Status", self.adapter.status.to_string());
+        rows.one(tr!("common.description"), self.adapter.description.as_str());
+        rows.one(tr!("common.type"), self.adapter.kind.to_string());
+        rows.one(tr!("common.status"), self.adapter.status.to_string());
         if self.adapter.status == AdapterStatus::Connected {
-            rows.one("Speed", self.link.speed_text());
+            rows.one(tr!("adapter-details.speed"), self.link.speed_text());
         }
         rows.one(
             "MTU",
             self.link
                 .mtu
-                .map(|mtu| format!("{mtu} bytes"))
+                .map(|mtu| tr!("adapter-details.bytes", mtu))
                 .unwrap_or_default(),
         );
-        rows.section("Adapter", None)
+        rows.section(tr!("common.adapter"), None)
     }
 
     fn id_section(&self) -> DetailSection {
         let number = |value: Option<u64>| value.map(|value| value.to_string()).unwrap_or_default();
         let mut rows = Rows::new();
         rows.one("GUID", format!("{{{}}}", self.adapter.id).to_uppercase());
-        rows.one("Interface index", number(self.ids.index.map(u64::from)));
-        rows.one("LUID", number(self.ids.luid));
-        rows.one("Interface name", self.ids.interface_name.as_str());
         rows.one(
-            "MAC address",
+            tr!("adapter-details.interface-index"),
+            number(self.ids.index.map(u64::from)),
+        );
+        rows.one("LUID", number(self.ids.luid));
+        rows.one(
+            tr!("adapter-details.interface-name"),
+            self.ids.interface_name.as_str(),
+        );
+        rows.one(
+            tr!("common.mac-address"),
             self.adapter
                 .mac_address
                 .map(|address| address.to_string())
@@ -297,28 +306,34 @@ impl AdapterDetails {
         );
         if self.adapter.permanent_mac_address != self.adapter.mac_address {
             rows.one(
-                "Permanent MAC",
+                tr!("adapter-details.permanent-mac"),
                 self.adapter
                     .permanent_mac_address
                     .map(|address| address.to_string())
                     .unwrap_or_default(),
             );
         }
-        rows.one("Device ID", self.ids.device_id.as_str());
-        rows.one("Component ID", self.ids.component_id.as_str());
+        rows.one(
+            tr!("adapter-details.device-id"),
+            self.ids.device_id.as_str(),
+        );
+        rows.one(
+            tr!("adapter-details.component-id"),
+            self.ids.component_id.as_str(),
+        );
         rows.section("IDs", None)
     }
 
     fn driver_section(&self) -> DetailSection {
         let driver = &self.driver;
         let mut rows = Rows::new();
-        rows.one("Name", driver.description.as_str());
-        rows.one("Provider", driver.provider.as_str());
-        rows.one("Version", driver.version.as_str());
-        rows.one("Date", driver.date.as_str());
-        rows.one("File", driver.file.as_str());
+        rows.one(tr!("common.name"), driver.description.as_str());
+        rows.one(tr!("adapter-details.provider"), driver.provider.as_str());
+        rows.one(tr!("adapter-details.version"), driver.version.as_str());
+        rows.one(tr!("adapter-details.date"), driver.date.as_str());
+        rows.one(tr!("adapter-details.file"), driver.file.as_str());
         rows.one(
-            "NDIS version",
+            tr!("adapter-details.ndis-version"),
             driver
                 .ndis_version
                 .map(|(major, minor)| format!("{major}.{minor}"))
@@ -327,8 +342,8 @@ impl AdapterDetails {
         let note = rows
             .0
             .is_empty()
-            .then(|| "The system reports no driver.".to_owned());
-        rows.section("Driver", note)
+            .then(|| tr!("adapter-details.the-system-reports-no-driver").to_owned());
+        rows.section(tr!("adapter-details.driver"), note)
     }
 
     fn driver_settings_section(&self) -> DetailSection {
@@ -347,11 +362,11 @@ impl AdapterDetails {
                 }
                 rows.0
                     .is_empty()
-                    .then(|| "The driver offers none.".to_owned())
+                    .then(|| tr!("adapter-details.the-driver-offers-none").to_owned())
             }
-            Err(error) => Some(format!("Cannot be read: {error}")),
+            Err(error) => Some(tr!("adapter-details.cannot-be-read", error)),
         };
-        rows.named_section("Driver settings", note)
+        rows.named_section(tr!("adapter-details.driver-settings"), note)
     }
 
     fn protocol_section(&self) -> DetailSection {
@@ -361,14 +376,20 @@ impl AdapterDetails {
                 let mut bindings: Vec<&Binding> = bindings.iter().collect();
                 bindings.sort_by_cached_key(|binding| binding.name.to_lowercase());
                 for binding in bindings {
-                    let state = if binding.enabled { "On" } else { "Off" };
+                    let state = if binding.enabled {
+                        tr!("common.on")
+                    } else {
+                        tr!("common.off")
+                    };
                     rows.one(&binding.name, format!("{state} ({})", binding.component));
                 }
-                rows.0.is_empty().then(|| "None.".to_owned())
+                rows.0
+                    .is_empty()
+                    .then(|| tr!("adapter-details.none").to_owned())
             }
-            Err(error) => Some(format!("Cannot be read: {error}")),
+            Err(error) => Some(tr!("adapter-details.cannot-be-read", error)),
         };
-        rows.named_section("Protocols", note)
+        rows.named_section(tr!("adapter-details.protocols"), note)
     }
 }
 
@@ -379,7 +400,11 @@ impl Link {
         let known = |speed: Option<u64>| speed.filter(|speed| *speed > 0 && *speed < u64::MAX);
         match (known(self.receive_speed), known(self.transmit_speed)) {
             (Some(receive), Some(transmit)) if receive != transmit => {
-                format!("{} down, {} up", speed_text(receive), speed_text(transmit))
+                tr!(
+                    "adapter-details.receive-and-transmit",
+                    receive = speed_text(receive),
+                    transmit = speed_text(transmit)
+                )
             }
             (Some(speed), _) | (None, Some(speed)) => speed_text(speed),
             (None, None) => String::new(),
@@ -399,30 +424,38 @@ fn speed_text(bits_per_second: u64) -> String {
     if tenths.is_multiple_of(10) {
         format!("{} {unit}", tenths / 10)
     } else {
-        format!("{}.{} {unit}", tenths / 10, tenths % 10)
+        let separator = decimal_separator();
+        format!("{}{separator}{} {unit}", tenths / 10, tenths % 10)
     }
 }
 
 fn ipv4_section(ip: &IpDetails, utc_offset_minutes: i32) -> DetailSection {
     let mut rows = Rows::new();
     rows.many(
-        "Address",
+        tr!("common.address"),
         ip.ipv4
             .iter()
             .map(|(address, prefix)| format!("{address}/{prefix}"))
             .collect(),
     );
-    rows.many("Gateway", family(&ip.gateways, false));
-    rows.many("DNS server", family(&ip.dns_servers, false));
-    rows.one("DNS suffix", ip.dns_suffix.as_str());
+    rows.many(tr!("common.gateway"), family(&ip.gateways, false));
+    rows.many(tr!("common.dns-server"), family(&ip.dns_servers, false));
+    rows.one(tr!("common.dns-suffix"), ip.dns_suffix.as_str());
     rows.many(
-        "WINS server",
+        tr!("common.wins-server"),
         ip.wins_servers.iter().map(Ipv4Addr::to_string).collect(),
     );
-    rows.one("DHCP", if ip.dhcp { "On" } else { "Off" });
+    rows.one(
+        "DHCP",
+        if ip.dhcp {
+            tr!("common.on")
+        } else {
+            tr!("common.off")
+        },
+    );
     if ip.dhcp {
         rows.one(
-            "DHCP server",
+            tr!("adapter-details.dhcp-server"),
             ip.dhcp_server
                 .map(|server| server.to_string())
                 .unwrap_or_default(),
@@ -431,8 +464,11 @@ fn ipv4_section(ip: &IpDetails, utc_offset_minutes: i32) -> DetailSection {
             time.and_then(|time| local_time(time, utc_offset_minutes))
                 .unwrap_or_default()
         };
-        rows.one("Lease obtained", time(ip.lease_obtained));
-        rows.one("Lease expires", time(ip.lease_expires));
+        rows.one(
+            tr!("adapter-details.lease-obtained"),
+            time(ip.lease_obtained),
+        );
+        rows.one(tr!("adapter-details.lease-expires"), time(ip.lease_expires));
     }
     rows.section("IPv4", None)
 }
@@ -440,7 +476,7 @@ fn ipv4_section(ip: &IpDetails, utc_offset_minutes: i32) -> DetailSection {
 fn ipv6_section(ip: &IpDetails) -> DetailSection {
     let mut rows = Rows::new();
     rows.many(
-        "Address",
+        tr!("common.address"),
         ip.ipv6
             .iter()
             .map(|(address, prefix, origin)| match origin.label() {
@@ -449,10 +485,10 @@ fn ipv6_section(ip: &IpDetails) -> DetailSection {
             })
             .collect(),
     );
-    rows.many("Gateway", family(&ip.gateways, true));
-    rows.many("DNS server", family(&ip.dns_servers, true));
+    rows.many(tr!("common.gateway"), family(&ip.gateways, true));
+    rows.many(tr!("common.dns-server"), family(&ip.dns_servers, true));
     rows.one(
-        "DHCPv6 server",
+        tr!("adapter-details.dhcpv6-server"),
         ip.dhcpv6_server
             .map(|server| server.to_string())
             .unwrap_or_default(),
@@ -471,7 +507,10 @@ fn ipv6_section(ip: &IpDetails) -> DetailSection {
             .collect::<Vec<_>>()
             .join("-"),
     );
-    let note = ip.ipv6.is_empty().then(|| "No address.".to_owned());
+    let note = ip
+        .ipv6
+        .is_empty()
+        .then(|| tr!("adapter-details.no-address").to_owned());
     rows.section("IPv6", note)
 }
 

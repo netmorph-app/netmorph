@@ -107,6 +107,8 @@ netmorph log --activation <ID>                one activation, the ID is shown at
 netmorph log --since 2026-12-05T08:00:00Z     from a point in time (UTC)
 ```
 
+Entries are in the language of the app or command line that caused them, otherwise in that of Windows ([languages](architecture.md#languages)).
+
 If the service cannot secure the data folder, it writes no log; `netmorph status` shows the reason.
 
 ## Data folder

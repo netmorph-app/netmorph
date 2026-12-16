@@ -14,6 +14,7 @@
 
 use std::collections::BTreeSet;
 
+use netmorph_i18n::tr;
 use serde_json::{Map, Value};
 
 use crate::adapter::{AdapterId, AdapterKind, AdapterStatus, MacAddress, NetworkAdapter};
@@ -82,10 +83,10 @@ impl WifiLink {
     /// What the adapter does now, for the first entry of the log.
     pub fn describe(&self) -> String {
         let state = match (&self.radio, &self.profile) {
-            (Radio::Off, _) => "switched off".to_owned(),
-            (Radio::HardwareOff, _) => "switched off at the device".to_owned(),
+            (Radio::Off, _) => tr!("common.switched-off").to_owned(),
+            (Radio::HardwareOff, _) => tr!("wifi-options.switched-off-at-the-device").to_owned(),
             (Radio::On, Some(profile)) => connected_text(profile, self.bssid),
-            (Radio::On, None) => "not connected".to_owned(),
+            (Radio::On, None) => tr!("common.not-connected").to_owned(),
         };
         format!("{}: {state}", self.description)
     }
@@ -93,8 +94,8 @@ impl WifiLink {
 
 fn connected_text(profile: &str, bssid: Option<MacAddress>) -> String {
     match bssid {
-        Some(bssid) => format!("connected with {profile} over {bssid}"),
-        None => format!("connected with {profile}"),
+        Some(bssid) => tr!("wifi-options.connected-with-over", profile, bssid),
+        None => tr!("wifi-options.connected-with", profile),
     }
 }
 
@@ -104,36 +105,47 @@ pub fn changes(before: &[WifiLink], after: &[WifiLink]) -> Vec<String> {
     let mut lines = Vec::new();
     for old in before {
         if !after.iter().any(|new| new.id == old.id) {
-            lines.push(format!("{}: adapter removed", old.description));
+            lines.push(tr!(
+                "wifi-options.adapter-removed",
+                description = old.description
+            ));
         }
     }
     for new in after {
         let name = &new.description;
         let Some(old) = before.iter().find(|old| old.id == new.id) else {
-            lines.push(format!("{name}: adapter found"));
+            lines.push(tr!("wifi-options.adapter-found", name));
             lines.push(new.describe());
             continue;
         };
         if old.radio != new.radio {
             lines.push(match new.radio {
-                Radio::On => format!("{name}: switched on"),
-                Radio::Off => format!("{name}: switched off"),
-                Radio::HardwareOff => format!("{name}: switched off at the device"),
+                Radio::On => tr!("wifi-options.switched-on", name),
+                Radio::Off => tr!("wifi-options.switched-off", name),
+                Radio::HardwareOff => tr!("wifi-options.adapter-switched-off-at-the-device", name),
             });
         }
         match (&old.profile, &new.profile) {
             (None, None) => {}
-            (Some(profile), None) => lines.push(format!("{name}: disconnected from {profile}")),
+            (Some(profile), None) => {
+                lines.push(tr!("wifi-options.disconnected-from", name, profile))
+            }
             (None, Some(profile)) => {
                 lines.push(format!("{name}: {}", connected_text(profile, new.bssid)));
             }
-            (Some(left), Some(profile)) if left != profile => lines.push(format!(
-                "{name}: {} instead of {left}",
-                connected_text(profile, new.bssid)
+            (Some(left), Some(profile)) if left != profile => lines.push(tr!(
+                "wifi-options.instead-of",
+                name,
+                bssid = connected_text(profile, new.bssid),
+                left
             )),
             (Some(_), Some(profile)) => match (old.bssid, new.bssid) {
-                (Some(from), Some(to)) if from != to => lines.push(format!(
-                    "{name}: moved from access point {from} to {to} of {profile}"
+                (Some(from), Some(to)) if from != to => lines.push(tr!(
+                    "wifi-options.moved-from-access-point-to",
+                    name,
+                    from,
+                    to,
+                    profile
                 )),
                 (None, Some(to)) => {
                     lines.push(format!("{name}: {}", connected_text(profile, Some(to))));
@@ -310,15 +322,16 @@ pub fn roam_target<'a>(
 /// Line of the log for a move to a stronger access point.
 pub fn roam_text(link: &WifiLink, current_dbm: Option<i32>, target: &AccessPoint) -> String {
     let before = match current_dbm {
-        Some(dbm) => format!(" instead of {dbm} dBm"),
+        Some(dbm) => tr!("wifi-options.instead-of-dbm", dbm),
         None => String::new(),
     };
-    format!(
-        "{}: moving to the stronger access point {} of {} ({} dBm{before})",
-        link.description,
-        target.bssid,
-        target.ssid_text(),
-        target.rssi_dbm
+    tr!(
+        "wifi-options.moving-to-the-stronger-access",
+        description = link.description,
+        bssid = target.bssid,
+        ssid_text = target.ssid_text(),
+        dbm = target.rssi_dbm,
+        before
     )
 }
 

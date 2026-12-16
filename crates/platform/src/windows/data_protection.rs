@@ -7,6 +7,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
@@ -59,8 +60,12 @@ pub(crate) fn decrypt(encrypted: &[u8]) -> io::Result<Vec<u8>> {
 /// The bytes as input of a call, which only reads them.
 fn blob(bytes: &[u8]) -> io::Result<CRYPT_INTEGER_BLOB> {
     Ok(CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(bytes.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the data is too large"))?,
+        cbData: u32::try_from(bytes.len()).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                tr!("data-protection.the-data-is-too-large"),
+            )
+        })?,
         pbData: bytes.as_ptr().cast_mut(),
     })
 }

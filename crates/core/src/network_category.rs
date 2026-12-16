@@ -11,6 +11,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -34,8 +35,8 @@ impl NetworkCategory {
 impl fmt::Display for NetworkCategory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Private => "Private",
-            Self::Public => "Public",
+            Self::Private => tr!("network-category.private"),
+            Self::Public => tr!("network-category.public"),
         })
     }
 }
@@ -60,29 +61,38 @@ impl NetworkCategorySetting {
 
     /// Title of the step, e.g. `Network category private`.
     pub fn describe(&self) -> String {
-        format!("Network category {}", phrase(self.category))
+        tr!(
+            "network-category.network-category",
+            category = phrase(self.category)
+        )
     }
 
     /// The setting for the current state. Fails without a network and for a
     /// domain network.
     pub fn from_state(networks: &[NetworkProfile]) -> Result<(Self, Vec<String>), String> {
         let Some(first) = networks.first() else {
-            return Err("the adapter is not connected to a network".to_owned());
+            return Err(tr!("network-category.the-adapter-is-not-connected").to_owned());
         };
         let category = match first.category {
             ProfileCategory::Private => NetworkCategory::Private,
             ProfileCategory::Public => NetworkCategory::Public,
             ProfileCategory::Domain => {
-                return Err(format!(
-                    "{} is a domain network, Windows sets its category",
-                    first.name
+                return Err(tr!(
+                    "network-category.is-a-domain-network-windows",
+                    name = first.name
                 ));
             }
         };
         let dropped = networks[1..]
             .iter()
             .filter(|other| other.category != first.category)
-            .map(|other| format!("{} is {}", other.name, other.category))
+            .map(|other| {
+                tr!(
+                    "network-category.is-already",
+                    name = other.name,
+                    category = other.category
+                )
+            })
             .collect();
         Ok((Self::new(category), dropped))
     }
@@ -90,8 +100,8 @@ impl NetworkCategorySetting {
 
 fn phrase(category: NetworkCategory) -> &'static str {
     match category {
-        NetworkCategory::Private => "private",
-        NetworkCategory::Public => "public",
+        NetworkCategory::Private => tr!("common.private"),
+        NetworkCategory::Public => tr!("common.public"),
     }
 }
 
@@ -110,9 +120,9 @@ pub enum ProfileCategory {
 impl fmt::Display for ProfileCategory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Private => "private",
-            Self::Public => "public",
-            Self::Domain => "a domain network",
+            Self::Private => tr!("common.private"),
+            Self::Public => tr!("common.public"),
+            Self::Domain => tr!("network-category.a-domain-network"),
         })
     }
 }
@@ -147,18 +157,18 @@ pub fn apply(
 ) -> StepOutcome {
     let networks = match interface.networks() {
         Ok(networks) => networks,
-        Err(error) => return StepOutcome::failed(format!("cannot read the network: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("common.cannot-read-the-network", error)),
     };
     if networks.is_empty() {
-        return StepOutcome::failed("the adapter is not connected to a network");
+        return StepOutcome::failed(tr!("network-category.the-adapter-is-not-connected"));
     }
     if let Some(domain) = networks
         .iter()
         .find(|network| network.category == ProfileCategory::Domain)
     {
-        return StepOutcome::failed(format!(
-            "{} is a domain network, Windows sets its category",
-            domain.name
+        return StepOutcome::failed(tr!(
+            "network-category.is-a-domain-network-windows",
+            name = domain.name
         ));
     }
     let wanted = match setting.category {
@@ -172,7 +182,11 @@ pub fn apply(
     if networks.iter().all(|network| network.category == wanted) {
         return StepOutcome {
             status: StepStatus::Skipped,
-            message: Some(format!("{} is {}", names.join(", "), wanted)),
+            message: Some(tr!(
+                "network-category.is-now",
+                names = names.join(", "),
+                wanted
+            )),
         };
     }
     match interface.write(setting.category) {
@@ -184,9 +198,10 @@ pub fn apply(
                 phrase(setting.category)
             )),
         },
-        Err(error) => StepOutcome::failed(format!(
-            "changing the category of {} failed: {error}",
-            names.join(", ")
+        Err(error) => StepOutcome::failed(tr!(
+            "network-category.changing-the-category-of-failed",
+            names = names.join(", "),
+            error
         )),
     }
 }

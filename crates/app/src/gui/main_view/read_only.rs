@@ -12,6 +12,7 @@ use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use netmorph_i18n::tr;
 use netmorph_ui::{ProfileDetails, SubprofileDetails};
 
 use super::MainView;
@@ -60,13 +61,13 @@ impl MainView {
                         profile
                             .automation
                             .as_ref()
-                            .map(|conditions| muted(format!("Automatic: {conditions}"))),
+                            .map(|conditions| muted(tr!("read-only.automatic", conditions))),
                     ),
             )
             .child(
                 Button::new("duplicate")
-                    .label("Duplicate")
-                    .tooltip("Add a copy that can be changed")
+                    .label(tr!("common.duplicate"))
+                    .tooltip(tr!("read-only.add-a-copy-that-can"))
                     .disabled(self.state.is_saving() || !self.state.service_connected())
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(id) = this.state.profiles().selected_profile() {
@@ -79,10 +80,10 @@ impl MainView {
                 Button::new("activate")
                     .primary()
                     .icon(IconName::Play)
-                    .label("Activate")
+                    .label(tr!("common.activate"))
                     .loading(self.state.activation().is_some())
                     .disabled(!self.state.can_activate())
-                    .tooltip(format!("Activate \"{}\"", profile.name))
+                    .tooltip(tr!("common.activate-profile", name = profile.name))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.request_activate();
                         this.flush(cx);
@@ -100,7 +101,7 @@ impl MainView {
             .border_color(theme.border)
             .text_color(theme.muted_foreground)
             .child(gpui_kit::component::Icon::new(IconName::Lock))
-            .child("This profile is provided centrally. A duplicate can be changed.");
+            .child(tr!("read-only.this-profile-is-provided-centrally"));
         let subprofile = |subprofile: &SubprofileDetails| {
             v_flex()
                 .w_full()
@@ -116,20 +117,20 @@ impl MainView {
                         .child(if subprofile.applies {
                             subprofile.title.clone()
                         } else {
-                            format!("{}, not applied", subprofile.title)
+                            tr!("read-only.title-not-applied", title = subprofile.title)
                         }),
                 )
                 .children(
                     subprofile
                         .settings
                         .is_empty()
-                        .then(|| muted("Sets nothing".to_owned())),
+                        .then(|| muted(tr!("common.sets-nothing").to_owned())),
                 )
                 .children(subprofile.settings.iter().map(|(text, applies)| {
                     if *applies {
                         div().text_sm().child(text.clone())
                     } else {
-                        muted(format!("{text}, not applied"))
+                        muted(tr!("read-only.text-not-applied", text))
                     }
                 }))
         };
@@ -150,7 +151,7 @@ impl MainView {
                         profile
                             .subprofiles
                             .is_empty()
-                            .then(|| muted("Sets nothing".to_owned())),
+                            .then(|| muted(tr!("common.sets-nothing").to_owned())),
                     )
                     .children(profile.subprofiles.iter().map(subprofile)),
             )

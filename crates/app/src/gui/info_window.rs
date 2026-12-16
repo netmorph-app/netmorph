@@ -17,6 +17,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, WindowControlArea, div,
     px, rems, size,
 };
+use netmorph_i18n::tr;
 use netmorph_ui::NetworkInfo;
 
 /// Width of the window, so that IPv6 addresses fit in one line.
@@ -107,14 +108,14 @@ impl Render for InfoView {
                     .flex_1()
                     .window_control_area(WindowControlArea::Drag)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Network info"),
+                    .child(tr!("common.network-info")),
             )
             .child(
                 Button::new("info-close")
                     .ghost()
                     .small()
                     .icon(IconName::Close)
-                    .tooltip("Close (Esc)")
+                    .tooltip(tr!("info-window.close-esc"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(InfoEvent::Close))),
             );
         let body = div()
@@ -142,7 +143,7 @@ impl Render for InfoView {
                             .ghost()
                             .xsmall()
                             .icon(IconName::Copy)
-                            .tooltip("Copy these values")
+                            .tooltip(tr!("info-window.copy-these-values"))
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
                             })
@@ -159,7 +160,7 @@ impl Render for InfoView {
             .border_color(theme.border)
             .child(
                 Checkbox::new("info-keep-open")
-                    .label("Keep open")
+                    .label(tr!("info-window.keep-open"))
                     .checked(self.keep_open)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.keep_open = *checked;
@@ -172,8 +173,8 @@ impl Render for InfoView {
                 Button::new("info-copy")
                     .small()
                     .icon(IconName::Copy)
-                    .label("Copy all")
-                    .tooltip("Copy the network info as text (Ctrl+Shift+C)")
+                    .label(tr!("info-window.copy-all"))
+                    .tooltip(tr!("info-window.copy-the-network-info-as"))
                     .on_click(cx.listener(|this, _, _, cx| this.copy_all(cx))),
             );
         v_flex()

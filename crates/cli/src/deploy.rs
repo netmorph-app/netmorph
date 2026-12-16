@@ -15,12 +15,13 @@ use netmorph_core::deployment::read_settings;
 use netmorph_core::exchange;
 use netmorph_core::format::Format;
 use netmorph_core::profile::ProfileDocument;
+use netmorph_i18n::tr;
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::connection::CallError;
 use netmorph_protocol::message::{DeployedProfiles, Deployment};
 use serde_json::{Map, Value};
 
-use crate::{count_of, report_unavailable, with_connection};
+use crate::{count_profiles, report_unavailable, with_connection};
 
 /// How long a request waits. The service may have to encrypt the profiles
 /// with all backups.
@@ -69,7 +70,7 @@ fn apply(profiles: Option<&Path>, settings: Option<&Path>) -> ExitStatus {
         Ok(deployment) => deployment,
         Err(error) => {
             eprintln!("netmorph: {error}");
-            eprintln!("netmorph: Nothing was changed.");
+            eprintln!("netmorph: {}", tr!("deploy.nothing-was-changed"));
             return ExitStatus::Failed;
         }
     };
@@ -84,7 +85,7 @@ fn apply(profiles: Option<&Path>, settings: Option<&Path>) -> ExitStatus {
                     println!("{}", profiles_line(profiles));
                 }
                 if with_settings {
-                    println!("Settings applied");
+                    println!("{}", tr!("deploy.settings-applied"));
                 }
                 ExitStatus::Success
             }
@@ -105,7 +106,7 @@ fn read(profiles: Option<&Path>, settings: Option<&Path>) -> Result<Deployment, 
     let settings = settings
         .map(|path| {
             std::fs::read(path)
-                .map_err(|error| format!("the file cannot be read: {error}"))
+                .map_err(|error| tr!("common.the-file-cannot-be-read", error))
                 .and_then(|bytes| read_settings(&bytes))
                 .map_err(|error| of_file(path, error))
         })
@@ -125,11 +126,9 @@ fn profiles_line(profiles: DeployedProfiles) -> String {
     match profiles {
         DeployedProfiles::Added(count) => {
             let count = usize::try_from(count).unwrap_or(usize::MAX);
-            format!("{} added", count_of(count, "profile"))
+            tr!("deploy.added", profiles = count_profiles(count))
         }
-        DeployedProfiles::Kept => {
-            "Profiles left out: the computer has profiles of its own".to_owned()
-        }
+        DeployedProfiles::Kept => tr!("deploy.profiles-left-out-the-computer").to_owned(),
     }
 }
 
@@ -156,21 +155,27 @@ fn export_settings(file: &Path, force: bool) -> ExitStatus {
             if let Err(error) = exchange::write_file(file, &text, force) {
                 if error.kind() == io::ErrorKind::AlreadyExists {
                     eprintln!(
-                        "netmorph: '{}' exists already, --force overwrites it",
-                        file.display()
+                        "netmorph: {}",
+                        tr!(
+                            "common.exists-already-force-overwrites-it",
+                            file = file.display()
+                        )
                     );
                 } else {
-                    eprintln!("netmorph: cannot write '{}': {error}", file.display());
+                    eprintln!(
+                        "netmorph: {}",
+                        tr!("common.cannot-write", file = file.display(), error)
+                    );
                 }
                 return ExitStatus::Failed;
             }
-            println!("Settings exported to '{}'", file.display());
+            println!(
+                "{}",
+                tr!("deploy.settings-exported-to", file = file.display())
+            );
         }
         if with_password {
-            eprintln!(
-                "netmorph: The file holds the hash of the administrator password. Only \
-                 administrators and the computers should be able to read it."
-            );
+            eprintln!("netmorph: {}", tr!("deploy.the-file-holds-the-hash"));
         }
         ExitStatus::Success
     })

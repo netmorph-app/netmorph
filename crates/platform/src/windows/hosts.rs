@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_REMOVE_REPLACED};
 use windows::Win32::Storage::FileSystem::{REPLACE_FILE_FLAGS, ReplaceFileW};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
@@ -75,7 +76,7 @@ const REPLACE_PAUSE: Duration = Duration::from_millis(100);
 pub(crate) fn write_file(path: &Path, content: &[u8]) -> io::Result<()> {
     let name = path
         .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("hosts.no-file-name")))?;
     let mut temporary_name = name.to_owned();
     temporary_name.push(".netmorph-new");
     let temporary = path.with_file_name(temporary_name);
@@ -138,7 +139,7 @@ fn write_in_place(path: &Path, content: &[u8]) -> io::Result<()> {
 
 /// Clears the DNS cache of the computer.
 pub(crate) fn clear_dns_cache() -> io::Result<()> {
-    let doing = "clearing the DNS cache";
+    let doing = tr!("hosts.clearing-the-dns-cache");
     let cim = connect(STANDARD_CIMV2)?;
     let output = cim
         .exec_method("MSFT_DnsClientCache", "Clear", None)
@@ -147,8 +148,10 @@ pub(crate) fn clear_dns_cache() -> io::Result<()> {
         Some(Ok(Variant::UI4(0) | Variant::I4(0) | Variant::Empty | Variant::Null)) | None => {
             Ok(())
         }
-        Some(Ok(code)) => Err(io::Error::other(format!(
-            "{doing}: MSFT_DnsClientCache.Clear returned {code:?}"
+        Some(Ok(code)) => Err(io::Error::other(tr!(
+            "hosts.msft-dnsclientcache-clear-returned",
+            doing,
+            code = format_args!("{:?}", code)
         ))),
         Some(Err(error)) => Err(context(doing, cim_error(error))),
     }

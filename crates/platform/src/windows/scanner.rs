@@ -14,6 +14,7 @@ use std::time::Duration;
 use netmorph_core::adapter::MacAddress;
 use netmorph_core::addresses::is_link_local_v6;
 use netmorph_core::scanner::Arp;
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{ERROR_BAD_NET_NAME, ERROR_MORE_DATA, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetBestRoute2, GetIpNetTable2, MIB_IPFORWARD_ROW2, MIB_IPNET_ROW2,
@@ -214,7 +215,7 @@ pub(crate) fn shares(address: IpAddr) -> io::Result<Vec<String>> {
     let IpAddr::V4(address) = address else {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "shares are read only for IPv4 addresses",
+            tr!("scanner.shares-are-read-only-for"),
         ));
     };
     let server = wide(format!(r"\\{address}"));

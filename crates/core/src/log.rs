@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::SystemTime;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -127,7 +128,7 @@ impl LogEntry {
             self.time, self.level, self.category, self.message
         );
         if let Some(id) = &self.activation_id {
-            line.push_str(&format!(" [activation {id}]"));
+            line.push_str(&tr!("common.activation", id));
         }
         for (key, value) in &self.fields {
             match value {
@@ -213,7 +214,7 @@ impl Logger {
     pub fn open(&self, options: LogOptions) -> io::Result<()> {
         let mut state = self.lock();
         let State::Buffer(buffer) = &mut *state else {
-            return Err(io::Error::other("the log is already open or closed"));
+            return Err(io::Error::other(tr!("log.the-log-is-already-open")));
         };
         fs::create_dir_all(&options.dir)?;
         let (sender, receiver) = mpsc::sync_channel(QUEUE_ENTRIES);
@@ -346,7 +347,7 @@ impl<'a> FileWriter<'a> {
                 ..LogEntry::new(
                     Level::Warning,
                     "log",
-                    format!("{missing} log entries were lost"),
+                    tr!("log.log-entries-were-lost", missing),
                 )
             };
             self.write_line(&notice, lost);

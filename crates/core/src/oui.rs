@@ -11,6 +11,8 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 use crate::adapter::MacAddress;
 
 /// Where the list of the large blocks (MA-L) of the IEEE is published.
@@ -48,9 +50,7 @@ impl Vendors {
     pub fn from_csv(text: &str) -> Result<Self, VendorListError> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         if !text.starts_with(CSV_HEADER) {
-            return Err(VendorListError(
-                "the file is not the vendor list of the IEEE".to_owned(),
-            ));
+            return Err(VendorListError(tr!("oui.the-file-is-not-the").to_owned()));
         }
         let mut names = HashMap::new();
         for record in csv_records(text).skip(1) {
@@ -67,9 +67,9 @@ impl Vendors {
             }
         }
         if names.len() < MIN_ENTRIES {
-            return Err(VendorListError(format!(
-                "the vendor list has only {} entries",
-                names.len()
+            return Err(VendorListError(tr!(
+                "oui.the-vendor-list-has-only",
+                count = names.len()
             )));
         }
         Ok(Self { names })

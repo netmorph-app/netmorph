@@ -19,6 +19,7 @@ use netmorph_core::wifi_profile::{
     ProfileDetails, ProfileError, ProfileScope, WifiInterface, WlanProfile, decode_file,
     export_file_name,
 };
+use netmorph_i18n::tr;
 
 use crate::imp::wifi::profiles as imp;
 
@@ -103,23 +104,24 @@ pub fn export_profile(
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => {
-                return Err(ProfileError::Other(format!(
-                    "{} cannot be written: {error}",
-                    path.display()
+                return Err(ProfileError::Other(tr!(
+                    "common.cannot-be-written",
+                    path = path.display(),
+                    error
                 )));
             }
         }
     }
-    Err(ProfileError::Other(format!(
-        "{} holds too many files named like the profile",
-        folder.display()
+    Err(ProfileError::Other(tr!(
+        "wifi-profiles.holds-too-many-files-named",
+        folder = folder.display()
     )))
 }
 
 /// Reads a profile file: its XML and what it says.
 pub fn read_file(path: &Path) -> Result<(String, ProfileDetails), ProfileError> {
     let bytes = std::fs::read(path)
-        .map_err(|error| ProfileError::Other(format!("the file cannot be read: {error}")))?;
+        .map_err(|error| ProfileError::Other(tr!("common.the-file-cannot-be-read", error)))?;
     let xml = decode_file(&bytes)?;
     let details = ProfileDetails::parse(&xml)?;
     Ok((xml, details))

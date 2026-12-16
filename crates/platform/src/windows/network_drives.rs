@@ -15,6 +15,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{
     ERROR_EXTENDED_ERROR, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_NOT_CONNECTED,
     ERROR_NOT_FOUND, HANDLE, NO_ERROR, WIN32_ERROR,
@@ -221,9 +222,10 @@ fn check(result: WIN32_ERROR) -> io::Result<()> {
                 .position(|unit| *unit == 0)
                 .unwrap_or(text.len());
             let text = String::from_utf16_lossy(&text[..end]);
-            return Err(io::Error::other(format!(
-                "{} (network error {code})",
-                text.trim()
+            return Err(io::Error::other(tr!(
+                "network-drives.network-error",
+                text = text.trim(),
+                code
             )));
         }
     }
@@ -312,7 +314,10 @@ pub(crate) fn store_password(path: &str, user_name: &str, password: &str) -> io:
     if password.chars().count() > MAX_PASSWORD_LEN {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("a password has at most {MAX_PASSWORD_LEN} characters"),
+            tr!(
+                "network-drives.a-password-has-at-most",
+                max_password_len = MAX_PASSWORD_LEN
+            ),
         ));
     }
     let mut target = wide(target_name(path, user_name));

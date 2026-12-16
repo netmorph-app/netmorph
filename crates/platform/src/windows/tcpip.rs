@@ -10,6 +10,7 @@ use std::fmt::Display;
 use std::io;
 use std::str::FromStr;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use windows::Win32::Foundation::{NO_ERROR, WIN32_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
@@ -74,11 +75,11 @@ impl Interface {
         let mut luid = NET_LUID_LH::default();
         // SAFETY: guid and luid are valid for the call.
         win32(unsafe { ConvertInterfaceGuidToLuid(&guid, &mut luid) })
-            .map_err(|error| context("finding the adapter", error))?;
+            .map_err(|error| context(tr!("tcpip.finding-the-adapter"), error))?;
         let mut index = 0;
         // SAFETY: luid was filled above, index is writable.
         win32(unsafe { ConvertInterfaceLuidToIndex(&luid, &mut index) })
-            .map_err(|error| context("finding the adapter", error))?;
+            .map_err(|error| context(tr!("tcpip.finding-the-adapter"), error))?;
         Ok(Self { guid, index })
     }
 
@@ -138,7 +139,7 @@ pub(super) fn read_switches(
             "SELECT Dhcp, RouterDiscovery FROM MSFT_NetIPInterface WHERE {}",
             interface.of(family)
         ))
-        .map_err(|error| context("reading the interface", cim_error(error)))?;
+        .map_err(|error| context(tr!("tcpip.reading-the-interface"), cim_error(error)))?;
     match rows.first() {
         Some(row) => Ok(Switches {
             dhcp: row.dhcp == Some(1),
@@ -152,7 +153,7 @@ pub(super) fn no_interface(family: Family) -> io::Error {
     let name = family.name();
     io::Error::new(
         io::ErrorKind::NotFound,
-        format!("the adapter has no {name} interface, {name} may be unbound from it"),
+        tr!("tcpip.the-adapter-has-no-interface", name),
     )
 }
 
@@ -233,7 +234,7 @@ pub(super) fn read_addresses<A: FromStr>(
             "SELECT IPAddress, PrefixLength, PrefixOrigin FROM MSFT_NetIPAddress WHERE {}",
             interface.of(family)
         ))
-        .map_err(|error| context("reading the addresses", cim_error(error)))?;
+        .map_err(|error| context(tr!("tcpip.reading-the-addresses"), cim_error(error)))?;
     Ok(rows
         .into_iter()
         .filter(|row| row.prefix_origin == Some(PREFIX_ORIGIN_MANUAL))
@@ -265,7 +266,7 @@ pub(super) fn read_gateways<A: FromStr>(
             "SELECT NextHop, RouteMetric FROM MSFT_NetRoute WHERE {} AND DestinationPrefix = '{default_route}'",
             interface.of(family)
         ))
-        .map_err(|error| context("reading the gateways", cim_error(error)))?;
+        .map_err(|error| context(tr!("tcpip.reading-the-gateways"), cim_error(error)))?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -358,9 +359,7 @@ pub(super) fn invoke(
 ) -> io::Result<()> {
     match call(cim, class, class, method, arguments)? {
         0 => Ok(()),
-        code => Err(io::Error::other(format!(
-            "{class}.{method} returned {code}"
-        ))),
+        code => Err(io::Error::other(tr!("tcpip.returned", class, method, code))),
     }
 }
 
@@ -385,7 +384,7 @@ pub(super) fn read_dns_servers<A: FromStr + Copy>(
         // during the call.
         unsafe { owned_string(settings.NameServer) }
     })
-    .map_err(|error| context("reading the DNS servers", error))?;
+    .map_err(|error| context(tr!("tcpip.reading-the-dns-servers"), error))?;
     Ok(parse_servers(list.split([',', ' ']), invalid))
 }
 
@@ -448,7 +447,7 @@ pub(super) fn write_dns_servers<A: Display>(
     // to a NUL-terminated string that outlives the call. An empty list
     // removes the static servers.
     win32(unsafe { SetInterfaceDnsSettings(interface.guid, &settings) })
-        .map_err(|error| context("setting the DNS servers", error))
+        .map_err(|error| context(tr!("tcpip.setting-the-dns-servers"), error))
 }
 
 /// The addresses of a server list; an entry that is no address becomes

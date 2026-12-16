@@ -5,6 +5,7 @@
 //! failed activation, cancel, retry and closing by itself after success.
 
 use netmorph_core::profile::ItemId;
+use netmorph_i18n::{decimal_separator, tr};
 use netmorph_protocol::message::{
     ActivationReport, Event, LogEntry, LogLevel, LogQuery, StepContext, StepStatus,
 };
@@ -78,15 +79,15 @@ impl StepRow {
     /// Text of the state, e.g. `Done, 120 ms` or `Waiting 5 s`.
     pub fn state_text(&self) -> String {
         let text = match self.state {
-            StepState::Pending => return "Pending".to_owned(),
-            StepState::Waiting(seconds) => return format!("Waiting {seconds} s"),
-            StepState::Running => return "Running".to_owned(),
-            StepState::NoResult => return "No result".to_owned(),
-            StepState::Done(StepStatus::Canceled) => return "Canceled".to_owned(),
-            StepState::Done(StepStatus::Succeeded) => "Done",
-            StepState::Done(StepStatus::Skipped) => "Unchanged",
-            StepState::Done(StepStatus::Warning) => "Warning",
-            StepState::Done(StepStatus::Failed) => "Failed",
+            StepState::Pending => return tr!("activation.pending").to_owned(),
+            StepState::Waiting(seconds) => return tr!("activation.waiting-s", seconds),
+            StepState::Running => return tr!("activation.running").to_owned(),
+            StepState::NoResult => return tr!("activation.no-result").to_owned(),
+            StepState::Done(StepStatus::Canceled) => return tr!("activation.canceled").to_owned(),
+            StepState::Done(StepStatus::Succeeded) => tr!("activation.done"),
+            StepState::Done(StepStatus::Skipped) => tr!("common.unchanged"),
+            StepState::Done(StepStatus::Warning) => tr!("activation.warning"),
+            StepState::Done(StepStatus::Failed) => tr!("activation.failed"),
         };
         match self.duration_ms {
             Some(ms) => format!("{text}, {}", duration_text(ms)),
@@ -97,7 +98,10 @@ impl StepRow {
     /// Line below the title: subprofile, and where the step runs.
     pub fn detail(&self) -> String {
         if self.user {
-            format!("{}, runs in this program", self.subprofile)
+            tr!(
+                "activation.runs-in-this-program",
+                subprofile = self.subprofile
+            )
         } else {
             self.subprofile.clone()
         }
@@ -119,7 +123,7 @@ fn duration_text(ms: u64) -> String {
         // Tenths of a second; the precision lost in the cast does not show.
         #[allow(clippy::cast_precision_loss)]
         let seconds = ms as f64 / 1000.0;
-        format!("{seconds:.1} s")
+        format!("{seconds:.1} s").replace('.', decimal_separator())
     }
 }
 
@@ -271,7 +275,7 @@ impl ActivationDialog {
 
     /// Headline of the dialog.
     pub fn title(&self) -> String {
-        format!("Activate \"{}\"", self.profile)
+        tr!("activation.activate", profile = self.profile)
     }
 
     /// Takes an event of the service. Events of another activation, such
@@ -376,7 +380,7 @@ impl ActivationDialog {
                         let number = self.steps.len() + 1;
                         self.steps.push(StepRow::new(
                             number,
-                            format!("Step {number}"),
+                            tr!("activation.step", number),
                             String::new(),
                             false,
                         ));
@@ -445,11 +449,11 @@ impl ActivationDialog {
     /// succeed.
     pub fn status_text(&self) -> String {
         match (&self.phase, &self.outcome) {
-            (Phase::Starting, _) => "Starting the activation…".to_owned(),
-            (Phase::Canceling, _) => "Canceling after the current step…".to_owned(),
+            (Phase::Starting, _) => tr!("activation.starting-the-activation").to_owned(),
+            (Phase::Canceling, _) => tr!("activation.canceling-after-the-current-step").to_owned(),
             (Phase::Running, _) => self.running_text(),
             (Phase::Finished, Some(Outcome::Failed(error))) => {
-                format!("The activation did not run to its end: {error}")
+                tr!("activation.the-activation-did-not-run", error)
             }
             (Phase::Finished, Some(Outcome::Report(report))) => self.result_text(report.status),
             (Phase::Finished, None) => String::new(),
@@ -459,21 +463,30 @@ impl ActivationDialog {
     fn running_text(&self) -> String {
         let total = self.steps.len();
         if total == 0 {
-            return "Nothing to apply.".to_owned();
+            return tr!("activation.nothing-to-apply").to_owned();
         }
         for row in &self.steps {
             match row.state {
                 StepState::Running => {
-                    return format!("Step {} of {total}: {}", row.number, row.title);
+                    return tr!(
+                        "activation.step-of",
+                        number = row.number,
+                        total,
+                        title = row.title
+                    );
                 }
                 StepState::Waiting(seconds) => {
-                    return format!("Waiting {seconds} s before step {}", row.number);
+                    return tr!(
+                        "activation.waiting-s-before-step",
+                        seconds,
+                        number = row.number
+                    );
                 }
                 _ => {}
             }
         }
         let done = self.steps.iter().filter(|row| !row.is_open()).count();
-        format!("{done} of {total} steps done")
+        tr!("activation.of-steps-done", done, total)
     }
 
     fn result_text(&self, status: StepStatus) -> String {
@@ -482,24 +495,33 @@ impl ActivationDialog {
                 .iter()
                 .find(|row| row.state == StepState::Done(wanted))
                 .map(|row| match &row.message {
-                    Some(message) => format!("step {}, {}: {message}", row.number, row.title),
-                    None => format!("step {}, {}", row.number, row.title),
+                    Some(message) => tr!(
+                        "activation.step-with-message",
+                        number = row.number,
+                        title = row.title,
+                        message
+                    ),
+                    None => tr!(
+                        "activation.step-with-title",
+                        number = row.number,
+                        title = row.title
+                    ),
                 })
         };
         match status {
             StepStatus::Succeeded | StepStatus::Skipped if self.steps.is_empty() => {
-                "Activated. The profile applies no settings.".to_owned()
+                tr!("activation.activated-the-profile-applies-no").to_owned()
             }
-            StepStatus::Succeeded | StepStatus::Skipped => "Activated.".to_owned(),
+            StepStatus::Succeeded | StepStatus::Skipped => tr!("activation.activated").to_owned(),
             StepStatus::Warning => match first(StepStatus::Warning) {
-                Some(step) => format!("Activated with warnings. First: {step}"),
-                None => "Activated with warnings.".to_owned(),
+                Some(step) => tr!("activation.activated-with-warnings-first", step),
+                None => tr!("activation.activated-with-warnings").to_owned(),
             },
             StepStatus::Failed => match first(StepStatus::Failed) {
-                Some(step) => format!("Activation failed. First: {step}"),
-                None => "Activation failed.".to_owned(),
+                Some(step) => tr!("activation.activation-failed-first", step),
+                None => tr!("activation.activation-failed").to_owned(),
             },
-            StepStatus::Canceled => "Activation canceled.".to_owned(),
+            StepStatus::Canceled => tr!("activation.activation-canceled").to_owned(),
         }
     }
 
@@ -605,8 +627,8 @@ fn is_success(status: StepStatus) -> bool {
 pub fn report_text(report: &ActivationReport) -> String {
     let name = &report.profile_name;
     match report.status {
-        StepStatus::Succeeded | StepStatus::Skipped => format!("\"{name}\" activated"),
-        StepStatus::Warning => format!("\"{name}\" activated with warnings, see the log"),
+        StepStatus::Succeeded | StepStatus::Skipped => tr!("activation.profile-activated", name),
+        StepStatus::Warning => tr!("activation.activated-with-warnings-see-the", name),
         StepStatus::Failed => {
             let reason = report
                 .steps
@@ -614,11 +636,11 @@ pub fn report_text(report: &ActivationReport) -> String {
                 .find(|step| step.status == StepStatus::Failed)
                 .and_then(|step| step.message.as_deref());
             match reason {
-                Some(reason) => format!("Activation of \"{name}\" failed: {reason}"),
-                None => format!("Activation of \"{name}\" failed"),
+                Some(reason) => tr!("activation.activation-of-failed", name, reason),
+                None => tr!("activation.activation-of-failed-without-reason", name),
             }
         }
-        StepStatus::Canceled => format!("Activation of \"{name}\" canceled"),
+        StepStatus::Canceled => tr!("activation.activation-of-canceled", name),
     }
 }
 

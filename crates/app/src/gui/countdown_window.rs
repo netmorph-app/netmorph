@@ -12,6 +12,7 @@ use gpui_kit::{
     Context, EventEmitter, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, Render, Size, Styled as _, Window, WindowControlArea, div, px, size,
 };
+use netmorph_i18n::tr;
 use netmorph_ui::Countdown;
 
 /// Size of the window, with room for two lines of conditions.
@@ -68,7 +69,7 @@ impl Render for CountdownView {
                     .window_control_area(WindowControlArea::Drag)
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("netmorph: automatic activation"),
+                    .child(tr!("countdown-window.netmorph-automatic-activation")),
             )
             .child(
                 div()
@@ -76,9 +77,10 @@ impl Render for CountdownView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .child(format!(
-                        "\"{}\" is activated in {} s",
-                        countdown.name, countdown.seconds
+                    .child(tr!(
+                        "countdown-window.is-activated-in-s",
+                        name = countdown.name,
+                        seconds = countdown.seconds
                     )),
             )
             .child(
@@ -98,7 +100,7 @@ impl Render for CountdownView {
                     .child(
                         Button::new("countdown-now")
                             .small()
-                            .label("Activate now")
+                            .label(tr!("countdown-window.activate-now"))
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(CountdownEvent::ActivateNow);
                             })),
@@ -107,7 +109,7 @@ impl Render for CountdownView {
                         Button::new("countdown-cancel")
                             .small()
                             .primary()
-                            .label("Cancel")
+                            .label(tr!("common.cancel"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(CountdownEvent::Cancel))),
                     ),
             )

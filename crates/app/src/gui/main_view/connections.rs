@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputGroup, InputState};
+use gpui_kit::component::input::{InputEvent, InputGroup, InputState};
 use gpui_kit::component::tab::TabBar;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
@@ -19,11 +19,13 @@ use gpui_kit::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px, uniform_list,
 };
-use netmorph_core::connections::CONNECTION_COLUMNS;
+use netmorph_core::connections::connection_columns;
+use netmorph_i18n::tr;
 use netmorph_ui::ProtocolFilter;
 
 use super::MainView;
 use crate::gui::connections::ConnectionsResult;
+use crate::gui::text_input::text_input;
 use crate::gui::window_visibility;
 
 /// Time between two readings while the tab is shown.
@@ -41,7 +43,7 @@ enum Width {
     Share(f32),
 }
 
-/// Widths of the columns in the order of [`CONNECTION_COLUMNS`]. In the
+/// Widths of the columns in the order of [`connection_columns`]. In the
 /// smallest window a link-local IPv6 address with zone and port fits.
 const COLUMN_WIDTHS: [Width; 6] = [
     Width::Share(1.),
@@ -58,7 +60,7 @@ pub(super) fn filter_input(
     cx: &mut Context<MainView>,
 ) -> (Entity<InputState>, Subscription) {
     let input = cx.new(|cx| {
-        InputState::new(window, cx).placeholder("Filter by process, PID, address, port or state")
+        InputState::new(window, cx).placeholder(tr!("connections.filter-by-process-pid-address"))
     });
     let subscription = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Change) {
@@ -165,13 +167,13 @@ impl MainView {
                 div().flex_1().min_w_0().child(
                     InputGroup::new("connections-filter")
                         .small()
-                        .input(Input::new(&self.connections_filter)),
+                        .input(text_input(&self.connections_filter)),
                 ),
             )
             .child(
                 Checkbox::new("connections-auto")
-                    .label("Auto refresh")
-                    .tooltip("Reads the connections every two seconds; off keeps the list")
+                    .label(tr!("connections.auto-refresh"))
+                    .tooltip(tr!("connections.reads-the-connections-every-two"))
                     .checked(connections.auto_refresh())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.state.connections_mut().set_auto_refresh(*checked);
@@ -180,15 +182,15 @@ impl MainView {
             )
             .child(
                 Button::new("connections-refresh")
-                    .label("Refresh")
+                    .label(tr!("common.refresh"))
                     .on_click(cx.listener(|this, _, _, _| this.read_connections())),
             )
             .child(
                 Button::new("connections-copy")
-                    .label("Copy")
+                    .label(tr!("common.copy"))
                     .icon(IconName::Copy)
                     .disabled(count == 0)
-                    .tooltip("Copy the rows shown, separated by tabs")
+                    .tooltip(tr!("connections.copy-the-rows-shown-separated"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(text) = this.state.connections().copy_text() {
                             cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -211,7 +213,7 @@ impl MainView {
             .border_b_1()
             .border_color(theme.border)
             .children(
-                CONNECTION_COLUMNS
+                connection_columns()
                     .iter()
                     .enumerate()
                     .map(|(column, title)| cell(column, (*title).to_owned())),

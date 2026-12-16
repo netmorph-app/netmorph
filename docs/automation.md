@@ -263,4 +263,3 @@ Without environment variables, admin rights and test adapter; pings go to the lo
 - No condition "nobody signed in"; a profile with `user` and `all` is never activated before sign-in.
 - "Before sign-in" notices changes made elsewhere only on the next entry into the area. The [administration mode](service.md#administration-mode) can protect it.
 - At shutdown the session ends before the service; in between, the service can start an activation that its stop aborts.
-- Texts are not translated (R-45).

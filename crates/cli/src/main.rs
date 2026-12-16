@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use netmorph_i18n::{help, tr};
 
 mod admin;
 mod automation;
@@ -45,15 +46,9 @@ use serde_json::Value;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Exit codes at the end of the help.
-const EXIT_CODES: &str = "\
-Exit codes:
-  0  success: every step succeeded or was unchanged
-  1  warning
-  2  a step failed, a profile could not be activated or the command failed
-  3  canceled
-  4  service not available or profiles not readable, nothing activated
-  5  profile or group not found or name ambiguous, nothing done
-  6  unknown command or wrong arguments";
+fn exit_codes() -> &'static str {
+    tr!("cli.exit-codes-0-success-every")
+}
 
 /// Switches network profiles from the command line.
 #[derive(Debug, Parser)]
@@ -61,7 +56,7 @@ Exit codes:
     name = "netmorph",
     version = netmorph_core::VERSION,
     long_version = netmorph_core::long_version(),
-    after_help = EXIT_CODES
+    after_help = exit_codes()
 )]
 struct Cli {
     #[command(subcommand)]
@@ -244,9 +239,7 @@ enum AutomationAction {
 /// A setting that is on or off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Switch {
-    /// Switched on.
     On,
-    /// Switched off.
     Off,
 }
 
@@ -306,12 +299,13 @@ impl From<Level> for LogLevel {
 }
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    netmorph_platform::language::set_for_user();
+    let cli: Cli = match help::parse(std::env::args_os()) {
         Ok(cli) => cli,
         Err(error) => {
-            let _ = error.print();
+            error.print();
             // Help and version are no error.
-            return exit(if error.use_stderr() {
+            return exit(if error.is_error() {
                 ExitStatus::Usage
             } else {
                 ExitStatus::Success
@@ -359,8 +353,8 @@ fn main() -> ExitCode {
             action: AutomationAction::Log { limit },
         } => wifi_profiles::show_user_log(
             netmorph_platform::automation::log_options(),
-            "log of the automation",
-            "The app writes it while \"Activate automatically\" is switched on under Settings.",
+            tr!("cli.log-of-the-automation"),
+            tr!("cli.the-app-writes-it-while"),
             limit,
         )
         .unwrap_or_else(|status| status),
@@ -405,19 +399,28 @@ fn exit(status: ExitStatus) -> ExitCode {
 fn print_info() {
     let platform = netmorph_platform::current();
     println!("{} {}", netmorph_core::PRODUCT_NAME, netmorph_core::VERSION);
-    println!("Protocol: {}", netmorph_protocol::PROTOCOL_VERSION);
     println!(
-        "Platform: {} ({})",
-        platform.name,
-        if platform.supported {
-            "supported"
-        } else {
-            "not supported"
-        }
+        "{}",
+        tr!(
+            "cli.protocol",
+            protocol_version = netmorph_protocol::PROTOCOL_VERSION
+        )
+    );
+    println!(
+        "{}",
+        tr!(
+            "cli.platform",
+            name = platform.name,
+            supported = if platform.supported {
+                tr!("cli.supported")
+            } else {
+                tr!("common.not-supported")
+            }
+        )
     );
     match netmorph_platform::data_dir() {
-        Ok(dir) => println!("Data folder: {}", dir.display()),
-        Err(error) => println!("Data folder: {error}"),
+        Ok(dir) => println!("{}", tr!("cli.data-folder", dir = dir.display())),
+        Err(error) => println!("{}", tr!("cli.data-folder-error", error)),
     }
 }
 
@@ -480,12 +483,12 @@ fn status() -> ExitStatus {
 
 /// The line about the automatic activation before sign-in.
 fn before_sign_in_line(settings: ComputerSettings) -> String {
-    format!(
-        "Automatic activation before sign-in: {}",
-        if settings.automation_before_sign_in {
-            "on"
+    tr!(
+        "cli.automatic-activation-before-sign-in",
+        state = if settings.automation_before_sign_in {
+            tr!("common.on-lower")
         } else {
-            "off"
+            tr!("common.off-lower")
         }
     )
 }
@@ -522,9 +525,13 @@ fn before_sign_in(state: Option<Switch>) -> ExitStatus {
 
 /// The line about the encryption of the profile file.
 fn encryption_line(encryption: ProfileEncryption) -> String {
-    format!(
-        "Encryption of the profile file: {}",
-        if encryption.enabled { "on" } else { "off" }
+    tr!(
+        "cli.encryption-of-the-profile-file",
+        state = if encryption.enabled {
+            tr!("common.on-lower")
+        } else {
+            tr!("common.off-lower")
+        }
     )
 }
 
@@ -579,8 +586,12 @@ fn activate(arguments: &[String]) -> ExitStatus {
         let skipped = profiles.len() - statuses.len();
         if skipped > 0 {
             println!(
-                "{skipped} more profile{} not activated",
-                if skipped == 1 { "" } else { "s" }
+                "{}",
+                if skipped == 1 {
+                    tr!("cli.1-more-profile-not-activated").to_owned()
+                } else {
+                    tr!("cli.more-profiles-not-activated", count = skipped)
+                }
             );
         }
         ExitStatus::of_activations(statuses)
@@ -592,7 +603,7 @@ async fn watch_ctrl_c(cancel: tokio::sync::watch::Sender<bool>) {
     if tokio::signal::ctrl_c().await.is_err() {
         return;
     }
-    eprintln!("netmorph: canceling after the running step, Ctrl+C again ends at once");
+    eprintln!("netmorph: {}", tr!("cli.canceling-after-the-running-step"));
     let _ = cancel.send(true);
     if tokio::signal::ctrl_c().await.is_ok() {
         std::process::exit(i32::from(ExitStatus::Canceled.code()));
@@ -623,8 +634,8 @@ async fn activate_one(
         }
         Err(error) => {
             eprintln!(
-                "netmorph: '{}' could not be activated: {error}",
-                profile.name
+                "netmorph: {}",
+                tr!("cli.could-not-be-activated", name = profile.name, error)
             );
             CoreStatus::Failed
         }
@@ -654,7 +665,10 @@ async fn read_profiles(connection: &mut ServiceConnection) -> Result<ProfileDocu
         Ok(Ok(profiles)) => profiles,
     };
     client::read_document(&profiles.document).map_err(|error| {
-        eprintln!("netmorph: the profiles cannot be read: {error}");
+        eprintln!(
+            "netmorph: {}",
+            tr!("cli.the-profiles-cannot-be-read", error)
+        );
         ExitStatus::Failed
     })
 }
@@ -674,8 +688,21 @@ fn profiles() -> ExitStatus {
 }
 
 /// `1 profile` or `3 profiles`.
-fn count_of(count: usize, what: &str) -> String {
-    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
+fn count_profiles(count: usize) -> String {
+    if count == 1 {
+        tr!("common.1-profile").to_owned()
+    } else {
+        tr!("common.count-profiles", count)
+    }
+}
+
+/// `1 setting` or `3 settings`.
+fn count_settings(count: usize) -> String {
+    if count == 1 {
+        tr!("main-window.1-setting").to_owned()
+    } else {
+        tr!("main-window.settings", count)
+    }
 }
 
 fn export(file: &Path, items: &[String], force: bool) -> ExitStatus {
@@ -693,7 +720,7 @@ fn export(file: &Path, items: &[String], force: bool) -> ExitStatus {
                     for error in errors {
                         eprintln!("netmorph: {error}");
                     }
-                    eprintln!("netmorph: Nothing was exported.");
+                    eprintln!("netmorph: {}", tr!("cli.nothing-was-exported"));
                     return ExitStatus::ProfileNotFound;
                 }
             };
@@ -718,25 +745,31 @@ fn export(file: &Path, items: &[String], force: bool) -> ExitStatus {
         } else if let Err(error) = exchange::write_file(file, &export.text, force) {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 eprintln!(
-                    "netmorph: '{}' exists already, --force overwrites it",
-                    file.display()
+                    "netmorph: {}",
+                    tr!(
+                        "common.exists-already-force-overwrites-it",
+                        file = file.display()
+                    )
                 );
             } else {
-                eprintln!("netmorph: cannot write '{}': {error}", file.display());
+                eprintln!(
+                    "netmorph: {}",
+                    tr!("common.cannot-write", file = file.display(), error)
+                );
             }
             return ExitStatus::Failed;
         }
         // With the file on stdout the remarks go to stderr.
-        let profiles = count_of(content.all_profiles().len(), "profile");
+        let profiles = count_profiles(content.all_profiles().len());
         let mut lines = vec![if to_stdout {
-            format!("{profiles} exported")
+            tr!("cli.exported", profiles)
         } else {
-            format!("{profiles} exported to '{}'", file.display())
+            tr!("cli.exported-to", profiles, file = file.display())
         }];
         if export.removed_secrets > 0 {
-            lines.push(format!(
-                "Passwords are not exported: {} without, set them again after the import",
-                count_of(export.removed_secrets, "setting")
+            lines.push(tr!(
+                "cli.passwords-are-not-exported-without",
+                settings = count_settings(export.removed_secrets)
             ));
         }
         for line in lines {
@@ -772,7 +805,7 @@ fn import(file: &Path, group: Option<&str>, on_conflict: Option<Decision>) -> Ex
             Ok(group) => group,
             Err(error) => {
                 eprintln!("netmorph: {error}");
-                eprintln!("netmorph: Nothing was imported.");
+                eprintln!("netmorph: {}", tr!("cli.nothing-was-imported"));
                 return ExitStatus::ProfileNotFound;
             }
         };
@@ -795,17 +828,14 @@ fn import(file: &Path, group: Option<&str>, on_conflict: Option<Decision>) -> Ex
             }
             None => {
                 for conflict in conflicts.iter().filter(|c| c.inside.is_none()) {
-                    eprintln!("netmorph: {conflict} exists already");
+                    eprintln!("netmorph: {}", tr!("cli.exists-already", conflict));
                 }
-                eprintln!(
-                    "netmorph: Nothing was imported. Say what to do with --on-conflict \
-                     replace, keep-both or skip."
-                );
+                eprintln!("netmorph: {}", tr!("cli.nothing-was-imported-say-what"));
                 return ExitStatus::Failed;
             }
         };
         let Some(decisions) = decisions else {
-            eprintln!("netmorph: Nothing was imported.");
+            eprintln!("netmorph: {}", tr!("cli.nothing-was-imported"));
             return ExitStatus::Canceled;
         };
         // The same import on the copy read here tells what the service does.
@@ -818,7 +848,10 @@ fn import(file: &Path, group: Option<&str>, on_conflict: Option<Decision>) -> Ex
             }
         };
         if merged.is_empty() {
-            println!("Nothing imported: {}", merged.describe());
+            println!(
+                "{}",
+                tr!("common.nothing-imported", merged = merged.describe())
+            );
             return ExitStatus::Success;
         }
         let args = match client::import_args(&content, group, &decisions) {
@@ -831,11 +864,11 @@ fn import(file: &Path, group: Option<&str>, on_conflict: Option<Decision>) -> Ex
         match tokio::time::timeout(REQUEST_TIMEOUT, connection.import_items(args)).await {
             Err(_) => report_unavailable(&ServiceUnavailable::NotResponding),
             Ok(Err(error)) => {
-                eprintln!("netmorph: not imported: {error}");
+                eprintln!("netmorph: {}", tr!("cli.not-imported", error));
                 ExitStatus::Failed
             }
             Ok(Ok(_)) => {
-                println!("Imported: {}", merged.describe());
+                println!("{}", tr!("common.imported", merged = merged.describe()));
                 ExitStatus::Success
             }
         }
@@ -850,13 +883,14 @@ fn ask(
     output: &mut impl std::io::Write,
 ) -> Option<Decision> {
     let replace = match conflict.kind {
-        ItemKind::Group => "[m]erge into it",
-        _ => "[r]eplace it",
+        ItemKind::Group => tr!("cli.merge-into-it"),
+        _ => tr!("cli.replace-it"),
     };
     loop {
         let _ = write!(
             output,
-            "{conflict} exists already: {replace}, [k]eep both, [s]kip or [a]bort? "
+            "{}",
+            tr!("cli.exists-already-k-eep-both", conflict, replace)
         );
         let _ = output.flush();
         let mut line = String::new();
@@ -875,20 +909,23 @@ fn ask(
 
 /// Table of the profiles with a header.
 fn profile_lines(listing: &[ProfileListing]) -> Vec<String> {
-    let rows: Vec<[String; 3]> =
-        std::iter::once(["Name".to_owned(), "Group".to_owned(), "ID".to_owned()])
-            .chain(listing.iter().map(|row| {
-                [
-                    row.name.clone(),
-                    if row.group.is_empty() {
-                        "-".to_owned()
-                    } else {
-                        row.group.clone()
-                    },
-                    row.id.to_string(),
-                ]
-            }))
-            .collect();
+    let rows: Vec<[String; 3]> = std::iter::once([
+        tr!("common.name").to_owned(),
+        tr!("common.group").to_owned(),
+        "ID".to_owned(),
+    ])
+    .chain(listing.iter().map(|row| {
+        [
+            row.name.clone(),
+            if row.group.is_empty() {
+                "-".to_owned()
+            } else {
+                row.group.clone()
+            },
+            row.id.to_string(),
+        ]
+    }))
+    .collect();
     table(&rows)
 }
 
@@ -1005,7 +1042,7 @@ fn shown_adapters<'a, T>(
             items
                 .clone()
                 .find(|item| adapter(item).name.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("no network adapter is named '{name}'"))
+                .ok_or_else(|| tr!("cli.no-network-adapter-is-named", name))
         })
         .collect()
 }
@@ -1046,18 +1083,24 @@ fn wifi_list(
             if let Err(error) = exchange::write_file(path, &text, force) {
                 if error.kind() == std::io::ErrorKind::AlreadyExists {
                     eprintln!(
-                        "netmorph: {} exists, use --force to replace it",
-                        path.display()
+                        "netmorph: {}",
+                        tr!("cli.exists-use-force-to-replace", path = path.display())
                     );
                 } else {
-                    eprintln!("netmorph: {} cannot be written: {error}", path.display());
+                    eprintln!(
+                        "netmorph: {}",
+                        tr!("common.cannot-be-written", path = path.display(), error)
+                    );
                 }
                 return ExitStatus::Failed;
             }
             eprintln!(
-                "{} access points written to {}",
-                access_points.len(),
-                path.display()
+                "{}",
+                tr!(
+                    "cli.access-points-written-to",
+                    count = access_points.len(),
+                    path = path.display()
+                )
             );
         }
     }
@@ -1067,7 +1110,7 @@ fn wifi_list(
 fn capture(name: &str, names: &[String]) -> ExitStatus {
     let name = name.trim();
     if name.is_empty() {
-        eprintln!("netmorph: the profile needs a name");
+        eprintln!("netmorph: {}", tr!("cli.the-profile-needs-a-name"));
         return ExitStatus::Usage;
     }
     let adapters = match netmorph_platform::adapters::list() {
@@ -1092,7 +1135,7 @@ fn capture(name: &str, names: &[String]) -> ExitStatus {
         eprintln!("{}", capture_line(entry));
     }
     if profile.subprofiles.is_empty() {
-        eprintln!("netmorph: no setting could be captured");
+        eprintln!("netmorph: {}", tr!("cli.no-setting-could-be-captured"));
         return ExitStatus::Failed;
     }
     let document = ProfileDocument {
@@ -1126,7 +1169,7 @@ fn chosen_adapters(
     if names.is_empty() {
         let chosen = capture::default_adapters(adapters, &preferences.hidden_adapters);
         if chosen.is_empty() {
-            return Err("no connected LAN or WLAN adapter, name the adapters".to_owned());
+            return Err(tr!("cli.no-connected-lan-or-wlan").to_owned());
         }
         return Ok(chosen);
     }
@@ -1135,7 +1178,7 @@ fn chosen_adapters(
         let adapter = adapters
             .iter()
             .find(|adapter| adapter.name.to_lowercase() == name.to_lowercase())
-            .ok_or_else(|| format!("no network adapter '{name}'"))?;
+            .ok_or_else(|| tr!("cli.no-network-adapter", name))?;
         if !chosen.iter().any(|known| known.id == adapter.id) {
             chosen.push(adapter.clone());
         }
@@ -1161,11 +1204,11 @@ fn adapter_lines<'a>(
     all: bool,
 ) -> Vec<String> {
     let mut rows = vec![[
-        "Name".to_owned(),
-        "Type".to_owned(),
-        "Status".to_owned(),
-        "MAC address".to_owned(),
-        "Description".to_owned(),
+        tr!("common.name").to_owned(),
+        tr!("common.type").to_owned(),
+        tr!("common.status").to_owned(),
+        tr!("common.mac-address").to_owned(),
+        tr!("common.description").to_owned(),
     ]];
     for adapter in adapters {
         let hidden = preferences.hidden_adapters.contains(&adapter.id);
@@ -1174,7 +1217,7 @@ fn adapter_lines<'a>(
         }
         rows.push([
             if hidden {
-                format!("{} (hidden)", adapter.name)
+                tr!("cli.hidden", name = adapter.name)
             } else {
                 adapter.name.clone()
             },
@@ -1204,15 +1247,21 @@ impl Progress {
                 ..
             } => {
                 self.steps = steps.clone();
-                Some(format!(
-                    "Activating '{profile_name}', {} step{}",
-                    steps.len(),
-                    if steps.len() == 1 { "" } else { "s" }
-                ))
+                Some(if steps.len() == 1 {
+                    tr!("cli.activating-1-step", name = profile_name)
+                } else {
+                    tr!(
+                        "cli.activating-steps",
+                        name = profile_name,
+                        count = steps.len()
+                    )
+                })
             }
-            Event::Waiting { index, seconds, .. } => {
-                Some(format!("Waiting {seconds} s before step {}", index + 1))
-            }
+            Event::Waiting { index, seconds, .. } => Some(tr!(
+                "common.waiting-s-before-step",
+                seconds,
+                index = index + 1
+            )),
             Event::StepStarted { .. } => None,
             Event::StepCompleted { step, .. } => {
                 let title = self
@@ -1220,11 +1269,16 @@ impl Progress {
                     .iter()
                     .find(|info| info.index == step.index)
                     .map_or("", |info| info.title.as_str());
+                let width = StepStatus::ALL
+                    .iter()
+                    .map(|status| status.label().chars().count())
+                    .max()
+                    .unwrap_or_default();
                 let mut line = format!(
-                    "[{}/{}] {:<9} {title}",
+                    "[{}/{}] {:<width$} {title}",
                     step.index + 1,
                     self.steps.len(),
-                    step.status.to_string()
+                    step.status.label()
                 );
                 if let Some(message) = &step.message {
                     line.push_str(&format!(": {message}"));
@@ -1236,9 +1290,11 @@ impl Progress {
 }
 
 fn summary(report: &ActivationReport) -> String {
-    format!(
-        "Activation of '{}' {} (activation {})",
-        report.profile_name, report.status, report.activation_id
+    tr!(
+        "cli.activation-of-activation",
+        profile_name = report.profile_name,
+        status = report.status.label(),
+        activation_id = report.activation_id
     )
 }
 
@@ -1264,7 +1320,7 @@ fn log_line(entry: &LogEntry) -> String {
         entry.time, entry.category, entry.message
     );
     if let Some(id) = &entry.activation_id {
-        line.push_str(&format!(" [activation {id}]"));
+        line.push_str(&tr!("common.activation", id));
     }
     for (key, value) in &entry.fields {
         match value {
@@ -1278,7 +1334,7 @@ fn log_line(entry: &LogEntry) -> String {
 fn report_unavailable(unavailable: &ServiceUnavailable) -> ExitStatus {
     eprintln!("netmorph: {unavailable}");
     if unavailable.can_start() {
-        eprintln!("Start it from an elevated prompt with: netmorph-service start");
+        eprintln!("{}", tr!("cli.start-it-from-an-elevated"));
     }
     ExitStatus::ServiceUnavailable
 }
@@ -1286,44 +1342,47 @@ fn report_unavailable(unavailable: &ServiceUnavailable) -> ExitStatus {
 fn status_lines(info: &ServiceInfo) -> Vec<String> {
     let caller = &info.caller;
     let mut lines = vec![
-        format!(
-            "Service: {} {} (protocol {})",
-            netmorph_core::PRODUCT_NAME,
-            info.version,
-            info.protocol_version
+        tr!(
+            "cli.service-protocol",
+            product_name = netmorph_core::PRODUCT_NAME,
+            version = info.version,
+            protocol_version = info.protocol_version
         ),
-        format!(
-            "Caller: {} ({}), session {}, process {}, {}",
-            caller.account,
-            caller.sid,
-            caller.session_id,
-            caller.process_id,
-            if caller.elevated {
-                "elevated"
+        tr!(
+            "cli.caller-session-process",
+            account = caller.account,
+            sid = caller.sid,
+            session = caller.session_id,
+            process = caller.process_id,
+            elevated = if caller.elevated {
+                tr!("cli.elevated")
             } else {
-                "not elevated"
+                tr!("cli.not-elevated")
             }
         ),
         match &info.store {
-            StoreState::Loaded { profiles } => format!("Profiles: {profiles}"),
+            StoreState::Loaded { profiles } => tr!("cli.profiles", profiles),
             StoreState::Unreadable { reason } => {
-                format!("Profiles: profile file unreadable, it is not overwritten: {reason}")
+                tr!("cli.profiles-profile-file-unreadable-it", reason)
             }
             StoreState::Unavailable { reason } => {
-                format!("Profiles: data folder unavailable: {reason}")
+                tr!("cli.profiles-data-folder-unavailable", reason)
             }
         },
     ];
     if let Some(central) = &info.central {
-        lines.push(format!(
-            "Central profiles: {} from {}",
-            central.profiles,
-            central.path.as_deref().unwrap_or("an earlier reading")
+        lines.push(tr!(
+            "cli.central-profiles-from",
+            profiles = central.profiles,
+            path = central
+                .path
+                .as_deref()
+                .unwrap_or(tr!("cli.an-earlier-reading"))
         ));
         match (&central.problem, &central.last_read) {
-            (Some(problem), _) => lines.push(format!("  Not readable now: {problem}")),
-            (None, Some(time)) => lines.push(format!("  Last read: {}", local_time(time))),
-            (None, None) => lines.push("  Not read yet since the start of the service".to_owned()),
+            (Some(problem), _) => lines.push(tr!("cli.not-readable-now", problem)),
+            (None, Some(time)) => lines.push(tr!("cli.last-read", time = local_time(time))),
+            (None, None) => lines.push(tr!("cli.not-read-yet-since-the").to_owned()),
         }
     }
     lines
@@ -1346,6 +1405,7 @@ mod tests {
     #[test]
     fn command_line_definition_is_valid() {
         Cli::command().debug_assert();
+        assert_eq!(help::differences(&Cli::command()), [""; 0]);
     }
 
     #[test]

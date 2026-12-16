@@ -19,6 +19,7 @@ use netmorph_core::profile::Profile;
 use netmorph_core::proxy::{ProxySetting, WinhttpProxySetting};
 use netmorph_core::setting::SettingKind;
 use netmorph_core::wifi_connection::WifiConnectionSetting;
+use netmorph_i18n::tr;
 use netmorph_platform::capture::LocalState;
 use netmorph_ui::DriverInfo;
 
@@ -129,7 +130,7 @@ fn is_wifi(reference: Option<&AdapterReference>) -> bool {
 fn read_driver(reference: &AdapterReference) -> Result<DriverInfo, String> {
     let adapters = LocalState
         .adapters()
-        .map_err(|error| format!("cannot read the network adapters: {error}"))?;
+        .map_err(|error| tr!("common.cannot-read-the-network-adapters", error))?;
     let found = find_usable_adapter(Some(reference), &adapters)?;
     let id = found.adapter.id;
     Ok(DriverInfo {

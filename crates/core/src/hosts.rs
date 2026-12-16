@@ -20,6 +20,7 @@
 use std::fmt;
 use std::net::IpAddr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -111,9 +112,9 @@ impl HostsSetting {
     /// Title of the step, e.g. `Hosts file, 3 entries`.
     pub fn describe(&self) -> String {
         match self.entries.len() {
-            0 => "Hosts file without entries of netmorph".to_owned(),
-            1 => "Hosts file, 1 entry".to_owned(),
-            count => format!("Hosts file, {count} entries"),
+            0 => tr!("hosts.hosts-file-without-entries-of").to_owned(),
+            1 => tr!("hosts.hosts-file-1-entry").to_owned(),
+            count => tr!("hosts.hosts-file-entries", count),
         }
     }
 
@@ -126,16 +127,15 @@ impl HostsSetting {
         for (index, entry) in self.entries.iter().enumerate() {
             let number = index + 1;
             if entry.names.is_empty() {
-                issues.push(SettingIssue::error(format!(
-                    "hosts entry {number} ({}) has no name",
-                    entry.address
+                issues.push(SettingIssue::error(tr!(
+                    "hosts.hosts-entry-has-no-name",
+                    number,
+                    address = entry.address
                 )));
             }
             for name in &entry.names {
                 if let Err(error) = check_name(name) {
-                    issues.push(SettingIssue::error(format!(
-                        "hosts entry {number}: {error}"
-                    )));
+                    issues.push(SettingIssue::error(tr!("hosts.hosts-entry", number, error)));
                     continue;
                 }
                 let key = (entry.address.is_ipv4(), name.as_str());
@@ -147,15 +147,17 @@ impl HostsSetting {
                     seen.push(key);
                 } else if !known(&twice) {
                     twice.push(key);
-                    issues.push(SettingIssue::error(format!(
-                        "hosts: {name} is listed twice for {}",
-                        family(entry.address)
+                    issues.push(SettingIssue::error(tr!(
+                        "hosts.hosts-is-listed-twice-for",
+                        name,
+                        address = family(entry.address)
                     )));
                 }
             }
             if entry.comment.chars().any(char::is_control) {
-                issues.push(SettingIssue::error(format!(
-                    "hosts entry {number}: the comment contains a line break or control character"
+                issues.push(SettingIssue::error(tr!(
+                    "hosts.hosts-entry-the-comment-contains",
+                    number
                 )));
             }
         }
@@ -179,7 +181,7 @@ impl HostsSetting {
                 let text = line_text(raw);
                 let Some(line) = HostsLine::parse(&text) else {
                     if !is_blank_or_comment(&text) {
-                        dropped.push(format!("hosts line left out: {}", text.trim()));
+                        dropped.push(tr!("hosts.hosts-line-left-out", text = text.trim()));
                     }
                     last_line_full = false;
                     continue;
@@ -187,7 +189,7 @@ impl HostsSetting {
                 let mut names = Vec::new();
                 for name in line.names {
                     if let Err(error) = check_name(&name) {
-                        dropped.push(format!("hosts name left out: {error}"));
+                        dropped.push(tr!("hosts.hosts-name-left-out", error));
                     } else {
                         names.push(name);
                     }
@@ -220,9 +222,7 @@ impl HostsSetting {
                     .iter()
                     .any(|(family, other)| *family == v4 && same_name(other, name))
                 {
-                    dropped.push(format!(
-                        "{name} listed twice in the hosts block, second left out"
-                    ));
+                    dropped.push(tr!("hosts.listed-twice-in-the-hosts", name));
                     false
                 } else {
                     seen.push((v4, name.clone()));
@@ -307,26 +307,31 @@ fn find_blocks(lines: &[&[u8]]) -> Result<Vec<(usize, usize)>, String> {
         let text = line_text(raw);
         if is_marker(&text, BEGIN_MARKER) {
             if open.is_some() {
-                return Err(format!(
-                    "line {}: '{BEGIN_MARKER}' within the block of netmorph; correct the file by hand",
-                    index + 1
+                return Err(tr!(
+                    "hosts.line-within-the-block-of",
+                    index = index + 1,
+                    begin_marker = BEGIN_MARKER
                 ));
             }
             open = Some(index);
         } else if is_marker(&text, END_MARKER) {
             let Some(begin) = open.take() else {
-                return Err(format!(
-                    "line {}: '{END_MARKER}' without '{BEGIN_MARKER}'; correct the file by hand",
-                    index + 1
+                return Err(tr!(
+                    "hosts.line-without-correct-the-file",
+                    index = index + 1,
+                    end_marker = END_MARKER,
+                    begin_marker = BEGIN_MARKER
                 ));
             };
             blocks.push((begin, index));
         }
     }
     if let Some(begin) = open {
-        return Err(format!(
-            "line {}: '{BEGIN_MARKER}' without '{END_MARKER}'; correct the file by hand",
-            begin + 1
+        return Err(tr!(
+            "hosts.line-without-correct-the-file-by",
+            begin = begin + 1,
+            begin_marker = BEGIN_MARKER,
+            end_marker = END_MARKER
         ));
     }
     Ok(blocks)
@@ -335,7 +340,7 @@ fn find_blocks(lines: &[&[u8]]) -> Result<Vec<(usize, usize)>, String> {
 /// Rejects a file in UTF-16, which netmorph does not change.
 fn check_encoding(content: &[u8]) -> Result<(), String> {
     if content.starts_with(b"\xFF\xFE") || content.starts_with(b"\xFE\xFF") {
-        Err("the file is saved as UTF-16; netmorph changes only files in ANSI or UTF-8".to_owned())
+        Err(tr!("hosts.the-file-is-saved-as").to_owned())
     } else {
         Ok(())
     }
@@ -427,9 +432,10 @@ pub fn rewrite(content: &[u8], setting: &HostsSetting) -> Result<Rewrite, String
                     .any(|(family, other)| *family == v4 && same_name(other, name))
             {
                 warned.push((v4, name.clone()));
-                warnings.push(format!(
-                    "{name} also stands in the hosts file before the block of netmorph, with {}; Windows returns that address first",
-                    line.address
+                warnings.push(tr!(
+                    "hosts.also-stands-in-the-hosts",
+                    name,
+                    address = line.address
                 ));
             }
         }
@@ -457,7 +463,7 @@ pub trait HostsFile {
 /// with a warning.
 pub fn apply(setting: &HostsSetting, hosts: &impl HostsFile) -> StepOutcome {
     apply_changes(
-        "the hosts file",
+        tr!("common.the-hosts-file"),
         setting.validate(),
         || {
             let content = hosts.read()?;
@@ -471,18 +477,18 @@ pub fn apply(setting: &HostsSetting, hosts: &impl HostsFile) -> StepOutcome {
         |content| {
             hosts.write(content)?;
             let written = match setting.entries.len() {
-                0 => "entries of netmorph removed from the hosts file".to_owned(),
-                1 => "1 entry in the hosts file".to_owned(),
-                count => format!("{count} entries in the hosts file"),
+                0 => tr!("hosts.entries-of-netmorph-removed-from").to_owned(),
+                1 => tr!("hosts.1-entry-in-the-hosts").to_owned(),
+                count => tr!("hosts.entries-in-the-hosts-file", count),
             };
             Ok(match hosts.clear_dns_cache() {
                 Ok(()) => Written {
-                    summary: format!("{written}, DNS cache cleared"),
+                    summary: tr!("hosts.dns-cache-cleared", written),
                     warnings: Vec::new(),
                 },
                 Err(error) => Written {
                     summary: written,
-                    warnings: vec![format!("clearing the DNS cache failed: {error}")],
+                    warnings: vec![tr!("hosts.clearing-the-dns-cache-failed", error)],
                 },
             })
         },

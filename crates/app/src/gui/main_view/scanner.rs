@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputGroup, InputState};
+use gpui_kit::component::input::{InputEvent, InputGroup, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tab::TabBar;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
@@ -25,18 +25,20 @@ use gpui_kit::{
 use netmorph_core::console::Tool;
 use netmorph_core::scanner::{TextFormat, subnets, wake_targets};
 use netmorph_core::windows_pages::WindowsPage;
+use netmorph_i18n::tr;
 use netmorph_ui::{
-    ScanMethod, ScannerField, ScannerView, ToolsTab, VendorList, WINDOWS_PAGES_LABEL,
+    ScanMethod, ScannerField, ScannerView, ToolsTab, VendorList, windows_pages_label,
 };
 
 use super::MainView;
 use crate::gui::scanner::{ScannerReply, VendorJob};
+use crate::gui::text_input::text_input;
 
 /// Height of a row of the list.
 const ROW_HEIGHT: f32 = 28.;
 
 /// Width of the labels of the form.
-const LABEL_WIDTH: f32 = 112.;
+const LABEL_WIDTH: f32 = 136.;
 
 /// Widths of the fixed columns.
 const STAR_WIDTH: f32 = 28.;
@@ -113,7 +115,7 @@ impl MainView {
             if self.workers.scanner.scans.try_send(request).is_err() {
                 self.state
                     .scanner_mut()
-                    .ended(Err("the thread of the scanner is not running".to_owned()));
+                    .ended(Err(tr!("scanner.the-thread-of-the-scanner").to_owned()));
             }
         }
         cx.notify();
@@ -153,7 +155,7 @@ impl MainView {
         {
             self.state
                 .scanner_mut()
-                .set_notice(format!("The favorites were not saved: {error}"));
+                .set_notice(tr!("scanner.the-favorites-were-not-saved", error));
         }
     }
 
@@ -212,11 +214,9 @@ impl MainView {
             netmorph_platform::scanner::wake(mac, &targets).map(|()| targets.len())
         });
         let notice = match result {
-            Ok(count) => format!(
-                "Wake-on-LAN sent to {mac} through {count} broadcast address{}",
-                if count == 1 { "" } else { "es" }
-            ),
-            Err(error) => format!("Wake-on-LAN was not sent: {error}"),
+            Ok(1) => tr!("scanner.wake-on-lan-sent-through-1-address", mac),
+            Ok(count) => tr!("scanner.wake-on-lan-sent", mac, count),
+            Err(error) => tr!("scanner.wake-on-lan-was-not", error),
         };
         self.state.scanner_mut().set_notice(notice);
         cx.notify();
@@ -231,9 +231,9 @@ impl MainView {
                 .try_send(VendorJob::Download)
                 .is_err()
         {
-            self.state.scanner_mut().downloaded(Err(
-                "the thread of the vendor list is not running".to_owned(),
-            ));
+            self.state
+                .scanner_mut()
+                .downloaded(Err(tr!("scanner.the-thread-of-the-vendor").to_owned()));
         }
         cx.notify();
     }
@@ -245,8 +245,8 @@ impl MainView {
         };
         let count = scanner.rows().len();
         let done = match count {
-            1 => "1 host exported".to_owned(),
-            count => format!("{count} hosts exported"),
+            1 => tr!("scanner.1-host-exported").to_owned(),
+            count => tr!("scanner.hosts-exported", count),
         };
         self.export_to_file(text, done, EXPORT_NAME, "csv", cx);
     }
@@ -299,7 +299,7 @@ impl MainView {
         Button::new("windows-pages")
             .ghost()
             .small()
-            .label(WINDOWS_PAGES_LABEL)
+            .label(windows_pages_label())
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 WindowsPage::ALL.into_iter().fold(menu, |menu, page| {
@@ -349,10 +349,10 @@ impl MainView {
             }))
             .children(ScanMethod::ALL.map(ScanMethod::label));
 
-        let mut rows = vec![self.scanner_row("Scan", vec![methods.into_any_element()])];
+        let mut rows = vec![self.scanner_row(tr!("common.scan"), vec![methods.into_any_element()])];
         if method == ScanMethod::Range {
             rows.push(self.scanner_row(
-                "Range",
+                tr!("scanner.range"),
                 vec![
                     h_flex()
                         .flex_1()
@@ -366,17 +366,17 @@ impl MainView {
             ));
         }
         rows.push(self.scanner_row(
-            "Options",
+            tr!("scanner.options"),
             vec![
                 h_flex()
                     .flex_none()
                     .gap_2()
                     .items_center()
-                    .child(div().whitespace_nowrap().child("Timeout"))
+                    .child(div().whitespace_nowrap().child(tr!("common.timeout")))
                     .child(self.scanner_input(ScannerField::Timeout, Some(96.)))
                     .into_any_element(),
                 Checkbox::new("scanner-names")
-                    .label("Look up names")
+                    .label(tr!("scanner.look-up-names"))
                     .checked(scanner.names())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         let on = *checked;
@@ -384,8 +384,8 @@ impl MainView {
                     }))
                     .into_any_element(),
                 Checkbox::new("scanner-shares")
-                    .label("Read shares")
-                    .tooltip("Asks every host with file sharing for its shares")
+                    .label(tr!("scanner.read-shares"))
+                    .tooltip(tr!("scanner.asks-every-host-with-file"))
                     .checked(scanner.shares())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         let on = *checked;
@@ -402,17 +402,17 @@ impl MainView {
             (Some(status), _) => div().child(status),
             (None, _) => div()
                 .text_color(theme.muted_foreground)
-                .child("Ready to scan"),
+                .child(tr!("scanner.ready-to-scan")),
         };
         let action = if running {
             Button::new("scanner-stop")
-                .label("Stop")
+                .label(tr!("common.stop"))
                 .danger()
                 .disabled(scanner.is_stopping())
                 .on_click(cx.listener(|this, _, _, cx| this.stop_scan(cx)))
         } else {
             Button::new("scanner-start")
-                .label("Scan")
+                .label(tr!("common.scan"))
                 .primary()
                 .disabled(!scanner.can_start())
                 .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx)))
@@ -473,8 +473,8 @@ impl MainView {
                     .child(self.scanner_input(ScannerField::Filter, None))
                     .child(
                         Checkbox::new("scanner-favorites")
-                            .label("Favorites")
-                            .tooltip("Only the favorites, also those that did not answer")
+                            .label(tr!("scanner.favorites"))
+                            .tooltip(tr!("scanner.only-the-favorites-also-those"))
                             .checked(scanner.favorites_only())
                             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                 let on = *checked;
@@ -485,10 +485,10 @@ impl MainView {
                     )
                     .child(
                         Button::new("scanner-copy")
-                            .label("Copy")
+                            .label(tr!("common.copy"))
                             .icon(IconName::Copy)
                             .disabled(scanner.rows().is_empty())
-                            .tooltip("Copy the hosts shown, separated by tabs")
+                            .tooltip(tr!("scanner.copy-the-hosts-shown-separated"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(text) = this.state.scanner().export(TextFormat::Tabs) {
                                     cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -497,19 +497,19 @@ impl MainView {
                     )
                     .child(
                         Button::new("scanner-export")
-                            .label("Export…")
+                            .label(tr!("common.export-dialog"))
                             .disabled(scanner.rows().is_empty())
-                            .tooltip("Save the hosts shown as a CSV file")
+                            .tooltip(tr!("scanner.save-the-hosts-shown-as"))
                             .on_click(cx.listener(|this, _, _, cx| this.export_hosts(cx))),
                     )
             })
             .when(view == ScannerView::Free, |toolbar| {
                 toolbar.child(div().flex_1()).child(
                     Button::new("scanner-copy-free")
-                        .label("Copy")
+                        .label(tr!("common.copy"))
                         .icon(IconName::Copy)
                         .disabled(scanner.free_text().is_none())
-                        .tooltip("Copy the free ranges, one per line")
+                        .tooltip(tr!("scanner.copy-the-free-ranges-one"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(text) = this.state.scanner().free_text() {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -574,7 +574,7 @@ impl MainView {
         let group = InputGroup::new(("scanner-field", field as usize))
             .small()
             .input(
-                Input::new(input).disabled(scanner.is_running() && field != ScannerField::Filter),
+                text_input(input).disabled(scanner.is_running() && field != ScannerField::Filter),
             )
             .invalid(scanner.field_error(field).is_some());
         match width {
@@ -595,30 +595,31 @@ impl MainView {
             .small()
             .icon(IconName::ChevronDown)
             .disabled(self.state.scanner().is_running())
-            .tooltip("Take the subnet of an adapter")
+            .tooltip(tr!("scanner.take-the-subnet-of-an"))
             .dropdown_menu(move |menu, _, _| {
                 let offered = match netmorph_platform::addresses::read() {
                     Ok(addresses) => subnets(&adapters, &hidden, &addresses),
                     Err(error) => {
                         return menu.item(
-                            PopupMenuItem::new(format!("Cannot read the addresses: {error}"))
+                            PopupMenuItem::new(tr!("common.cannot-read-the-addresses", error))
                                 .disabled(true),
                         );
                     }
                 };
                 if offered.is_empty() {
                     return menu.item(
-                        PopupMenuItem::new("No connected adapter has an IPv4 subnet")
+                        PopupMenuItem::new(tr!("scanner.no-connected-adapter-has-an"))
                             .disabled(true),
                     );
                 }
                 offered.into_iter().fold(menu, |menu, subnet| {
                     let entity = entity.clone();
                     let text = subnet.text();
-                    let label = format!(
-                        "{text}  {}, {} addresses",
-                        subnet.adapter,
-                        subnet.range.len()
+                    let label = tr!(
+                        "scanner.subnet-of-adapter",
+                        text,
+                        adapter = subnet.adapter,
+                        count = subnet.range.len()
                     );
                     menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
                         entity.update(cx, |this, cx| {
@@ -638,13 +639,13 @@ impl MainView {
         let count = rows.len();
         if count == 0 {
             let text = if scanner.favorites_only() && scanner.favorites().is_empty() {
-                "No favorites yet: select a host and mark it."
+                tr!("scanner.no-favorites-yet-select-a")
             } else if scanner.is_running() {
-                "No host has answered yet."
+                tr!("scanner.no-host-has-answered-yet")
             } else if scanner.status().is_some() {
-                "No host to show."
+                tr!("scanner.no-host-to-show")
             } else {
-                "The hosts that answer appear here."
+                tr!("scanner.the-hosts-that-answer-appear")
             };
             return div()
                 .flex_1()
@@ -666,12 +667,27 @@ impl MainView {
             .border_b_1()
             .border_color(theme.border)
             .child(div().flex_none().w(px(STAR_WIDTH)))
-            .child(div().flex_none().w(px(ADDRESS_WIDTH)).child("Address"))
-            .child(div().flex_1().min_w_0().child("Name"))
-            .child(div().flex_none().w(px(MAC_WIDTH)).child("MAC address"))
-            .child(div().flex_1().min_w_0().child("Vendor"))
-            .child(div().flex_none().w(px(PING_WIDTH)).child("Ping"))
-            .child(div().flex_1().min_w_0().child("Shares"));
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(ADDRESS_WIDTH))
+                    .child(tr!("common.address")),
+            )
+            .child(div().flex_1().min_w_0().child(tr!("common.name")))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(MAC_WIDTH))
+                    .child(tr!("common.mac-address")),
+            )
+            .child(div().flex_1().min_w_0().child(tr!("scanner.vendor")))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(PING_WIDTH))
+                    .child(tr!("common.ping")),
+            )
+            .child(div().flex_1().min_w_0().child(tr!("scanner.shares")));
         let entity = cx.entity();
         let selected = scanner.selected();
         let colors = (theme.accent, theme.muted_foreground, theme.warning);
@@ -735,7 +751,7 @@ impl MainView {
                         )
                         .child(
                             cell(match (row.online, row.host.response_ms) {
-                                (false, _) => "Offline".to_owned(),
+                                (false, _) => tr!("scanner.offline").to_owned(),
                                 (true, Some(ms)) => format!("{ms} ms"),
                                 (true, None) => "–".to_owned(),
                             })
@@ -786,7 +802,7 @@ impl MainView {
                 Button::new(id)
                     .small()
                     .label(label)
-                    .tooltip(format!("{} {address} in the console", tool.name()))
+                    .tooltip(tr!("scanner.in-the-console", tool = tool.name(), address))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_in_console(tool, address, window, cx);
                     }))
@@ -800,18 +816,26 @@ impl MainView {
                         .child(title),
                 )
                 .child(div().flex_1())
-                .child(console("scanner-ping", "Ping", Tool::Ping))
-                .child(console("scanner-tracert", "Trace route", Tool::Tracert))
-                .child(console("scanner-nslookup", "Look up", Tool::Nslookup))
+                .child(console("scanner-ping", tr!("common.ping"), Tool::Ping))
+                .child(console(
+                    "scanner-tracert",
+                    tr!("scanner.trace-route"),
+                    Tool::Tracert,
+                ))
+                .child(console(
+                    "scanner-nslookup",
+                    tr!("scanner.look-up"),
+                    Tool::Nslookup,
+                ))
                 .child(
                     Button::new("scanner-wake")
                         .small()
-                        .label("Wake up")
+                        .label(tr!("scanner.wake-up"))
                         .disabled(row.host.mac.is_none())
                         .tooltip(if row.host.mac.is_some() {
-                            "Send Wake-on-LAN to its MAC address"
+                            tr!("scanner.send-wake-on-lan-to")
                         } else {
-                            "Wake-on-LAN needs the MAC address, which hosts behind a router do not show"
+                            tr!("scanner.wake-on-lan-needs-the")
                         })
                         .on_click(cx.listener(move |this, _, _, cx| this.wake(address, cx))),
                 )
@@ -819,9 +843,9 @@ impl MainView {
                     Button::new("scanner-favorite")
                         .small()
                         .label(if row.favorite {
-                            "Remove favorite"
+                            tr!("scanner.remove-favorite")
                         } else {
-                            "Mark as favorite"
+                            tr!("scanner.mark-as-favorite")
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.toggle_favorite(address, cx);
@@ -831,7 +855,7 @@ impl MainView {
                     Button::new("scanner-copy-address")
                         .small()
                         .icon(IconName::Copy)
-                        .tooltip("Copy the address")
+                        .tooltip(tr!("scanner.copy-the-address"))
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(address.to_string()));
                         }),
@@ -870,8 +894,8 @@ impl MainView {
             );
         if let Some((free, count)) = scanner.free() {
             list = list.child(div().font_weight(FontWeight::SEMIBOLD).child(match count {
-                1 => "1 free address".to_owned(),
-                count => format!("{count} free addresses"),
+                1 => tr!("scanner.1-free-address").to_owned(),
+                count => tr!("scanner.count-free-addresses", count),
             }));
             for range in free {
                 let size = range.len();
@@ -888,9 +912,9 @@ impl MainView {
                             div()
                                 .text_color(theme.muted_foreground)
                                 .child(if size == 1 {
-                                    "1 address".to_owned()
+                                    tr!("scanner.1-address").to_owned()
                                 } else {
-                                    format!("{size} addresses")
+                                    tr!("scanner.count-addresses", size)
                                 }),
                         ),
                 );
@@ -929,14 +953,14 @@ impl MainView {
                     .small()
                     .icon(IconName::Download)
                     .label(if loaded {
-                        "Update vendor list"
+                        tr!("scanner.update-vendor-list")
                     } else {
-                        "Load vendor list"
+                        tr!("scanner.load-vendor-list")
                     })
                     .disabled(scanner.is_downloading())
-                    .tooltip(format!(
-                        "Downloads the list of the IEEE from {}",
-                        netmorph_core::oui::VENDOR_LIST_URL
+                    .tooltip(tr!(
+                        "scanner.downloads-the-list-of-the",
+                        vendor_list_url = netmorph_core::oui::VENDOR_LIST_URL
                     ))
                     .on_click(cx.listener(|this, _, _, cx| this.download_vendors(cx))),
             )

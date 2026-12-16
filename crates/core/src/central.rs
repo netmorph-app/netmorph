@@ -13,6 +13,8 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 use crate::profile::{ItemId, Profile, ProfileDocument, ProfileGroup, ValidationError};
 
 /// The groups and profiles of the central file.
@@ -30,11 +32,10 @@ pub struct ReadOnly {
 
 impl fmt::Display for ReadOnly {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "'{}' is provided centrally and cannot be changed on this computer",
-            self.name
-        )
+        f.write_str(&tr!(
+            "central.is-provided-centrally-and-cannot",
+            name = self.name
+        ))
     }
 }
 

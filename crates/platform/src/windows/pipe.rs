@@ -14,6 +14,7 @@ use std::io;
 use std::os::windows::io::{AsRawHandle as _, IntoRawHandle as _};
 use std::time::{Duration, Instant};
 
+use netmorph_i18n::tr;
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::message::Caller;
 use tokio::net::windows::named_pipe::{NamedPipeClient, NamedPipeServer, PipeMode, ServerOptions};
@@ -84,7 +85,7 @@ impl PipeListener {
             if error.raw_os_error() == Some(ERROR_ACCESS_DENIED.0.cast_signed()) {
                 io::Error::new(
                     io::ErrorKind::AlreadyExists,
-                    format!("the pipe {name} already exists"),
+                    tr!("pipe.the-pipe-already-exists", name),
                 )
             } else {
                 error
@@ -160,7 +161,7 @@ pub fn identify_client(pipe: &NamedPipeServer) -> io::Result<Caller> {
     if sid_string == ANONYMOUS_SID {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "anonymous client",
+            tr!("pipe.anonymous-client"),
         ));
     }
     let account = account_name(sid).unwrap_or_else(|_| sid_string.clone());
@@ -395,7 +396,7 @@ mod tests {
 
     async fn serve_one(mut listener: PipeListener) {
         let mut pipe = listener.accept().await.unwrap();
-        let caller = connection::accept(&mut pipe, identify_client)
+        let (caller, _) = connection::accept(&mut pipe, identify_client)
             .await
             .unwrap();
         connection::serve(&mut pipe, &Info(caller)).await.unwrap();

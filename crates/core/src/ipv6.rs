@@ -17,6 +17,7 @@
 use std::fmt;
 use std::net::Ipv6Addr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -40,8 +41,8 @@ pub enum Mode {
 impl fmt::Display for Mode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Automatic => "automatic",
-            Self::Static => "static",
+            Self::Automatic => tr!("common.automatic-lower"),
+            Self::Static => tr!("common.static"),
         })
     }
 }
@@ -116,7 +117,11 @@ impl Gateway {
 impl fmt::Display for Gateway {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.metric {
-            Some(metric) => write!(f, "{} (metric {metric})", self.address),
+            Some(metric) => f.write_str(&tr!(
+                "common.address-with-metric",
+                address = self.address,
+                metric
+            )),
             None => write!(f, "{}", self.address),
         }
     }
@@ -171,7 +176,7 @@ impl Ipv6Setting {
             (Mode::Static, [first, ..]) => first.to_string(),
             (mode, _) => mode.to_string(),
         };
-        format!("IPv6 {addresses}, DNS {dns}")
+        tr!("ipv6.ipv6-dns", addresses, dns)
     }
 
     /// Errors and warnings of the setting.
@@ -188,72 +193,81 @@ impl Ipv6Setting {
 
     fn check_addresses(&self, issues: &mut Vec<SettingIssue>) {
         match self.address_mode {
-            Mode::Automatic if !self.addresses.is_empty() => issues.push(SettingIssue::error(
-                "addresses are only allowed with static addresses",
-            )),
-            Mode::Static if self.addresses.is_empty() => issues.push(SettingIssue::error(
-                "static addresses need at least one address",
-            )),
+            Mode::Automatic if !self.addresses.is_empty() => issues.push(SettingIssue::error(tr!(
+                "common.addresses-are-only-allowed-with"
+            ))),
+            Mode::Static if self.addresses.is_empty() => issues.push(SettingIssue::error(tr!(
+                "common.static-addresses-need-at-least"
+            ))),
             Mode::Automatic | Mode::Static => {}
         }
         for entry in &self.addresses {
             let address = entry.address;
             if !(1..=MAX_PREFIX_LENGTH).contains(&entry.prefix_length) {
-                issues.push(SettingIssue::error(format!(
-                    "{entry}: the prefix length must be 1 to {MAX_PREFIX_LENGTH}"
+                issues.push(SettingIssue::error(tr!(
+                    "ipv6.the-prefix-length-must-be",
+                    entry,
+                    max_prefix_length = MAX_PREFIX_LENGTH
                 )));
             } else if !is_host_address(address) {
-                issues.push(SettingIssue::error(format!(
-                    "{address} cannot be the address of an adapter"
+                issues.push(SettingIssue::error(tr!(
+                    "common.cannot-be-the-address-of",
+                    address
                 )));
             } else if entry.prefix_length <= 126 && !entry.contains_host_bits() {
-                issues.push(SettingIssue::error(format!(
-                    "{entry} is the subnet-router anycast address of its network"
+                issues.push(SettingIssue::error(tr!(
+                    "ipv6.is-the-subnet-router-anycast",
+                    entry
                 )));
             }
         }
         check_duplicates(
             self.addresses.iter().map(|entry| entry.address),
-            "address",
+            tr!("common.address-lower"),
             issues,
         );
     }
 
     fn check_gateways(&self, issues: &mut Vec<SettingIssue>) {
         if self.address_mode == Mode::Automatic && !self.gateways.is_empty() {
-            issues.push(SettingIssue::error(
-                "gateways are only allowed with static addresses",
-            ));
+            issues.push(SettingIssue::error(tr!(
+                "common.gateways-are-only-allowed-with"
+            )));
         }
         for gateway in &self.gateways {
             let address = gateway.address;
             if !is_host_address(address) {
-                issues.push(SettingIssue::error(format!(
-                    "{address} cannot be a gateway"
+                issues.push(SettingIssue::error(tr!(
+                    "common.cannot-be-a-gateway",
+                    address
                 )));
             } else if self.addresses.iter().any(|entry| entry.address == address) {
-                issues.push(SettingIssue::warning(format!(
-                    "gateway {address} is an address of the adapter itself"
+                issues.push(SettingIssue::warning(tr!(
+                    "common.gateway-is-an-address-of",
+                    address
                 )));
             } else if self.address_mode == Mode::Static
                 && !address.is_unicast_link_local()
                 && !self.addresses.iter().any(|entry| entry.contains(address))
             {
-                issues.push(SettingIssue::warning(format!(
-                    "gateway {address} is neither link-local nor in the networks of the addresses"
+                issues.push(SettingIssue::warning(tr!(
+                    "ipv6.gateway-is-neither-link-local",
+                    address
                 )));
             }
             if let Some(metric) = gateway.metric
                 && !(1..=MAX_GATEWAY_METRIC).contains(&metric)
             {
-                issues.push(SettingIssue::error(format!(
-                    "gateway {address}: the metric must be 1 to {MAX_GATEWAY_METRIC}"
+                issues.push(SettingIssue::error(tr!(
+                    "common.gateway-the-metric-must-be",
+                    address,
+                    max_gateway_metric = MAX_GATEWAY_METRIC
                 )));
             }
         }
         check_duplicates(
             self.gateways.iter().map(|gateway| gateway.address),
-            "gateway",
+            tr!("common.gateway-lower"),
             issues,
         );
     }
@@ -261,21 +275,26 @@ impl Ipv6Setting {
     fn check_dns(&self, issues: &mut Vec<SettingIssue>) {
         match self.dns_mode {
             Mode::Automatic if !self.dns_servers.is_empty() => issues.push(SettingIssue::error(
-                "DNS servers are only allowed with static DNS",
+                tr!("common.dns-servers-are-only-allowed"),
             )),
-            Mode::Static if self.dns_servers.is_empty() => issues.push(SettingIssue::error(
-                "static DNS needs at least one DNS server",
-            )),
+            Mode::Static if self.dns_servers.is_empty() => {
+                issues.push(SettingIssue::error(tr!("common.static-dns-needs-at-least")))
+            }
             Mode::Automatic | Mode::Static => {}
         }
         for &server in &self.dns_servers {
             if !is_server_address(server) {
-                issues.push(SettingIssue::error(format!(
-                    "{server} cannot be a DNS server"
+                issues.push(SettingIssue::error(tr!(
+                    "common.cannot-be-a-dns-server",
+                    server
                 )));
             }
         }
-        check_duplicates(self.dns_servers.iter().copied(), "DNS server", issues);
+        check_duplicates(
+            self.dns_servers.iter().copied(),
+            tr!("common.dns-server"),
+            issues,
+        );
     }
 
     /// The setting that describes the state of an adapter, for "capture the
@@ -304,10 +323,7 @@ impl Ipv6Setting {
         let mut dropped = Vec::new();
         let mut setting = Self::default();
         if !state.dhcp && !state.router_discovery && state.addresses.is_empty() {
-            return Err(
-                "DHCPv6 and router discovery are off, but the adapter has no static address"
-                    .to_owned(),
-            );
+            return Err(tr!("ipv6.dhcpv6-and-router-discovery-are").to_owned());
         }
         let automatic = state.dhcp && state.router_discovery;
         if automatic || state.addresses.is_empty() {
@@ -315,20 +331,25 @@ impl Ipv6Setting {
                 .addresses
                 .iter()
                 .map(ToString::to_string)
-                .chain(state.gateways.iter().map(|g| format!("gateway {g}")))
+                .chain(
+                    state
+                        .gateways
+                        .iter()
+                        .map(|g| tr!("common.gateway-with-address", g)),
+                )
                 .collect();
             if !entries.is_empty() {
-                dropped.push(format!(
-                    "static entries next to automatic configuration left out: {}",
-                    entries.join(", ")
+                dropped.push(tr!(
+                    "ipv6.static-entries-next-to-automatic",
+                    entries = entries.join(", ")
                 ));
             }
             for (on, name) in [
                 (state.dhcp, "DHCPv6"),
-                (state.router_discovery, "router discovery"),
+                (state.router_discovery, tr!("ipv6.router-discovery")),
             ] {
                 if !on {
-                    dropped.push(format!("{name} is off, an activation switches it on"));
+                    dropped.push(tr!("ipv6.is-off-an-activation-switches", name));
                 }
             }
         } else {
@@ -338,18 +359,16 @@ impl Ipv6Setting {
             setting.gateways = captured_gateways(&state.gateways, &mut dropped);
             for (on, name) in [
                 (state.dhcp, "DHCPv6"),
-                (state.router_discovery, "router discovery"),
+                (state.router_discovery, tr!("ipv6.router-discovery")),
             ] {
                 if on {
-                    dropped.push(format!(
-                        "{name} is on next to static addresses, an activation switches it off"
-                    ));
+                    dropped.push(tr!("ipv6.is-on-next-to-static", name));
                 }
             }
         }
         setting.dns_servers = captured_servers(
             &state.dns_servers,
-            "DNS server",
+            tr!("common.dns-server"),
             is_server_address,
             &mut dropped,
         );
@@ -400,14 +419,17 @@ fn captured_gateways(gateways: &[Gateway], dropped: &mut Vec<String>) -> Vec<Gat
     for gateway in gateways {
         let address = gateway.address;
         if !is_host_address(address) {
-            dropped.push(format!("invalid gateway {address} left out"));
+            dropped.push(tr!("common.invalid-gateway-left-out", address));
         } else if captured.iter().any(|known| known.address == address) {
-            dropped.push(format!("second gateway {gateway} left out"));
+            dropped.push(tr!("common.second-gateway-left-out", gateway));
         } else if let Some(metric) = gateway.metric
             && metric > MAX_GATEWAY_METRIC
         {
-            dropped.push(format!(
-                "gateway {address}: metric {metric} is above {MAX_GATEWAY_METRIC}, captured as automatic"
+            dropped.push(tr!(
+                "common.gateway-metric-is-above-captured",
+                address,
+                metric,
+                max_gateway_metric = MAX_GATEWAY_METRIC
             ));
             captured.push(Gateway::new(address));
         } else {
@@ -505,37 +527,48 @@ impl Ipv6Changes {
     /// `DHCPv6 off; router discovery off; added fd00::10/64`.
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
-        let switch = |on: bool| if on { "on" } else { "off" };
+        let switch = |on: bool| {
+            if on {
+                tr!("common.on-lower")
+            } else {
+                tr!("common.off-lower")
+            }
+        };
         if let Some(dhcp) = self.dhcp {
             parts.push(format!("DHCPv6 {}", switch(dhcp)));
         }
         if let Some(router_discovery) = self.router_discovery {
-            parts.push(format!("router discovery {}", switch(router_discovery)));
+            parts.push(tr!(
+                "ipv6.router-discovery-state",
+                state = switch(router_discovery)
+            ));
         }
         let removed = list(
-            self.remove_addresses
-                .iter()
-                .map(ToString::to_string)
-                .chain(self.remove_gateways.iter().map(|g| format!("gateway {g}"))),
+            self.remove_addresses.iter().map(ToString::to_string).chain(
+                self.remove_gateways
+                    .iter()
+                    .map(|g| tr!("common.gateway-with-address", g)),
+            ),
         );
         if !removed.is_empty() {
-            parts.push(format!("removed {removed}"));
+            parts.push(tr!("common.removed", removed));
         }
         let added = list(
-            self.add_addresses
-                .iter()
-                .map(ToString::to_string)
-                .chain(self.add_gateways.iter().map(|g| format!("gateway {g}"))),
+            self.add_addresses.iter().map(ToString::to_string).chain(
+                self.add_gateways
+                    .iter()
+                    .map(|g| tr!("common.gateway-with-address", g)),
+            ),
         );
         if !added.is_empty() {
-            parts.push(format!("added {added}"));
+            parts.push(tr!("common.added", added));
         }
         if let Some(servers) = &self.dns_servers {
             parts.push(match servers.as_slice() {
-                [] => "DNS servers automatic".to_owned(),
-                servers => format!(
-                    "DNS servers {}",
-                    list(servers.iter().map(ToString::to_string))
+                [] => tr!("ipv6.dns-servers-automatic").to_owned(),
+                servers => tr!(
+                    "common.dns-servers",
+                    servers = list(servers.iter().map(ToString::to_string))
                 ),
             });
         }
@@ -567,7 +600,7 @@ pub fn apply(setting: &Ipv6Setting, interface: &impl Ipv6Interface) -> StepOutco
     let state = match interface.read() {
         Ok(state) => state,
         Err(error) => {
-            return StepOutcome::failed(format!("cannot read the IPv6 configuration: {error}"));
+            return StepOutcome::failed(tr!("common.cannot-read-the-ipv6-configuration", error));
         }
     };
     let changes = Ipv6Changes::between(&state, setting);
@@ -578,7 +611,7 @@ pub fn apply(setting: &Ipv6Setting, interface: &impl Ipv6Interface) -> StepOutco
         };
     }
     if let Err(error) = interface.write(&changes) {
-        return StepOutcome::failed(format!("changing the IPv6 configuration failed: {error}"));
+        return StepOutcome::failed(tr!("ipv6.changing-the-ipv6-configuration-failed", error));
     }
     let summary = changes.summary();
     if warnings.is_empty() {

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -18,11 +18,13 @@ use gpui_kit::{
     Window, div, px,
 };
 use netmorph_core::administration::{Category, Protection};
+use netmorph_i18n::tr;
 use netmorph_protocol::message::AdministrationState;
-use netmorph_ui::{ADMINISTRATION_HINT, LOCKED_PROFILES_HINT, protection_hint};
+use netmorph_ui::{administration_hint, locked_profiles_hint, protection_hint};
 
 use super::MainView;
 use crate::gui::service::Job;
+use crate::gui::text_input::text_input;
 
 /// Time between two readings of the state while the mode is unlocked: the
 /// service locks it by itself, and the command line can.
@@ -36,6 +38,16 @@ pub(super) struct PasswordInputs {
     /// Headline of the dialog the fields were made ready for and whether
     /// the service checked the password then.
     shown: Option<(&'static str, bool)>,
+}
+
+impl PasswordInputs {
+    /// The fields with their placeholders.
+    pub(super) fn placeholders(&self) -> [(&Entity<InputState>, &'static str); 2] {
+        [
+            (&self.password, tr!("common.password")),
+            (&self.repeated, tr!("common.repeat-the-password")),
+        ]
+    }
 }
 
 pub(super) fn inputs(
@@ -57,8 +69,8 @@ pub(super) fn inputs(
         input
     };
     let inputs = PasswordInputs {
-        password: field("Password"),
-        repeated: field("Repeat the password"),
+        password: field(tr!("common.password")),
+        repeated: field(tr!("common.repeat-the-password")),
         shown: None,
     };
     (inputs, subscriptions)
@@ -179,10 +191,10 @@ impl MainView {
                                 .child(dialog.title()),
                         )
                         .child(dialog.text().to_owned())
-                        .child(Input::new(&self.password_inputs.password).disabled(checking))
+                        .child(text_input(&self.password_inputs.password).disabled(checking))
                         .children(
                             dialog.asks_twice().then(|| {
-                                Input::new(&self.password_inputs.repeated).disabled(checking)
+                                text_input(&self.password_inputs.repeated).disabled(checking)
                             }),
                         )
                         .children(dialog.error().map(|error| {
@@ -209,7 +221,7 @@ impl MainView {
                                 .child(
                                     Button::new("password-cancel")
                                         .ghost()
-                                        .label("Cancel")
+                                        .label(tr!("common.cancel"))
                                         .disabled(checking)
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.cancel_password(cx)),
@@ -251,7 +263,7 @@ impl MainView {
                 .gap_3()
                 .items_center()
                 .child(gpui_kit::component::Icon::new(IconName::Lock))
-                .child("The settings need the administrator password.")
+                .child(tr!("administration.the-settings-need-the-administrator"))
                 .child(self.unlock_button("unlock-settings", cx))
                 .into_any_element()
         })
@@ -260,7 +272,7 @@ impl MainView {
     fn unlock_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
         Button::new(id)
             .outline()
-            .label("Unlock…")
+            .label(tr!("administration.unlock-dialog"))
             .disabled(self.state.waits_for_answer())
             .on_click(cx.listener(|this, _, _, cx| {
                 this.state.request_unlock();
@@ -279,7 +291,7 @@ impl MainView {
                 .into_any_element()
         };
         let mode = self.state.administration();
-        let mut parts = vec![hint(ADMINISTRATION_HINT)];
+        let mut parts = vec![hint(administration_hint())];
         parts.extend(mode.note().map(|note| {
             div()
                 .text_sm()
@@ -288,7 +300,7 @@ impl MainView {
                 .into_any_element()
         }));
         if !self.state.service_connected() {
-            parts.push(hint("The netmorph service is not connected."));
+            parts.push(hint(tr!("administration.the-netmorph-service-is-not")));
             return parts;
         }
         let Some(state) = mode.state() else {
@@ -306,21 +318,25 @@ impl MainView {
                 }))
         };
         let buttons = match state {
-            AdministrationState::Off => vec![new_password("set-password", "Set password…", cx)],
+            AdministrationState::Off => vec![new_password(
+                "set-password",
+                tr!("administration.set-password-dialog"),
+                cx,
+            )],
             AdministrationState::Locked => vec![self.unlock_button("unlock-administration", cx)],
             AdministrationState::Unlocked => vec![
                 Button::new("lock-now")
                     .outline()
-                    .label("Lock")
+                    .label(tr!("administration.lock"))
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.lock_administration();
                         this.flush(cx);
                     })),
-                new_password("change-password", "Change password…", cx),
+                new_password("change-password", tr!("administration.change-password"), cx),
                 Button::new("remove-password")
                     .outline()
-                    .label("Remove password…")
+                    .label(tr!("administration.remove-password"))
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.request_remove_password();
@@ -352,7 +368,7 @@ impl MainView {
                 .child(text)
                 .into_any_element()
         };
-        parts.push(title("The password is needed for"));
+        parts.push(title(tr!("administration.the-password-is-needed-for")));
         for protection in Protection::ALL {
             parts.push(row(
                 protection.label(),
@@ -366,7 +382,7 @@ impl MainView {
             ));
             parts.push(hint(protection_hint(protection)));
         }
-        parts.push(title("Restricted settings in profiles"));
+        parts.push(title(tr!("administration.restricted-settings-in-profiles")));
         for category in Category::ALL {
             parts.push(row(
                 category.label(),
@@ -379,11 +395,9 @@ impl MainView {
                     })),
             ));
         }
-        parts.push(hint(
-            "The profiles can be activated; changes of these settings need the password.",
-        ));
-        parts.push(title("Locked profiles"));
-        parts.push(hint(LOCKED_PROFILES_HINT));
+        parts.push(hint(tr!("administration.the-profiles-can-be-activated")));
+        parts.push(title(tr!("common.locked-profiles")));
+        parts.push(hint(locked_profiles_hint()));
         parts
     }
 }

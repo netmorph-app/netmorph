@@ -20,6 +20,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
+use netmorph_i18n::tr;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -83,6 +84,18 @@ impl StepStatus {
             })
             .max_by_key(|status| status.severity())
             .unwrap_or(Self::Succeeded)
+    }
+
+    /// Word for the user. [`fmt::Display`] gives the name in log fields,
+    /// which is the same in every language.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Succeeded => tr!("activation.status-succeeded"),
+            Self::Skipped => tr!("activation.status-skipped"),
+            Self::Warning => tr!("activation.status-warning"),
+            Self::Failed => tr!("activation.status-failed"),
+            Self::Canceled => tr!("activation.status-canceled"),
+        }
     }
 }
 
@@ -376,7 +389,7 @@ where
             outcome = StepOutcome::failed(
                 outcome
                     .message
-                    .unwrap_or_else(|| "the step reported itself as canceled".to_owned()),
+                    .unwrap_or_else(|| tr!("activation.the-step-reported-itself-as").to_owned()),
             );
         }
         let result = StepResult {

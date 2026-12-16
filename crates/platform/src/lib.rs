@@ -29,9 +29,11 @@
 //! [`capture`] reads the state for capturing it as settings,
 //! [`password_prompt`] asks for a password in the console,
 //! [`data_protection`] encrypts the files of the service, [`policy`] reads
-//! what an administrator set for the computer. [`client`] is the platform
-//! neutral way for the app and the command line to reach the service. The modules the service itself needs (pipe server, service
-//! control manager, security) exist only under Windows.
+//! what an administrator set for the computer, [`language`] chooses the
+//! language of the texts. [`client`] is the platform neutral way for the app
+//! and the command line to reach the service. The modules the service itself
+//! needs (pipe server, service control manager, security) exist only under
+//! Windows.
 
 use std::io;
 use std::path::PathBuf;
@@ -56,6 +58,7 @@ pub mod hosts;
 pub mod interface_metric;
 pub mod ipv4;
 pub mod ipv6;
+pub mod language;
 pub mod mac_address;
 pub mod netbios;
 pub mod network_category;

@@ -39,6 +39,9 @@ if (Get-Service netmorph -ErrorAction Ignore) { throw 'The service netmorph is i
 if (Test-Path $dataDir) { throw "$dataDir exists. The test would delete it; run it on a machine without netmorph." }
 New-Item -ItemType Directory -Force $logDir | Out-Null
 
+# The checks read the output of the command line.
+$env:NETMORPH_LANGUAGE = 'en'
+
 $failures = [Collections.Generic.List[string]]::new()
 $checks = 0
 function Assert-That([bool] $condition, [string] $description) {

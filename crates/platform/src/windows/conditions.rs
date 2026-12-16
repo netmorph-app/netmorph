@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use netmorph_core::adapter::MacAddress;
 use netmorph_core::condition::{LocalTime, TimeOfDay, Weekday};
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{ERROR_MORE_DATA, NO_ERROR};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetIpNetEntry2, IF_TYPE_PPP, IP_ADAPTER_ADDRESSES_LH, MIB_IPNET_ROW2, ResolveIpNetEntry2,
@@ -170,7 +171,7 @@ pub(crate) fn user_name() -> io::Result<String> {
         let error = io::Error::last_os_error();
         return Err(
             if error.raw_os_error() == Some(ERROR_MORE_DATA.0.cast_signed()) {
-                io::Error::other("the name of the user is too long")
+                io::Error::other(tr!("conditions.the-name-of-the-user"))
             } else {
                 error
             },
