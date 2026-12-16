@@ -21,14 +21,21 @@ pub const DISABLE_UPDATES: &str = "DisableUpdates";
 /// Name of the policy with the folder the updates come from.
 pub const UPDATE_FOLDER: &str = "UpdateFolder";
 
+/// Name of the policy with a public key for the setups in that folder.
+pub const UPDATE_KEY: &str = "UpdateKey";
+
 /// Where updates come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateOrigin {
     /// The releases of netmorph on GitHub, without a policy.
     Releases,
-    /// A folder with the setup and its checksum, on a share or the
-    /// computer.
-    Folder(PathBuf),
+    /// A folder with the files of a release.
+    Folder {
+        /// Path of the folder, on a share or the computer.
+        path: PathBuf,
+        /// Key the setups may be signed with besides those of netmorph.
+        key: Option<String>,
+    },
     /// Nowhere: netmorph neither looks for updates nor installs them.
     Off,
 }
@@ -38,9 +45,11 @@ pub fn update_origin() -> io::Result<UpdateOrigin> {
     if imp::policy::read_number(DISABLE_UPDATES)?.is_some_and(|value| value != 0) {
         return Ok(UpdateOrigin::Off);
     }
-    Ok(imp::policy::read_text(UPDATE_FOLDER)?
-        .and_then(|text| path(&text))
-        .map_or(UpdateOrigin::Releases, UpdateOrigin::Folder))
+    let Some(path) = imp::policy::read_text(UPDATE_FOLDER)?.and_then(|text| path(&text)) else {
+        return Ok(UpdateOrigin::Releases);
+    };
+    let key = imp::policy::read_text(UPDATE_KEY)?.filter(|key| !key.trim().is_empty());
+    Ok(UpdateOrigin::Folder { path, key })
 }
 
 /// The file with the central profiles, `None` if the policy is not set.

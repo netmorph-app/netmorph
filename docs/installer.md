@@ -82,17 +82,26 @@ The service looks for new versions and installs them with Setup. Users need no a
 ### Installation
 
 1. The app asks about unsaved changes and sends `installUpdate` with the version shown. The service refuses another version than the one it found last, a running activation and, if protected, a caller without the [administrator password](service.md#administration-mode).
-2. The service loads `netmorph-<version>-setup.exe` and the file with `.sha256` next to it, at most 100 MiB, and compares the SHA-256 checksum. The file names are built from the version.
+2. The service loads `netmorph-<version>-setup.exe`, at most 100 MiB, and the files with `.sha256` and `.sha256.sig` next to it. It checks the [signature](#signature) of the checksum file, then the SHA-256 checksum and the version in it. The file names are built from the version.
 3. It writes the setup to `updates` in the installation folder, which only administrators can change, and `pending.json` with the versions and the sessions the app runs in. Then it starts Setup silently as LocalSystem, with the log `updates\setup.log`.
 4. Setup stops the service, ends the app, replaces the programs and starts the new service.
 5. The new service reads `pending.json` once, logs the success and starts the app again in its sessions with the rights of each user: with the window for whoever asked in the app, otherwise with the tray icon only.
 
 If Setup gives up, the previous service starts again, reports the problem and brings the app back. A service outside `%ProgramFiles%` is not updated. Files: `update.rs` in `netmorph-core` (versions, checksum, `pending.json`), `updates.rs` in `netmorph-platform` (source) and `netmorph-service` (sequence).
 
-### Trust
+### Signature
 
-- The connection to GitHub is HTTPS, checked by Windows. The checksum comes from the same place as the setup: it finds damaged and half copied files, but protects against neither a taken over account on GitHub nor whoever can write the folder of the policy. The setup has no signature of its own to check.
+- The file with the checksum, which names the setup with its version, is signed with Ed25519 in the format of OpenSSH (`ssh-keygen -Y sign`, namespace `netmorph-release`, SHA-512). Without a valid signature the service does not start the setup, wherever it comes from.
+- The public keys are part of the program (`RELEASE_KEYS` in `crates/core/src/update.rs`): one in use and one as a reserve. The private keys are neither in the repository nor on GitHub; a release is signed by hand ([development.md](development.md#signing)). Whoever takes over the account on GitHub or can write the folder of the policy therefore cannot hand out a setup of their own.
+- For setups an administrator built, the policy `UpdateKey` names a further public key. It counts only for the folder of `UpdateFolder`.
+- The signature does not tell whether the code is good: whoever could change the source code or the build before the release was signed is not held back by it. An older version with its signature is not installed, because only higher versions than the installed one are.
 - The client names only a version. Address, folder and file names come from the program or from a policy that only administrators can set.
+
+A setup started by hand is not checked. `ssh-keygen` checks the files of a release; the file `signers` holds one line, `netmorph` and the public key (`netmorph ssh-ed25519 AAAA…`):
+
+```text
+ssh-keygen -Y verify -f signers -I netmorph -n netmorph-release -s netmorph-<version>-setup.exe.sha256.sig < netmorph-<version>-setup.exe.sha256
+```
 
 ## Uninstalling
 
@@ -143,7 +152,7 @@ Version from `[workspace.package]` of the root `Cargo.toml`, commit from `GITHUB
 
 ### Smoke test
 
-`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Then it exports the settings, changes them and installs with `/PROFILES`, `/SETTINGS` and `autostartall`, twice, sets the policy for central profiles and checks that a missing file and invalid settings are reported. Finally it updates through the service from a folder named by the policy, with a wrong checksum first, and switches updates off by the policy. It also checks that the policy templates have every text in both languages. Logs of Setup and uninstaller in `artifacts/installer/logs`.
+`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Then it exports the settings, changes them and installs with `/PROFILES`, `/SETTINGS` and `autostartall`, twice, sets the policy for central profiles and checks that a missing file and invalid settings are reported. Finally it updates through the service from a folder named by the policy, with a missing and a wrong signature and a wrong checksum first, and switches updates off by the policy. It also checks that the policy templates have every text in both languages. Logs of Setup and uninstaller in `artifacts/installer/logs`.
 
 The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` exists, because it deletes the data folder. On development computers, the data folder must therefore be backed up and the own service removed first. In the CI both scripts run in the job `windows-build` ([development.md](development.md#ci)).
 
@@ -153,9 +162,9 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 
 ## Limits
 
-- Not signed: SmartScreen warns when a downloaded setup file is started.
+- The setup has no Authenticode signature: SmartScreen warns when a downloaded setup file is started. The [signature](#signature) of the updates does not change that.
 - The autostart of a user belongs to the user; the [administration mode](service.md#administration-mode) locks it only in the app.
-- Updates through the service: the connection uses the proxy that Windows detects for the computer or that is set for WinHTTP, not the one of a user; where only the latter leads to the internet, the check fails. Versions are not signed ([trust](#trust)). Going back to an earlier version is possible only with Setup.
+- Updates through the service: the connection uses the proxy that Windows detects for the computer or that is set for WinHTTP, not the one of a user; where only the latter leads to the internet, the check fails. Going back to an earlier version is possible only with Setup.
 
 ## Not chosen
 
@@ -166,5 +175,7 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 | License texts with `cargo-about` | Misses license files that do not match its detection, for example of the `windows` crates and the icons, and replaces them with a standard text without the copyright notice |
 | Update that replaces only the changed programs | Setup already stops the service, closes the app and goes back if it cannot; a second way would need the same |
 | Setup in the data folder | The new service opens everything there exclusively to [secure it](service.md#data-folder), while Setup still runs |
+| Signing in the CI | The key would be a secret on GitHub, and whoever takes over the account could use it |
+| Crate `ssh-key` for the signature | Brings about 30 crates, among them ciphers and other signature methods, for one check. For a known key all but the last 64 bytes of a signature are fixed, so `signature.rs` compares them |
 | Update without being asked | It ends the app and can interrupt work; administrators of many computers have their software deployment |
 | Own message window for `WM_ENDSESSION` | GPUI already handles the message |

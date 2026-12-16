@@ -192,7 +192,8 @@ function Test-Deployment {
 }
 
 # Updates through the service from the folder of the policy. The folder holds the setup under test with the name
-# of a higher version, so the service reports after the update that this version is not the installed one.
+# of a higher version, so the service reports after the update that this version is not the installed one. It is
+# signed with a key made for the test, which the policy names.
 function Test-Update {
     Write-Host 'Update through the service'
     $files = Join-Path ([IO.Path]::GetTempPath()) "netmorph update $PID"
@@ -200,7 +201,18 @@ function Test-Update {
     $policyKey = 'HKLM:\SOFTWARE\Policies\netmorph'
     $cli = "$installDir\netmorph.exe"
     $name = 'netmorph-99.0.0-setup.exe'
+    $key = Join-Path $files 'test-key'
     $setupLog = Join-Path $installDir 'updates\setup.log'
+    $sshKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
+    if (-not (Test-Path $sshKeygen)) { $sshKeygen = (Get-Command ssh-keygen).Source }
+    $checksum = Join-Path $files "$name.sha256"
+    $writeChecksum = {
+        param([string] $hash)
+        Set-Content $checksum "$hash  $name"
+        Remove-Item "$checksum.sig" -ErrorAction Ignore
+        & $sshKeygen -q -Y sign -n netmorph-release -f $key $checksum 2>&1 | Out-Null
+        if (-not (Test-Path "$checksum.sig")) { throw 'ssh-keygen wrote no signature.' }
+    }
     $serviceId = { (Get-CimInstance Win32_Service -Filter "Name='netmorph'").ProcessId }
     try {
         $code = Invoke-Silently $Setup @() 'update-1.log'
@@ -212,15 +224,31 @@ function Test-Update {
         Assert-That (-not ($output -match 'is available')) 'an empty folder has no new version'
 
         Copy-Item $Setup (Join-Path $files $name)
-        Set-Content (Join-Path $files "$name.sha256") "$('0' * 64)  $name"
+        $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $files $name)).Hash.ToLowerInvariant()
+        & $sshKeygen -q -t ed25519 -N '' -C test -f $key
         $before = & $serviceId
+
+        Set-Content $checksum "$hash  $name"
+        $output = & $cli update check 2>&1
+        Assert-That (-not ($output -match 'is available')) 'a setup without signature is not offered'
+
+        & $writeChecksum $hash
+        $output = & $cli update install 2>&1
+        Assert-That ($LASTEXITCODE -ne 0) "a signature of an unknown key is refused (exit code $LASTEXITCODE)"
+        Assert-That ([bool]($output -match 'signature is not one of a trusted key')) 'the refusal names the signature'
+
+        Set-ItemProperty $policyKey UpdateKey (Get-Content "$key.pub" -Raw).Trim()
+        Add-Content $checksum ' '
+        $output = & $cli update install 2>&1
+        Assert-That ([bool]($output -match 'signature is not one of a trusted key')) 'a checksum changed after signing is refused'
+
+        & $writeChecksum ('0' * 64)
         $output = & $cli update install 2>&1
         Assert-That ($LASTEXITCODE -ne 0) "a wrong checksum is refused (exit code $LASTEXITCODE)"
         Assert-That ([bool]($output -match 'checksum does not match')) 'the refusal names the checksum'
-        Assert-That (-not (Test-Path $setupLog)) 'a wrong checksum starts no setup'
+        Assert-That (-not (Test-Path $setupLog)) 'no refused setup was started'
 
-        $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $files $name)).Hash.ToLowerInvariant()
-        Set-Content (Join-Path $files "$name.sha256") "$hash  $name"
+        & $writeChecksum $hash
         $output = & $cli update install 2>&1
         Assert-That ($LASTEXITCODE -eq 0) "the update starts (exit code $LASTEXITCODE): $($output -join ' / ')"
         $done = $false

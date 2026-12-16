@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
       <supportedOn ref="SUPPORTED_Netmorph_0_2" />
       <elements>
         <text id="UpdateFolder_Path" valueName="UpdateFolder" required="true" expandable="true" />
+        <text id="UpdateFolder_Key" valueName="UpdateKey" />
       </elements>
     </policy>
   </policies>

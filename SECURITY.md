@@ -23,6 +23,7 @@ The service runs as LocalSystem and takes messages from programs without adminis
 
 - rights beyond those of the caller through the named pipe, the profile file or the data folder of the service
 - programs or scripts that run with rights of the service
+- an update that the service installs without a valid signature
 - passwords in plain text in profiles, exports, logs or backups
 - changes by Setup or uninstalling that other users can exploit
 

@@ -4,10 +4,10 @@
 //! Updates of netmorph: versions, the files of a release and what the
 //! service keeps while Setup replaces it.
 //!
-//! A release consists of `netmorph-<version>-setup.exe` and the same name
-//! with `.sha256`, on GitHub as well as in a folder named by a policy. The
-//! name of a file is always built from the version, never taken from
-//! outside. Details in `docs/installer.md#updates-through-the-service`.
+//! A release consists of `netmorph-<version>-setup.exe`, the same name with
+//! `.sha256` for its checksum and `.sha256.sig` for the signature of the
+//! checksum, on GitHub as well as in a folder named by a policy. The name of
+//! a file is always built from the version, never taken from outside. Details in `docs/installer.md#updates-through-the-service`.
 
 use std::fmt::Write as _;
 use std::io;
@@ -19,6 +19,8 @@ use sha2::{Digest as _, Sha256};
 
 pub use semver::Version;
 
+use crate::signature::PublicKey;
+
 /// Repository of the releases on GitHub.
 pub const REPOSITORY: &str = "netmorph-app/netmorph";
 
@@ -28,6 +30,15 @@ pub const FOLDER_NAME: &str = "updates";
 
 /// Name of the file in [`FOLDER_NAME`] with the [`PendingUpdate`].
 pub const PENDING_FILE_NAME: &str = "pending.json";
+
+/// Keys a release may be signed with, as in the `.pub` files of OpenSSH. The
+/// second one is a reserve if the first is lost or stolen. The private keys
+/// are neither in the repository nor on GitHub, see
+/// `docs/development.md#signing`.
+pub const RELEASE_KEYS: [&str; 2] = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAsg86XmonkSIQi0GWGQ3z7pWEH2i+036SFiO2VNUKK6 netmorph release",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF9DIUKaQQCsgavqKn7CZ5qsFCHigPB3wvwbO6U6vIX+ netmorph release reserve",
+];
 
 /// The version of this program.
 pub fn current_version() -> Version {
@@ -44,6 +55,11 @@ pub fn checksum_name(version: &Version) -> String {
     format!("{}.sha256", setup_name(version))
 }
 
+/// Name of the file with the signature of the checksum.
+pub fn signature_name(version: &Version) -> String {
+    format!("{}.sig", checksum_name(version))
+}
+
 /// Address of the page of a release.
 pub fn release_page(version: &Version) -> String {
     format!("https://github.com/{REPOSITORY}/releases/tag/v{version}")
@@ -57,7 +73,7 @@ pub fn version_of_release_page(address: &str) -> Option<Version> {
 }
 
 /// The highest version among the files of a folder. A setup without its
-/// checksum does not count: it may still be copied.
+/// checksum or signature does not count: it may still be copied.
 pub fn newest_version<'a>(file_names: impl IntoIterator<Item = &'a str>) -> Option<Version> {
     let names: Vec<&str> = file_names.into_iter().collect();
     names
@@ -67,11 +83,38 @@ pub fn newest_version<'a>(file_names: impl IntoIterator<Item = &'a str>) -> Opti
                 .strip_prefix("netmorph-")?
                 .strip_suffix("-setup.exe")
                 .and_then(|text| Version::parse(text).ok())?;
-            names
-                .contains(&checksum_name(&version).as_str())
+            [checksum_name(&version), signature_name(&version)]
+                .iter()
+                .all(|name| names.contains(&name.as_str()))
                 .then_some(version)
         })
         .max()
+}
+
+/// Checks the signature of the file with the checksum: it has to be one of
+/// the [`RELEASE_KEYS`] or of `own_key`, which a policy names for setups an
+/// administrator built.
+pub fn check_signature(
+    checksum: &str,
+    signature: &str,
+    own_key: Option<&str>,
+) -> Result<(), String> {
+    let mut keys: Vec<PublicKey> = RELEASE_KEYS
+        .iter()
+        .filter_map(|key| PublicKey::parse(key))
+        .collect();
+    if let Some(key) = own_key {
+        let key = PublicKey::parse(key).ok_or_else(|| tr!("update.the-key-in-the-policy"))?;
+        keys.push(key);
+    }
+    if keys
+        .iter()
+        .any(|key| key.has_signed(checksum.as_bytes(), signature))
+    {
+        Ok(())
+    } else {
+        Err(tr!("update.the-signature-is-not-valid").to_owned())
+    }
 }
 
 /// Compares the content of the setup with the file written by `sha256sum`:
@@ -175,14 +218,18 @@ mod tests {
         let names = [
             "netmorph-0.9.0-setup.exe",
             "netmorph-0.9.0-setup.exe.sha256",
+            "netmorph-0.9.0-setup.exe.sha256.sig",
             "netmorph-0.10.0-beta.1-setup.exe",
             "netmorph-0.10.0-beta.1-setup.exe.sha256",
+            "netmorph-0.10.0-beta.1-setup.exe.sha256.sig",
             "netmorph-0.11.0-setup.exe",
+            "netmorph-0.12.0-setup.exe",
+            "netmorph-0.12.0-setup.exe.sha256",
             "netmorph-latest-setup.exe",
             "netmorph-latest-setup.exe.sha256",
             "profiles.json",
         ];
-        // 0.11.0 has no checksum yet.
+        // 0.11.0 has no checksum yet, 0.12.0 no signature.
         assert_eq!(newest_version(names), Some(version("0.10.0-beta.1")));
         assert_eq!(newest_version([]), None);
         assert!(version("0.10.0") > version("0.10.0-beta.1"));
@@ -213,6 +260,25 @@ mod tests {
         for text in ["", sum, "a b c"] {
             assert!(check(text.to_owned()).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_checksum_counts_only_with_a_signature_of_a_known_key() {
+        let checksum = "0123  netmorph-0.2.0-setup.exe\n";
+        let (key, signature) =
+            crate::signature::testing::sign(1, crate::signature::NAMESPACE, checksum.as_bytes());
+        assert!(check_signature(checksum, &signature, None).is_err());
+        assert_eq!(check_signature(checksum, &signature, Some(&key)), Ok(()));
+        assert!(check_signature("0124", &signature, Some(&key)).is_err());
+        assert!(check_signature(checksum, "", Some(&key)).is_err());
+        assert!(
+            RELEASE_KEYS
+                .iter()
+                .all(|key| PublicKey::parse(key).is_some())
+        );
+        // A key that cannot be read is told, not left out.
+        let error = check_signature(checksum, &signature, Some("no key")).unwrap_err();
+        assert!(error.contains("policy"), "{error}");
     }
 
     #[test]

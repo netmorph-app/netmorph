@@ -11,8 +11,8 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 
 ### Added
 
-- Updates through the service: netmorph looks for a new version once a day, tells about it and installs it on request, without administrator rights. "Updates" under "Settings" and command `netmorph update`. The daily check can be switched off; the administration mode protects the installation.
-- Policies "Switch off updates within netmorph" and "Folder with updates", setting `checkForUpdates` for the deployment.
+- Updates through the service: netmorph looks for a new version once a day, tells about it and installs it on request, without administrator rights. "Updates" under "Settings" and command `netmorph update`. Only setups signed with the release key are installed. The daily check can be switched off; the administration mode protects the installation.
+- Policies "Switch off updates within netmorph" and "Folder with updates", the latter with an optional key for own setups, setting `checkForUpdates` for the deployment.
 
 ### Changed
 
