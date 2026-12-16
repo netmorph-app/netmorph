@@ -430,6 +430,10 @@ pub(crate) mod policy {
     pub(crate) fn read_text(_name: &str) -> io::Result<Option<String>> {
         Err(super::unsupported("reading policies is not implemented"))
     }
+
+    pub(crate) fn read_number(_name: &str) -> io::Result<Option<u32>> {
+        Err(super::unsupported("reading policies is not implemented"))
+    }
 }
 
 pub(crate) mod driver {
@@ -602,6 +606,10 @@ pub(crate) mod http {
     ) -> io::Result<Vec<u8>> {
         Err(super::unsupported("downloads are not implemented"))
     }
+
+    pub(crate) fn redirection(_host: &str, _path: &str, _timeout: Duration) -> io::Result<String> {
+        Err(super::unsupported("downloads are not implemented"))
+    }
 }
 
 pub(crate) mod sessions {
@@ -610,6 +618,20 @@ pub(crate) mod sessions {
     pub(crate) fn signed_in_users() -> io::Result<Vec<String>> {
         Err(super::unsupported(
             "reading who is signed in is not implemented",
+        ))
+    }
+
+    pub(crate) fn running_in(_program: &str) -> io::Result<Vec<u32>> {
+        Err(super::unsupported("listing processes is not implemented"))
+    }
+
+    pub(crate) fn start_in(
+        _session: u32,
+        _program: &std::path::Path,
+        _arguments: &str,
+    ) -> io::Result<()> {
+        Err(super::unsupported(
+            "starting programs in a session is not implemented",
         ))
     }
 }

@@ -45,7 +45,7 @@ netmorph-service help         Help
 
 ## Checking the status
 
-`netmorph status`, without administrator rights. If the service is running, it shows version and protocol version, the own user as seen by the service, the [state of the profiles](#data-folder) and whether activation before sign-in and the [encryption of the profiles](profile-store.md#encryption) are switched on, with [central profiles](profile-store.md#central-profiles) also their file, number and last reading or the problem, exit code 0. Otherwise the reason goes to stderr, for a stopped service together with the start command, exit code 4 ([exit codes](command-line.md#exit-codes)). Possible states: [Without a running service](architecture.md#without-a-running-service). The user interface shows the same state as a notice in the main window.
+`netmorph status`, without administrator rights. If the service is running, it shows version and protocol version, the own user as seen by the service, the [state of the profiles](#data-folder) whether activation before sign-in, the [encryption of the profiles](profile-store.md#encryption) and the daily [check for a new version](installer.md#updates-through-the-service) are switched on, and a new version that was found, with [central profiles](profile-store.md#central-profiles) also their file, number and last reading or the problem, exit code 0. Otherwise the reason goes to stderr, for a stopped service together with the start command, exit code 4 ([exit codes](command-line.md#exit-codes)). Possible states: [Without a running service](architecture.md#without-a-running-service). The user interface shows the same state as a notice in the main window.
 
 ## Before sign-in
 
@@ -59,10 +59,10 @@ An administrator password protects parts of netmorph for all users of the comput
 |---|---|---|
 | Activate profiles | No activation from app, tray, command line or shortcut, nor by the automatic activation of the app | Service |
 | Edit profiles | No change of profiles and groups, no import | Service |
-| Program settings | No change of the [activation before sign-in](#before-sign-in) and of the [encryption of the profiles](profile-store.md#encryption) | Service |
+| Program settings | No change of the [activation before sign-in](#before-sign-in), of the [encryption of the profiles](profile-store.md#encryption) and of the daily check for a new version | Service |
 | Program settings | Area "Settings" and the main switch of the automatic activation locked | App |
 | Exit | "Exit" in the tray menu asks for the password | App |
-| Updates | None yet; kept for the updates within netmorph (R-46) | – |
+| Updates | No installation of a new version through the [service](installer.md#updates-through-the-service). Looking for one stays possible | Service |
 | Locked profile | Can be activated and moved, neither changed nor deleted | Service |
 | Restricted category | Settings of the category are neither added, changed nor removed, and new or imported profiles must not contain any. Activating, and deleting a whole profile, stay possible | Service |
 
@@ -117,7 +117,7 @@ If the service cannot secure the data folder, it writes no log; `netmorph status
 |---|---|
 | `profiles.json`, `backup\`, `statistics.json` | Profiles, backups and activation counters ([profile-store.md](profile-store.md)) |
 | `central.json` | Copy of the [central profiles](profile-store.md#central-profiles) |
-| `settings.json` | Computer settings ([Computer setting](automation.md#computer-setting)) |
+| `settings.json` | Computer settings: `automationBeforeSignIn` ([Computer setting](automation.md#computer-setting)), `checkForUpdates` ([check](installer.md#check)) |
 | `administration.json` | Hash of the administrator password and rules ([Administration mode](#administration-mode)) |
 | `routes.json` | Routes created by netmorph ([Removing only own routes](network.md#removing-only-own-routes)) |
 | `logs\` | [Log](#log) |
@@ -144,6 +144,7 @@ If the service cannot secure the folder or cannot read the profile file, it keep
 | Service exits with error 183 (`ERROR_ALREADY_EXISTS`) | Another process holds the pipe name. The service restarts after 5 s, 30 s and 60 s and runs as soon as the name is free. Find the process e.g. with Sysinternals `handle.exe -a netmorph`. |
 | `The pipe of the netmorph service belongs to another process.` | As above, the pipe does not belong to the service. |
 | `The netmorph service denied access.` | The caller is not signed in interactively, e.g. a scheduled task without a signed-in user. Run elevated. |
+| `Version … was not installed: …` | An [update through the service](installer.md#updates-through-the-service) failed; the previous version runs on. Reason in the message or in `updates\setup.log` in the installation folder. |
 | `The netmorph service uses protocol version …` | Service and program come from different versions. Reinstall. |
 
 Further hints in the log (`netmorph log --level warning`).

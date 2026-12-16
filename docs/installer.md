@@ -55,12 +55,44 @@ netmorph-0.1.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/MERGETASKS="
 
 ## Updating
 
-The new Setup is installed over the installed version. Setup stops the service with `netmorph-service stop`, closes a running app (interactively after a prompt, silently without one; unsaved changes in the editor are lost), replaces the programs, installs the service again and starts it. Data is kept. If Setup aborts before copying, it starts the previous service again. It does not restart the app. A service installed by hand from another folder is moved to `%ProgramFiles%`.
+The new Setup is installed over the installed version. Setup stops the service with `netmorph-service stop`, closes a running app (interactively after a prompt, silently without one; unsaved changes in the editor are lost), replaces the programs, installs the service again and starts it. Data is kept. If Setup aborts before copying, it starts the previous service again. It does not restart the app; an [update through the service](#updates-through-the-service) does. A service installed by hand from another folder is moved to `%ProgramFiles%`.
 
 ### Running app
 
 - Setup closes the app through the Restart Manager (`CloseApplications=force`) and checks only `netmorph-app.exe` (`CloseApplicationsFilter`). Shortly after an installation, system services (Cryptographic Services, Application Identity) still hold the new programs open; without the filter a silent update would abort with exit code 5.
+- The Restart Manager closes programs only in the session of Setup. Before copying, Setup therefore ends the app in all other sessions with `taskkill /F`: those of other users, and every one if the service or a software deployment runs Setup in session 0.
 - GPUI handles `WM_ENDSESSION` in its hidden window and ends the app without a prompt, at the end of the session as well as through the Restart Manager. The app removes its tray icon in doing so (`on_app_quit` in `Shell`); otherwise it would remain until the next mouse movement.
+
+## Updates through the service
+
+The service looks for new versions and installs them with Setup. Users need no administrator rights; nothing is loaded or installed before one of them asks for it.
+
+| Place | Use |
+|---|---|
+| App | Notification once per version, hint above the content with "Install", group "Updates" under [Settings](user-interface.md#settings-area) |
+| Command line | `netmorph update status\|check\|install\|daily-check` ([command-line.md](command-line.md#console-program)) |
+
+### Check
+
+- **Source:** the address `releases/latest` of the repository on GitHub, which redirects to the newest release; its tag holds the version. Drafts and prereleases do not count. The programming interface of GitHub is not used, because its limit per address would be reached by many computers behind one gateway. The policy `UpdateFolder` names a [folder](deployment.md#updates) instead.
+- **When:** once a day by the service, for the first time 2 minutes after its start, after a failure again after an hour; at any time with "Check now" or `netmorph update check`. The daily check is on by default and can be switched off for the computer (`checkForUpdates` in `settings.json`, [deployment.md](deployment.md#settings-file)).
+- GitHub sees the IP address of the computer and the name `netmorph` as user agent, nothing else.
+- Only a version higher than the installed one is offered. The result stays in the memory of the service; the app asks for it with the profiles and every hour.
+
+### Installation
+
+1. The app asks about unsaved changes and sends `installUpdate` with the version shown. The service refuses another version than the one it found last, a running activation and, if protected, a caller without the [administrator password](service.md#administration-mode).
+2. The service loads `netmorph-<version>-setup.exe` and the file with `.sha256` next to it, at most 100 MiB, and compares the SHA-256 checksum. The file names are built from the version.
+3. It writes the setup to `updates` in the installation folder, which only administrators can change, and `pending.json` with the versions and the sessions the app runs in. Then it starts Setup silently as LocalSystem, with the log `updates\setup.log`.
+4. Setup stops the service, ends the app, replaces the programs and starts the new service.
+5. The new service reads `pending.json` once, logs the success and starts the app again in its sessions with the rights of each user: with the window for whoever asked in the app, otherwise with the tray icon only.
+
+If Setup gives up, the previous service starts again, reports the problem and brings the app back. A service outside `%ProgramFiles%` is not updated. Files: `update.rs` in `netmorph-core` (versions, checksum, `pending.json`), `updates.rs` in `netmorph-platform` (source) and `netmorph-service` (sequence).
+
+### Trust
+
+- The connection to GitHub is HTTPS, checked by Windows. The checksum comes from the same place as the setup: it finds damaged and half copied files, but protects against neither a taken over account on GitHub nor whoever can write the folder of the policy. The setup has no signature of its own to check.
+- The client names only a version. Address, folder and file names come from the program or from a policy that only administrators can set.
 
 ## Uninstalling
 
@@ -111,7 +143,7 @@ Version from `[workspace.package]` of the root `Cargo.toml`, commit from `GITHUB
 
 ### Smoke test
 
-`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Then it exports the settings, changes them and installs with `/PROFILES`, `/SETTINGS` and `autostartall`, twice, sets the policy for central profiles and checks that a missing file and invalid settings are reported. It also checks that the policy templates have every text in both languages. Logs of Setup and uninstaller in `artifacts/installer/logs`.
+`.\scripts\Test-Installer.ps1`, with administrator rights: installs the most recently built Setup silently, checks service, command line, license texts, `PATH` and shortcut, installs again over it, uninstalls with and without `/REMOVEDATA` and checks each time what was removed and what remains. Then it exports the settings, changes them and installs with `/PROFILES`, `/SETTINGS` and `autostartall`, twice, sets the policy for central profiles and checks that a missing file and invalid settings are reported. Finally it updates through the service from a folder named by the policy, with a wrong checksum first, and switches updates off by the policy. It also checks that the policy templates have every text in both languages. Logs of Setup and uninstaller in `artifacts/installer/logs`.
 
 The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` exists, because it deletes the data folder. On development computers, the data folder must therefore be backed up and the own service removed first. In the CI both scripts run in the job `windows-build` ([development.md](development.md#ci)).
 
@@ -123,7 +155,7 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 
 - Not signed: SmartScreen warns when a downloaded setup file is started.
 - The autostart of a user belongs to the user; the [administration mode](service.md#administration-mode) locks it only in the app.
-- No update through the service (R-46).
+- Updates through the service: the connection uses the proxy that Windows detects for the computer or that is set for WinHTTP, not the one of a user; where only the latter leads to the internet, the check fails. Versions are not signed ([trust](#trust)). Going back to an earlier version is possible only with Setup.
 
 ## Not chosen
 
@@ -132,4 +164,7 @@ The test refuses to start if the service `netmorph` or `%ProgramData%\netmorph` 
 | MSI with WiX | From WiX 6 the binary packages fall under the EULA "Open Source Maintenance Fee" with fees for companies; WiX 5 has received no security updates since February 2026 |
 | Source code as an archive in Setup | Incomplete without the source code of the dependencies, with it a multiple of the Setup size |
 | License texts with `cargo-about` | Misses license files that do not match its detection, for example of the `windows` crates and the icons, and replaces them with a standard text without the copyright notice |
+| Update that replaces only the changed programs | Setup already stops the service, closes the app and goes back if it cannot; a second way would need the same |
+| Setup in the data folder | The new service opens everything there exclusively to [secure it](service.md#data-folder), while Setup still runs |
+| Update without being asked | It ends the app and can interrupt work; administrators of many computers have their software deployment |
 | Own message window for `WM_ENDSESSION` | GPUI already handles the message |

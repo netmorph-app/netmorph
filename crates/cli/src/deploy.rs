@@ -44,8 +44,9 @@ pub enum DeployAction {
     },
     /// Writes the settings the service keeps for this computer to a file
     /// for "netmorph deploy apply": the automatic activation before
-    /// sign-in, the encryption of the profile file and the administration
-    /// mode with the hash of the administrator password.
+    /// sign-in, the daily check for a new version, the encryption of the
+    /// profile file and the administration mode with the hash of the
+    /// administrator password.
     ExportSettings {
         /// File to write, `-` for stdout.
         file: PathBuf,

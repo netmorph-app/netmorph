@@ -21,6 +21,7 @@ use crate::automation::{self, SystemProbe};
 use crate::central::{self, PolicySource};
 use crate::handler::{ConnectionHandler, Shared};
 use crate::prelogon::PreLogon;
+use crate::updates;
 
 /// Most connections served at the same time. Further clients wait until one
 /// ends, and give up after the handshake timeout.
@@ -129,6 +130,13 @@ async fn run_logged(
         Arc::new(PolicySource),
         central::Timing::default(),
     ));
+    // Clients can connect now, so the app started again finds the service.
+    shared.updates().finish(logger);
+    let update_checks = tokio::spawn(updates::run(
+        Arc::clone(&shared),
+        stop.clone(),
+        updates::Timing::default(),
+    ));
     let result = serve(listener, Arc::clone(&shared), stop).await;
     if !shared.stop_activation(STOP_WAIT).await {
         logger.warning(
@@ -144,6 +152,7 @@ async fn run_logged(
     // when the pipe failed and nobody sent the stop signal.
     before_sign_in.abort();
     central_profiles.abort();
+    update_checks.abort();
     result
 }
 

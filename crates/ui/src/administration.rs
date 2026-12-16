@@ -38,7 +38,7 @@ pub fn protection_hint(protection: Protection) -> &'static str {
         Protection::EditProfiles => tr!("administration.adding-changing-moving-importing-and"),
         Protection::Settings => tr!("administration.this-area-and-the-switch"),
         Protection::Updates => {
-            tr!("administration.kept-for-the-updates-within")
+            tr!("administration.installing-a-new-version-within")
         }
     }
 }

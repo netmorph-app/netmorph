@@ -13,6 +13,7 @@ Silent installation with prepared profiles and settings, central profiles from o
 | The same profiles everywhere, read-only | Policy [`CentralProfiles`](#policies) | Yes, by replacing the file |
 | Administrator password, activation before sign-in, encryption | `/SETTINGS` of Setup | Yes, by applying a new file |
 | App with the tray icon for every user | Task `autostartall` of Setup | With Setup |
+| Versions an administrator chose, or no updates by users | Policies [`UpdateFolder` and `DisableUpdates`](#updates) | Yes |
 
 All of them can be combined.
 
@@ -39,6 +40,7 @@ JSON, read strictly: an unknown property or a wrong value is an error and change
 {
   "netmorph": "settings",
   "automationBeforeSignIn": true,
+  "checkForUpdates": false,
   "encryptProfiles": true,
   "administration": {
     "passwordHash": "$argon2id$v=19$…",
@@ -51,6 +53,7 @@ JSON, read strictly: an unknown property or a wrong value is an error and change
 |---|---|
 | `netmorph` | Always `settings` |
 | `automationBeforeSignIn` | [Activation before sign-in](service.md#before-sign-in) |
+| `checkForUpdates` | Daily [check for a new version](installer.md#check). `false` switches off only the check by itself, the policy [`DisableUpdates`](#updates) the updates as a whole |
 | `encryptProfiles` | [Encryption of the profile file](profile-store.md#encryption) |
 | `administration` | Hash of the administrator password and rules as in `administration.json` ([service.md](service.md#file)). Replaces password and rules of the computer. `lockedProfiles` that the computer does not have are left out. Without a password on the reference computer the property is missing |
 
@@ -97,6 +100,24 @@ The service reads the file named by the policy and shows its profiles behind tho
 - Replace the file as a whole, for example by renaming a finished copy. A half written file is refused, and the profiles read before stay.
 - **Whoever can write the file decides what runs on the computers:** profiles can contain scripts and programs that run in the session of the user who activates them, and settings that the service applies with system rights. This applies to a path on the computer as well; a folder that users can write to does not fit.
 
+## Updates
+
+By default the service looks for a new version on GitHub once a day, and every user may install it through the service without administrator rights ([installer.md](installer.md#updates-through-the-service)). For managed computers:
+
+| Goal | Way |
+|---|---|
+| New versions only through the software deployment | Policy `DisableUpdates`: no check, no hint, no installation through the service. Setup still updates |
+| Users install the versions an administrator releases | Policy `UpdateFolder`: netmorph offers only what is in the folder and does not ask GitHub |
+| Installation only with the administrator password | Rule "Updates" of the [administration mode](service.md#administration-mode) |
+| No daily check, updates on request | `"checkForUpdates": false` in the [settings file](#settings-file) |
+
+For the folder:
+
+1. Copy both files of a release, `netmorph-<version>-setup.exe` and `netmorph-<version>-setup.exe.sha256`, with their names; the file with the checksum last. The highest version with both files counts.
+2. Permissions as for [central profiles](#central-profiles): read for the computers, write only for administrators.
+
+**Whoever can write the folder gets system rights on the computers:** the service runs the setup from there as LocalSystem, and the checksum next to it protects only against damaged files. If both policies are set, `DisableUpdates` counts. The service reads them at every check and every installation.
+
 ## Policies
 
 Key `HKLM\SOFTWARE\Policies\netmorph`, writable only for administrators:
@@ -104,8 +125,10 @@ Key `HKLM\SOFTWARE\Policies\netmorph`, writable only for administrators:
 | Value | Type | Content |
 |---|---|---|
 | `CentralProfiles` | `REG_SZ` or `REG_EXPAND_SZ` | Absolute path of the file with the [central profiles](#central-profiles), on a share or on the computer. Missing or empty: no central profiles |
+| `DisableUpdates` | `REG_DWORD` | 1 switches the [updates](#updates) through the service off. Missing or 0: on |
+| `UpdateFolder` | `REG_SZ` or `REG_EXPAND_SZ` | Absolute path of the folder with the [updates](#updates). Missing or empty: the releases on GitHub |
 
-Setup puts templates for the group policy editor into `%ProgramFiles%\netmorph\policy`: `netmorph.admx` with the languages `en-US` and `de-DE`. The policy is under Computer Configuration, Administrative Templates, netmorph.
+Setup puts templates for the group policy editor into `%ProgramFiles%\netmorph\policy`: `netmorph.admx` with the languages `en-US` and `de-DE`. The policies are under Computer Configuration, Administrative Templates, netmorph.
 
 ## Group policy
 
@@ -127,7 +150,7 @@ exit (Start-Process $setup -ArgumentList $arguments -Wait -PassThru).ExitCode
 
 3. For central profiles copy `netmorph.admx` and the language folders into the [Central Store](https://learn.microsoft.com/en-us/troubleshoot/windows-client/group-policy/create-and-manage-central-store), `\\<domain>\SYSVOL\<domain>\policies\PolicyDefinitions`, and enable "Central profiles".
 
-The script installs only another version than the one present. To apply new settings without a new version, run `netmorph deploy apply` in a script of its own.
+The script installs only another version than the one present. To apply new settings without a new version, run `netmorph deploy apply` in a script of its own. If users can install [updates](#updates) themselves, the comparison would put the version of the script back; set `DisableUpdates`, or compare with greater than or equal.
 
 ## Intune
 

@@ -9,6 +9,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
   <resources>
     <stringTable>
       <string id="SUPPORTED_Netmorph">netmorph 0.1 und neuer unter Windows 11 24H2</string>
+      <string id="SUPPORTED_Netmorph_0_2">netmorph 0.2 und neuer unter Windows 11 24H2</string>
       <string id="Netmorph">netmorph</string>
       <string id="CentralProfiles">Zentrale Profile</string>
       <string id="CentralProfiles_Help">Nennt eine Datei mit Profilen, die netmorph auf diesem Computer zusätzlich zu den Profilen des Computers zeigt. Benutzer können sie aktivieren und duplizieren, aber weder ändern noch löschen.
@@ -18,11 +19,30 @@ Die Datei ist ein Export von netmorph ("Export all" oder "netmorph export"). Der
 Ist die Richtlinie aktiviert, liest der Dienst die Datei alle 15 Minuten. Ist die Datei nicht lesbar, bleiben die zuletzt gelesenen Profile.
 
 Ist die Richtlinie deaktiviert oder nicht konfiguriert, gibt es keine zentralen Profile.</string>
+      <string id="DisableUpdates">Updates innerhalb von netmorph ausschalten</string>
+      <string id="DisableUpdates_Help">Ohne diese Richtlinie sucht der Dienst von netmorph einmal am Tag nach einer neuen Version und weist die Benutzer darauf hin. Sie können sie ohne Administratorrechte über den Dienst installieren.
+
+Ist die Richtlinie aktiviert, sucht netmorph weder nach neuen Versionen noch installiert es welche. Das passt zu Computern, die netmorph über eine Softwareverteilung erhalten. Das Setup installiert neue Versionen weiterhin.
+
+Ist die Richtlinie deaktiviert oder nicht konfiguriert, können Benutzer Updates installieren. Sie kommen aus den Veröffentlichungen auf GitHub oder aus dem Ordner der Richtlinie "Ordner mit Updates".</string>
+      <string id="UpdateFolder">Ordner mit Updates</string>
+      <string id="UpdateFolder_Help">Nennt einen Ordner, aus dem netmorph neue Versionen statt aus den Veröffentlichungen auf GitHub nimmt.
+
+Der Ordner enthält die Dateien einer Veröffentlichung, netmorph-&lt;Version&gt;-setup.exe und denselben Namen mit .sha256. Es zählt die höchste Version. Der Pfad ist absolut, auf einer Freigabe wie \\server\freigabe\netmorph oder auf dem Computer. Der Dienst von netmorph liest den Ordner mit dem Konto des Computers, das Lesezugriff braucht. Schreibzugriff dürfen nur Administratoren haben: Der Dienst führt das Setup mit Systemrechten aus.
+
+Ist die Richtlinie aktiviert, werden nur die Versionen in diesem Ordner angeboten. So entscheidet ein Administrator, welche Version die Computer erhalten.
+
+Ist die Richtlinie deaktiviert oder nicht konfiguriert, kommen die Versionen von GitHub.</string>
     </stringTable>
     <presentationTable>
       <presentation id="CentralProfiles">
         <textBox refId="CentralProfiles_File">
           <label>Datei mit den zentralen Profilen:</label>
+        </textBox>
+      </presentation>
+      <presentation id="UpdateFolder">
+        <textBox refId="UpdateFolder_Path">
+          <label>Ordner mit den Setup-Dateien:</label>
         </textBox>
       </presentation>
     </presentationTable>

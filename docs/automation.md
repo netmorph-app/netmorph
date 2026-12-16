@@ -208,7 +208,7 @@ Read as in the app, only with the setting switched on and, except for the sessio
 
 `automationBeforeSignIn` in `%ProgramData%\netmorph\settings.json` (`netmorph-core::computer_settings`), off initially. Not in `preferences.json`, because no user is present before sign-in; not in the registry, because the app could not change it there.
 
-- Read leniently; anything unreadable counts as off. Written only when on; unknown properties stay. `/REMOVEDATA` on uninstall removes the file ([installer.md](installer.md)).
+- Read leniently; anything unreadable counts as off. Written only when on; unknown properties and the other setting in the file stay. `/REMOVEDATA` on uninstall removes the file ([installer.md](installer.md)).
 - Protocol: `getComputerSettings` without arguments answers `{ "automationBeforeSignIn": false }`; `saveComputerSettings` with `{ "automationBeforeSignIn": true }` answers with the saved state.
 - Whoever may change profiles may change it. It takes effect from the next evaluation and appears in the log with the caller. There is no separate mark per profile.
 - Switch "Before sign-in" under "Settings", "Automation" (`netmorph-ui::ServiceSwitch`), queried on entering; locked until the answer and without the service, with an error below, such as "The setting cannot be read: The netmorph service is stopped." If the service refuses, the switch jumps back.

@@ -68,9 +68,10 @@ netmorph keeps the network settings of each place in a profile: IP addresses, DN
 
 - **Two processes:** the app runs without administrator rights; a service makes the system changes and accepts only its own messages over a named pipe with an ACL.
 - **Administration mode:** an administrator password protects activating, editing, single profiles or categories of settings, enforced by the service.
+- **Updates on request:** netmorph tells about a new version and installs it through the service, without administrator rights; a policy sets an own folder or switches it off.
 - **Ready for many computers:** silent setup with prepared profiles and settings, read-only profiles from a share, templates for group policies.
 - **Hands off the rest:** routes, hosts entries, drives and radios that netmorph did not create stay untouched.
-- **Private:** no account, no telemetry, no connection to the internet except loading the vendor list of the network scanner on request. Passwords never leave the Credential Manager, not even in an export, and the file with the profiles can be encrypted.
+- **Private:** no account, no telemetry, no connection to the internet except the daily look at the releases on GitHub, which can be switched off, and loading the vendor list of the network scanner on request. Passwords never leave the Credential Manager, not even in an export, and the file with the profiles can be encrypted.
 
 ## Requirements
 
@@ -89,6 +90,8 @@ Download `netmorph-<version>-setup.exe` from the [latest release](https://github
 ```bat
 netmorph-<version>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
+
+Later versions install from within netmorph, with "Install" in the hint about a new version or `netmorph update install`.
 
 Uninstall from the Windows settings or with `unins000.exe /VERYSILENT` in the program folder; `/REMOVEDATA` also deletes the profiles. Details in [installer.md](docs/installer.md), many computers in [deployment.md](docs/deployment.md).
 

@@ -54,6 +54,7 @@ pub mod statistics;
 pub mod store;
 mod timestamp;
 pub mod tree;
+pub mod update;
 pub mod wifi;
 pub mod wifi_connection;
 pub mod wifi_options;

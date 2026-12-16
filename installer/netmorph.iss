@@ -119,6 +119,10 @@ Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environmen
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
+[UninstallDelete]
+; The setup and log of the last update through the service.
+Type: filesandordirs; Name: "{app}\updates"
+
 [UninstallRun]
 ; Stops and removes the service before its files are deleted. Succeeds if the service is not installed.
 Filename: "{app}\{#ServiceExe}"; Parameters: "uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "UninstallService"
@@ -138,6 +142,11 @@ var
   ServiceSetupStarted: Boolean;
   ServiceSetupFailed: Boolean;
   DeploymentFailed: Boolean;
+
+function GetCurrentProcessId: DWORD;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+function ProcessIdToSessionId(ProcessId: DWORD; var SessionId: DWORD): BOOL;
+  external 'ProcessIdToSessionId@kernel32.dll stdcall';
 
 function IsUpgrade: Boolean;
 begin
@@ -221,6 +230,20 @@ begin
     Message := FmtMessage(CustomMessage('FileMissing'), [Path]);
 end;
 
+{ Ends the app in the sessions of other users. The Restart Manager closes programs only in the session of
+  Setup, which is none of a user if the service or a software deployment runs Setup. }
+procedure EndAppInOtherSessions;
+var
+  Session: DWORD;
+  ResultCode: Integer;
+begin
+  if not ProcessIdToSessionId(GetCurrentProcessId, Session) then
+    Exit;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), Format('/F /FI "IMAGENAME eq {#AppExe}" /FI "SESSION ne %d"', [Session]),
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log(Format('Ending the app in other sessions than %d returned %d.', [Session, ResultCode]));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ServicePath: String;
@@ -243,6 +266,7 @@ begin
     Exec(ServicePath, 'stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Log(Format('Stopping the service returned %d.', [ResultCode]));
     ServiceStopped := ResultCode = 0;
+    EndAppInOtherSessions;
   end;
 end;
 

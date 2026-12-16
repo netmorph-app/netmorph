@@ -8,7 +8,8 @@
 //! UAC prompt, so the GPUI thread never waits for the service. Every job
 //! opens its own connection; jobs run one after the other. The administration
 //! mode has a second thread: the service answers a wrong password late, and
-//! an activation can take long.
+//! an activation can take long. The updates have a third one, because the
+//! service answers only when it has looked for a version or loaded it.
 
 use std::io;
 use std::time::Duration;
@@ -24,8 +25,8 @@ use netmorph_platform::client::{
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::connection::CallError;
 use netmorph_protocol::message::{
-    ActivationReport, AddProfiles, Administration, ComputerSettings, Event, LogEntry, MoveItems,
-    ProfileEncryption, Profiles, SaveGroup,
+    ActivationReport, AddProfiles, Administration, ComputerSettings, Event, InstallUpdate,
+    LogEntry, MoveItems, ProfileEncryption, Profiles, SaveGroup, UpdateSettings, Updates,
 };
 use netmorph_ui::{
     AdministrationInfo, AdministrationRequest, Effect, ProfileData, ServiceStatus, TreeChange,
@@ -39,6 +40,12 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// The same for the administration mode: the service checks passwords one
 /// after the other and answers a wrong one after a pause.
 const ADMINISTRATION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The same for a check for a new version, which waits for the server.
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(3 * 60);
+
+/// The same for the installation of a version, which is loaded first.
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 /// `ERROR_CANCELLED`: the user declined the UAC prompt.
 const ERROR_CANCELLED: i32 = 1223;
@@ -80,6 +87,14 @@ pub enum Job {
     LoadAdministration,
     /// Change the administration mode.
     Administration(AdministrationRequest),
+    /// Read what the service knows about new versions.
+    LoadUpdates,
+    /// Look for a new version.
+    CheckForUpdates,
+    /// Set whether the service looks for a new version once a day.
+    SaveUpdateCheck(bool),
+    /// Install a version.
+    InstallUpdate(String),
 }
 
 /// Answer of the service thread.
@@ -113,16 +128,25 @@ pub enum Reply {
     Administration(Result<AdministrationInfo, String>),
     /// Result of [`Job::Administration`].
     AdministrationChanged(Result<AdministrationInfo, String>),
+    /// Result of [`Job::LoadUpdates`].
+    Updates(Result<Updates, String>),
+    /// Result of [`Job::CheckForUpdates`].
+    UpdatesChecked(Result<Updates, String>),
+    /// Result of [`Job::SaveUpdateCheck`].
+    UpdateCheckSaved(Result<Updates, String>),
+    /// Result of [`Job::InstallUpdate`]: Setup runs.
+    UpdateStarted(Result<Updates, String>),
     /// The service carries out the effect only after the administrator
     /// password, with its message.
     Protected(Effect, String),
 }
 
-/// Queues of the two threads.
+/// Queues of the threads.
 #[derive(Debug, Clone)]
 pub struct Jobs {
     service: Sender<Job>,
     administration: Sender<Job>,
+    updates: Sender<Job>,
 }
 
 impl Jobs {
@@ -130,6 +154,10 @@ impl Jobs {
     pub fn send(&self, job: Job) {
         let queue = match job {
             Job::LoadAdministration | Job::Administration(_) => &self.administration,
+            Job::LoadUpdates
+            | Job::CheckForUpdates
+            | Job::SaveUpdateCheck(_)
+            | Job::InstallUpdate(_) => &self.updates,
             _ => &self.service,
         };
         let _ = queue.try_send(job);
@@ -181,13 +209,14 @@ fn reply<T>(
     }
 }
 
-/// Starts the threads and the first check. The replies of both come out of
+/// Starts the threads and the first check. The replies of all come out of
 /// the receiver.
 pub fn spawn() -> (Jobs, Receiver<Reply>) {
     let (reply_sender, replies) = async_channel::unbounded();
     let jobs = Jobs {
         service: spawn_thread("netmorph-service-client", &reply_sender),
         administration: spawn_thread("netmorph-administration", &reply_sender),
+        updates: spawn_thread("netmorph-updates", &reply_sender),
     };
     jobs.send(Job::Check);
     (jobs, replies)
@@ -314,6 +343,38 @@ async fn execute(job: Job, replies: &Sender<Reply>) -> Reply {
                 AdministrationRequest::Unlock(_) => answer(result.map_err(Failure::into_text)),
                 request => reply(Effect::Administration(request), result, answer),
             }
+        }
+        Job::LoadUpdates => Reply::Updates(
+            request(|mut connection| async move { connection.updates().await })
+                .await
+                .map_err(Failure::into_text),
+        ),
+        Job::CheckForUpdates => Reply::UpdatesChecked(
+            request_within(UPDATE_CHECK_TIMEOUT, |mut connection| async move {
+                connection.check_for_updates().await
+            })
+            .await
+            .map_err(Failure::into_text),
+        ),
+        Job::SaveUpdateCheck(automatic_check) => Reply::UpdateCheckSaved(
+            request(|mut connection| async move {
+                connection
+                    .save_update_settings(UpdateSettings { automatic_check })
+                    .await
+            })
+            .await
+            .map_err(Failure::into_text),
+        ),
+        Job::InstallUpdate(version) => {
+            let args = InstallUpdate {
+                version: version.clone(),
+                show_window: true,
+            };
+            let result = request_within(UPDATE_TIMEOUT, |mut connection| async move {
+                connection.install_update(args).await
+            })
+            .await;
+            reply(Effect::InstallUpdate(version), result, Reply::UpdateStarted)
         }
     }
 }

@@ -15,6 +15,34 @@ use crate::imp;
 /// Name of the policy with the file of the central profiles.
 pub const CENTRAL_PROFILES: &str = "CentralProfiles";
 
+/// Name of the policy that switches the updates within netmorph off.
+pub const DISABLE_UPDATES: &str = "DisableUpdates";
+
+/// Name of the policy with the folder the updates come from.
+pub const UPDATE_FOLDER: &str = "UpdateFolder";
+
+/// Where updates come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateOrigin {
+    /// The releases of netmorph on GitHub, without a policy.
+    Releases,
+    /// A folder with the setup and its checksum, on a share or the
+    /// computer.
+    Folder(PathBuf),
+    /// Nowhere: netmorph neither looks for updates nor installs them.
+    Off,
+}
+
+/// Where the computer gets its updates from.
+pub fn update_origin() -> io::Result<UpdateOrigin> {
+    if imp::policy::read_number(DISABLE_UPDATES)?.is_some_and(|value| value != 0) {
+        return Ok(UpdateOrigin::Off);
+    }
+    Ok(imp::policy::read_text(UPDATE_FOLDER)?
+        .and_then(|text| path(&text))
+        .map_or(UpdateOrigin::Releases, UpdateOrigin::Folder))
+}
+
 /// The file with the central profiles, `None` if the policy is not set.
 /// Whether the path is usable is up to the caller.
 pub fn central_profiles() -> io::Result<Option<PathBuf>> {
@@ -45,6 +73,7 @@ mod tests {
     #[cfg(windows)]
     fn a_missing_policy_is_none() {
         assert_eq!(imp::policy::read_text("netmorph-test").unwrap(), None);
+        assert_eq!(imp::policy::read_number("netmorph-test").unwrap(), None);
     }
 
     #[test]
@@ -52,6 +81,10 @@ mod tests {
     fn unsupported_on_other_systems() {
         assert_eq!(
             central_profiles().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        assert_eq!(
+            update_origin().unwrap_err().kind(),
             io::ErrorKind::Unsupported
         );
     }

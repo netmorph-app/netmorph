@@ -9,6 +9,15 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- Updates through the service: netmorph looks for a new version once a day, tells about it and installs it on request, without administrator rights. "Updates" under "Settings" and command `netmorph update`. The daily check can be switched off; the administration mode protects the installation.
+- Policies "Switch off updates within netmorph" and "Folder with updates", setting `checkForUpdates` for the deployment.
+
+### Changed
+
+- Setup ends the app in the sessions of other users as well, so that an update by a software deployment does not fail because of it.
+
 ## [0.1.0] - 2026-12-16
 
 First release.

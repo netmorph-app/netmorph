@@ -18,6 +18,7 @@ use netmorph_i18n::{help, tr};
 mod admin;
 mod automation;
 mod deploy;
+mod update;
 mod wifi_profiles;
 use netmorph_core::activation::StepStatus as CoreStatus;
 use netmorph_core::adapter::NetworkAdapter;
@@ -155,6 +156,12 @@ enum Command {
     Deploy {
         #[command(subcommand)]
         action: deploy::DeployAction,
+    },
+    /// New versions of netmorph: looks for them and installs them through
+    /// the service.
+    Update {
+        #[command(subcommand)]
+        action: update::UpdateAction,
     },
     /// Lists the network adapters with type, status and MAC address. Reads
     /// them directly, the service is not needed.
@@ -371,6 +378,7 @@ fn main() -> ExitCode {
         } => before_sign_in(state),
         Command::Admin { action } => admin::run(action),
         Command::Deploy { action } => deploy::run(&action),
+        Command::Update { action } => update::run(action),
         Command::Wifi {
             action: Some(action),
             ..
@@ -474,6 +482,14 @@ fn status() -> ExitStatus {
                     tokio::time::timeout(REQUEST_TIMEOUT, connection.profile_encryption()).await
                 {
                     println!("{}", encryption_line(encryption));
+                }
+                if let Ok(Ok(updates)) =
+                    tokio::time::timeout(REQUEST_TIMEOUT, connection.updates()).await
+                {
+                    println!("{}", update::daily_check_line(&updates));
+                    if let Some(version) = updates.available {
+                        println!("{}", tr!("update.version-is-available", version));
+                    }
                 }
                 ExitStatus::Success
             }

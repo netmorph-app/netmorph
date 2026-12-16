@@ -37,13 +37,14 @@ use netmorph_protocol::connection::{CallbackError, Handler, Peer};
 use netmorph_protocol::message::{
     self as msg, ActivateProfile, ActivationReport, AddProfiles, CallbackResponse, Caller,
     CentralState, ConflictDecision, DeleteItems, DeployedProfiles, Deployment, DeploymentResult,
-    Event, Fault, FaultCode, ImportItems, LogLevel, LogPage, LogQuery, MoveItems, Outcome,
-    ProfileEncryption, Profiles, Request, Response, SaveGroup, SaveProfile, ServiceInfo,
-    ServiceRequest, StepContext, StepInfo, StepReport, StoreState, UserStep,
+    Event, Fault, FaultCode, ImportItems, InstallUpdate, LogLevel, LogPage, LogQuery, MoveItems,
+    Outcome, ProfileEncryption, Profiles, Request, Response, SaveGroup, SaveProfile, ServiceInfo,
+    ServiceRequest, StepContext, StepInfo, StepReport, StoreState, UpdateSettings, UserStep,
 };
 
 use crate::administration::Administration;
 use crate::system::SystemSettings;
+use crate::updates::{Computer, Updates, program_folder};
 
 /// Start of the names of the log files of the service.
 pub const LOG_PREFIX: &str = "service";
@@ -74,6 +75,8 @@ pub struct Shared<H = SystemSettings> {
     settings: Mutex<SettingsFile>,
     /// What needs the administrator password.
     administration: Administration,
+    /// New versions of netmorph.
+    updates: Updates,
     logger: Logger,
     system: Arc<H>,
     activation: tokio::sync::Mutex<()>,
@@ -187,6 +190,7 @@ impl<H> Shared<H> {
                 .map(|dir| dir.join(administration::FILE_NAME)),
             &logger,
         );
+        let updates = Updates::new(program_folder().as_deref(), Arc::new(Computer));
         let mut central = Central::default();
         let store = match data_dir {
             Err(error) => Store::Unavailable(error.to_string()),
@@ -214,6 +218,7 @@ impl<H> Shared<H> {
             statistics,
             settings,
             administration,
+            updates,
             logger,
             system: Arc::new(system),
             activation: tokio::sync::Mutex::new(()),
@@ -229,6 +234,22 @@ impl<H> Shared<H> {
         tokio::time::timeout(limit, self.activation.lock())
             .await
             .is_ok()
+    }
+
+    /// Replaces the system the updates work with.
+    #[cfg(test)]
+    fn with_updates(
+        mut self,
+        program_folder: &Path,
+        system: Arc<dyn crate::updates::System>,
+    ) -> Self {
+        self.updates = Updates::new(Some(program_folder), system);
+        self
+    }
+
+    /// New versions of netmorph.
+    pub fn updates(&self) -> &Updates {
+        &self.updates
     }
 
     /// The log of the service.
@@ -261,6 +282,34 @@ impl<H> Shared<H> {
         caller: &Caller,
         enabled: bool,
     ) -> Result<msg::ComputerSettings, Fault> {
+        let settings = self.change_computer_settings(
+            caller,
+            |settings| settings.automation_before_sign_in = enabled,
+            tr!(
+                "service.automatic-activation-before-sign-in",
+                state = on_or_off(enabled)
+            ),
+        )?;
+        Ok(settings_to_protocol(&settings))
+    }
+
+    fn set_check_for_updates(&self, caller: &Caller, enabled: bool) -> Result<(), Fault> {
+        self.change_computer_settings(
+            caller,
+            |settings| settings.check_for_updates = enabled,
+            tr!("update.daily-check", state = on_or_off(enabled)),
+        )?;
+        Ok(())
+    }
+
+    /// Changes and saves the settings of the computer. Logs `message` if
+    /// something changed.
+    fn change_computer_settings(
+        &self,
+        caller: &Caller,
+        change: impl FnOnce(&mut ComputerSettings),
+        message: String,
+    ) -> Result<ComputerSettings, Fault> {
         let mut file = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(path) = file.path.clone() else {
             return Err(Fault::new(
@@ -269,7 +318,7 @@ impl<H> Shared<H> {
             ));
         };
         let mut settings = file.settings.clone();
-        settings.automation_before_sign_in = enabled;
+        change(&mut settings);
         if settings != file.settings {
             settings.save(&path).map_err(|error| {
                 Fault::new(
@@ -278,23 +327,49 @@ impl<H> Shared<H> {
                 )
             })?;
             self.logger.log(
-                LogEntry::new(
-                    Level::Info,
-                    SETTINGS,
-                    tr!(
-                        "service.automatic-activation-before-sign-in",
-                        state = if settings.automation_before_sign_in {
-                            tr!("common.on-lower")
-                        } else {
-                            tr!("common.off-lower")
-                        }
-                    ),
-                )
-                .field("caller", caller.account.as_str()),
+                LogEntry::new(Level::Info, SETTINGS, message)
+                    .field("caller", caller.account.as_str()),
             );
             file.settings = settings;
         }
-        Ok(settings_to_protocol(&file.settings))
+        Ok(file.settings.clone())
+    }
+
+    /// What clients see of the updates.
+    fn updates_view(&self) -> msg::Updates {
+        self.updates
+            .view(self.computer_settings().check_for_updates)
+    }
+
+    async fn check_for_updates(&self) -> Result<msg::Updates, Fault> {
+        self.updates.check(&self.logger).await?;
+        Ok(self.updates_view())
+    }
+
+    fn save_update_settings(
+        &self,
+        caller: &Caller,
+        wanted: UpdateSettings,
+    ) -> Result<msg::Updates, Fault> {
+        self.administration.check(caller, Protection::Settings)?;
+        self.set_check_for_updates(caller, wanted.automatic_check)?;
+        Ok(self.updates_view())
+    }
+
+    /// Installs an update. Setup would cut a running activation off, so it
+    /// has to end first.
+    async fn install_update(
+        &self,
+        caller: &Caller,
+        args: InstallUpdate,
+    ) -> Result<msg::Updates, Fault> {
+        self.administration.check(caller, Protection::Updates)?;
+        let _activation = self
+            .activation
+            .try_lock()
+            .map_err(|_| Fault::new(FaultCode::Busy, tr!("update.an-activation-is-running")))?;
+        self.updates.install(&self.logger, caller, args).await?;
+        Ok(self.updates_view())
     }
 
     /// Whether the profile file is encrypted.
@@ -504,6 +579,7 @@ impl<H> Shared<H> {
         let mut settings = DeploymentSettings::default();
         settings.automation_before_sign_in =
             Some(self.computer_settings().automation_before_sign_in);
+        settings.check_for_updates = Some(self.computer_settings().check_for_updates);
         settings.encrypt_profiles = Some(self.profile_encryption()?.enabled);
         settings.administration = self.administration.file()?;
         self.logger.log(
@@ -554,6 +630,9 @@ impl<H> Shared<H> {
         }
         if let Some(enabled) = settings.automation_before_sign_in {
             self.set_automation_before_sign_in(caller, enabled)?;
+        }
+        if let Some(enabled) = settings.check_for_updates {
+            self.set_check_for_updates(caller, enabled)?;
         }
         if let Some(enabled) = settings.encrypt_profiles {
             self.set_profile_encryption(caller, enabled)?;
@@ -1132,6 +1211,19 @@ where
                 }),
                 Response::ApplyDeployment,
             ),
+            Request::GetUpdates => Outcome::Ok(Response::GetUpdates(self.shared.updates_view())),
+            Request::CheckForUpdates => outcome(
+                self.shared.check_for_updates().await,
+                Response::CheckForUpdates,
+            ),
+            Request::SaveUpdateSettings(args) => outcome(
+                self.shared.save_update_settings(&self.caller, args),
+                Response::SaveUpdateSettings,
+            ),
+            Request::InstallUpdate(args) => outcome(
+                self.shared.install_update(&self.caller, args).await,
+                Response::InstallUpdate,
+            ),
         }
     }
 }
@@ -1381,6 +1473,14 @@ where
         Ok(LogPage {
             entries: entries.into_iter().map(entry_to_protocol).collect(),
         })
+    }
+}
+
+fn on_or_off(on: bool) -> &'static str {
+    if on {
+        tr!("common.on-lower")
+    } else {
+        tr!("common.off-lower")
     }
 }
 
@@ -1651,6 +1751,8 @@ mod tests {
     use netmorph_core::setting::{Setting, SettingKind, TestSetting};
     use netmorph_protocol::connection::{self, Callbacks, Connection};
     use netmorph_protocol::message::UserStepResult;
+
+    use crate::updates::tests::{Fake, newer};
 
     fn caller() -> Caller {
         Caller {
@@ -3092,6 +3194,107 @@ mod tests {
         assert!(document.find_profile(id).is_none());
     }
 
+    /// A handler whose updates come from a fake.
+    fn handler_with_update(
+        dir: &tempfile::TempDir,
+        fake: &Arc<Fake>,
+    ) -> ConnectionHandler<FakeSystem> {
+        let shared = Shared::with_system(
+            Ok(dir.path().to_owned()),
+            Logger::new(false),
+            FakeSystem,
+            Arc::new(TestCipher(1)),
+        )
+        .with_updates(dir.path(), Arc::<Fake>::clone(fake));
+        ConnectionHandler::new(caller(), Arc::new(shared))
+    }
+
+    fn updates_of(outcome: Outcome) -> msg::Updates {
+        match outcome {
+            Outcome::Ok(
+                Response::GetUpdates(updates)
+                | Response::CheckForUpdates(updates)
+                | Response::SaveUpdateSettings(updates)
+                | Response::InstallUpdate(updates),
+            ) => updates,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    fn install_newer() -> Request {
+        Request::InstallUpdate(InstallUpdate {
+            version: newer().to_string(),
+            show_window: false,
+        })
+    }
+
+    #[test]
+    fn an_update_is_found_and_installed_unless_an_activation_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Fake::default());
+        let handler = handler_with_update(&dir, &fake);
+        let updates = updates_of(request(&handler, Request::GetUpdates));
+        assert_eq!((updates.available, updates.automatic_check), (None, true));
+        let updates = updates_of(request(&handler, Request::CheckForUpdates));
+        assert_eq!(updates.available, Some(newer().to_string()));
+        {
+            let _running = handler.shared.activation.try_lock().unwrap();
+            assert_eq!(
+                fault_of(request(&handler, install_newer())),
+                FaultCode::Busy
+            );
+        }
+        assert!(fake.setups.lock().unwrap().is_empty());
+        assert!(updates_of(request(&handler, install_newer())).installing);
+        assert_eq!(fake.setups.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_daily_check_is_switched_off_and_stays_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let handler = handler_for(&dir);
+        let off = Request::SaveUpdateSettings(UpdateSettings {
+            automatic_check: false,
+        });
+        assert!(!updates_of(request(&handler, off)).automatic_check);
+        // The other setting in the same file does not touch it.
+        request(
+            &handler,
+            Request::SaveComputerSettings(msg::ComputerSettings {
+                automation_before_sign_in: true,
+            }),
+        );
+        let next = handler_for(&dir);
+        assert!(!updates_of(request(&next, Request::GetUpdates)).automatic_check);
+        assert!(next.shared.computer_settings().automation_before_sign_in);
+    }
+
+    #[test]
+    fn protected_updates_need_the_administrator_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Arc::new(Fake::default());
+        let handler = handler_with_update(&dir, &fake);
+        protect(
+            &handler,
+            serde_json::json!({"protected": ["updates", "settings"]}),
+        );
+        // Looking for a version changes nothing.
+        updates_of(request(&handler, Request::CheckForUpdates));
+        let off = Request::SaveUpdateSettings(UpdateSettings {
+            automatic_check: false,
+        });
+        for change in [off, install_newer()] {
+            assert_eq!(fault_of(request(&handler, change)), FaultCode::Protected);
+        }
+        assert!(handler.shared.computer_settings().check_for_updates);
+        assert!(fake.setups.lock().unwrap().is_empty());
+        administration_of(request(
+            &handler,
+            Request::UnlockAdministration(password("correct horse")),
+        ));
+        assert!(updates_of(request(&handler, install_newer())).installing);
+    }
+
     #[test]
     fn settings_of_one_computer_are_deployed_to_another() {
         let first = tempfile::tempdir().unwrap();
@@ -3130,6 +3333,8 @@ mod tests {
         };
         let mut settings = answer.settings;
         settings.insert("encryptProfiles".to_owned(), true.into());
+        assert_eq!(settings["checkForUpdates"], true);
+        settings.insert("checkForUpdates".to_owned(), false.into());
         let settings = serde_json::Value::Object(settings);
 
         let second = tempfile::tempdir().unwrap();
@@ -3138,6 +3343,7 @@ mod tests {
         let outcome = request(&target, apply());
         assert_eq!(deployed(outcome), Some(DeployedProfiles::Added(2)));
         assert!(target.shared.computer_settings().automation_before_sign_in);
+        assert!(!target.shared.computer_settings().check_for_updates);
         assert!(target.shared.profile_encryption().unwrap().enabled);
         let Outcome::Ok(Response::GetAdministration(view)) =
             request(&target, Request::GetAdministration)

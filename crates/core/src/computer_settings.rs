@@ -6,7 +6,7 @@
 //!
 //! The file is read leniently like the preferences of a user: unknown or
 //! invalid entries are ignored and an unreadable file gives the defaults,
-//! so that a damaged file never switches anything on. Unknown properties of
+//! so that a damaged file never switches the automatic activation on. Unknown properties of
 //! a newer program are kept when saving. Details in
 //! `docs/automation.md#activation-before-sign-in`.
 
@@ -21,14 +21,30 @@ pub const FILE_NAME: &str = "settings.json";
 /// Name of the property for the automatic activation before sign-in.
 const AUTOMATION_BEFORE_SIGN_IN: &str = "automationBeforeSignIn";
 
+/// Name of the property for the daily check for a new version.
+const CHECK_FOR_UPDATES: &str = "checkForUpdates";
+
 /// The settings of the computer.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComputerSettings {
     /// Whether the service activates profiles automatically while nobody
     /// is signed in. Off unless switched on.
     pub automation_before_sign_in: bool,
+    /// Whether the service looks for a new version once a day. On unless
+    /// switched off.
+    pub check_for_updates: bool,
     /// Properties this program does not know, kept for the next save.
     unknown: Map<String, Value>,
+}
+
+impl Default for ComputerSettings {
+    fn default() -> Self {
+        Self {
+            automation_before_sign_in: false,
+            check_for_updates: true,
+            unknown: Map::new(),
+        }
+    }
 }
 
 impl ComputerSettings {
@@ -42,8 +58,13 @@ impl ComputerSettings {
             .remove(AUTOMATION_BEFORE_SIGN_IN)
             .and_then(|value| value.as_bool())
             .unwrap_or_default();
+        let check_for_updates = root
+            .remove(CHECK_FOR_UPDATES)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(true);
         Self {
             automation_before_sign_in,
+            check_for_updates,
             unknown: root,
         }
     }
@@ -53,6 +74,9 @@ impl ComputerSettings {
         let mut root = self.unknown.clone();
         if self.automation_before_sign_in {
             root.insert(AUTOMATION_BEFORE_SIGN_IN.to_owned(), Value::Bool(true));
+        }
+        if !self.check_for_updates {
+            root.insert(CHECK_FOR_UPDATES.to_owned(), Value::Bool(false));
         }
         let mut text = serde_json::to_string_pretty(&Value::Object(root))
             .expect("a JSON tree can always be written");
@@ -88,9 +112,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_is_off_and_writes_nothing() {
+    fn the_defaults_write_nothing() {
         let settings = ComputerSettings::default();
         assert!(!settings.automation_before_sign_in);
+        assert!(settings.check_for_updates);
         assert_eq!(settings.to_json(), "{}\n");
     }
 
@@ -109,6 +134,15 @@ mod tests {
         };
         assert!(!off.to_json().contains(AUTOMATION_BEFORE_SIGN_IN));
         assert!(off.to_json().contains("\"later\""));
+    }
+
+    #[test]
+    fn the_check_for_updates_can_be_switched_off() {
+        let off = ComputerSettings::from_json(r#"{"checkForUpdates": false}"#);
+        assert!(!off.check_for_updates);
+        assert_eq!(ComputerSettings::from_json(&off.to_json()), off);
+        let invalid = ComputerSettings::from_json(r#"{"checkForUpdates": "no"}"#);
+        assert!(invalid.check_for_updates);
     }
 
     #[test]

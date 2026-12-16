@@ -29,11 +29,11 @@
 //! [`capture`] reads the state for capturing it as settings,
 //! [`password_prompt`] asks for a password in the console,
 //! [`data_protection`] encrypts the files of the service, [`policy`] reads
-//! what an administrator set for the computer, [`language`] chooses the
-//! language of the texts. [`client`] is the platform neutral way for the app
-//! and the command line to reach the service. The modules the service itself
-//! needs (pipe server, service control manager, security) exist only under
-//! Windows.
+//! what an administrator set for the computer, [`updates`] finds and loads
+//! new versions, [`language`] chooses the language of the texts. [`client`]
+//! is the platform neutral way for the app and the command line to reach the
+//! service. The modules the service itself needs (pipe server, service
+//! control manager, security) exist only under Windows.
 
 use std::io;
 use std::path::PathBuf;
@@ -75,6 +75,7 @@ pub mod sessions;
 mod test_adapter;
 #[cfg(not(windows))]
 mod unsupported;
+pub mod updates;
 pub mod wifi;
 pub mod wifi_connection;
 pub mod wifi_options;

@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
   <supportedOn>
     <definitions>
       <definition name="SUPPORTED_Netmorph" displayName="$(string.SUPPORTED_Netmorph)" />
+      <definition name="SUPPORTED_Netmorph_0_2" displayName="$(string.SUPPORTED_Netmorph_0_2)" />
     </definitions>
   </supportedOn>
   <categories>
@@ -23,6 +24,23 @@ SPDX-License-Identifier: GPL-2.0-or-later
       <supportedOn ref="SUPPORTED_Netmorph" />
       <elements>
         <text id="CentralProfiles_File" valueName="CentralProfiles" required="true" expandable="true" />
+      </elements>
+    </policy>
+    <policy name="DisableUpdates" class="Machine" displayName="$(string.DisableUpdates)" explainText="$(string.DisableUpdates_Help)" key="SOFTWARE\Policies\netmorph" valueName="DisableUpdates">
+      <parentCategory ref="Netmorph" />
+      <supportedOn ref="SUPPORTED_Netmorph_0_2" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="UpdateFolder" class="Machine" displayName="$(string.UpdateFolder)" explainText="$(string.UpdateFolder_Help)" presentation="$(presentation.UpdateFolder)" key="SOFTWARE\Policies\netmorph">
+      <parentCategory ref="Netmorph" />
+      <supportedOn ref="SUPPORTED_Netmorph_0_2" />
+      <elements>
+        <text id="UpdateFolder_Path" valueName="UpdateFolder" required="true" expandable="true" />
       </elements>
     </policy>
   </policies>

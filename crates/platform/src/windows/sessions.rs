@@ -3,17 +3,29 @@
 
 //! The users signed in at the computer, from the sessions of the Remote
 //! Desktop Services (`WTSEnumerateSessionsW`). Works in the service and in
-//! a user process without administrator rights.
+//! a user process without administrator rights. Starting a program in a
+//! session (`CreateProcessAsUserW`) needs the rights of LocalSystem.
 
+use std::collections::BTreeSet;
+use std::ffi::c_void;
 use std::io;
+use std::os::windows::io::AsRawHandle as _;
+use std::path::Path;
 
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::System::RemoteDesktop::{
-    WTS_CURRENT_SERVER_HANDLE, WTS_INFO_CLASS, WTS_SESSION_INFOW, WTSDomainName,
-    WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW, WTSUserName,
+    ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_INFO_CLASS, WTS_SESSION_INFOW,
+    WTSDomainName, WTSEnumerateSessionsW, WTSFreeMemory, WTSQuerySessionInformationW,
+    WTSQueryUserToken, WTSUserName,
 };
-use windows::core::PWSTR;
+use windows::Win32::System::Threading::{
+    CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, PROCESS_INFORMATION, STARTUPINFOW,
+};
+use windows::core::{PCWSTR, PWSTR};
 
-use super::util::io_error;
+use super::processes;
+use super::util::{io_error, owned, wide};
 
 /// Memory of the Remote Desktop Services, freed when dropped.
 struct WtsMemory<T>(*mut T);
@@ -90,4 +102,74 @@ pub(crate) fn signed_in_users() -> io::Result<Vec<String>> {
             })
         })
         .collect())
+}
+
+/// The sessions in which a program with this file name runs, without that
+/// of the services.
+pub(crate) fn running_in(program: &str) -> io::Result<Vec<u32>> {
+    let sessions: BTreeSet<u32> = processes::list()?
+        .into_iter()
+        .filter(|(_, name)| name.eq_ignore_ascii_case(program))
+        .filter_map(|(process, _)| {
+            let mut session = 0;
+            // SAFETY: `session` is writable. A process that has ended
+            // meanwhile is an error and left out.
+            unsafe { ProcessIdToSessionId(process, &raw mut session) }.ok()?;
+            (session != 0).then_some(session)
+        })
+        .collect();
+    Ok(sessions.into_iter().collect())
+}
+
+/// The environment of a user, freed when dropped.
+struct Environment(*mut c_void);
+
+impl Drop for Environment {
+    fn drop(&mut self) {
+        // SAFETY: The block came from CreateEnvironmentBlock and is freed
+        // once.
+        let _ = unsafe { DestroyEnvironmentBlock(self.0) };
+    }
+}
+
+/// Starts a program with the token of the user of a session.
+pub(crate) fn start_in(session: u32, program: &Path, arguments: &str) -> io::Result<()> {
+    let mut token = HANDLE::default();
+    // SAFETY: `token` is writable.
+    unsafe { WTSQueryUserToken(session, &raw mut token) }.map_err(io_error)?;
+    let token = owned(token);
+    let token = HANDLE(token.as_raw_handle());
+    let mut block = std::ptr::null_mut();
+    // SAFETY: `block` is writable, the token is valid.
+    unsafe { CreateEnvironmentBlock(&raw mut block, Some(token), false) }.map_err(io_error)?;
+    let environment = Environment(block);
+    let file = wide(program);
+    let mut command_line = wide(format!("\"{}\" {arguments}", program.display()));
+    let mut desktop = wide(r"winsta0\default");
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: PWSTR(desktop.as_mut_ptr()),
+        ..Default::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: The texts end with NUL and outlive the call, the command line
+    // is writable, the environment is a Unicode block as the flag says.
+    unsafe {
+        CreateProcessAsUserW(
+            Some(token),
+            PCWSTR(file.as_ptr()),
+            Some(PWSTR(command_line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_UNICODE_ENVIRONMENT,
+            Some(environment.0),
+            PCWSTR::null(),
+            &raw const startup,
+            &raw mut process,
+        )
+    }
+    .map_err(io_error)?;
+    drop((owned(process.hProcess), owned(process.hThread)));
+    Ok(())
 }

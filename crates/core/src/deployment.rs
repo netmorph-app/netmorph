@@ -41,6 +41,9 @@ pub struct DeploymentSettings {
     /// Whether the profile file is encrypted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encrypt_profiles: Option<bool>,
+    /// Whether the service looks for a new version once a day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_for_updates: Option<bool>,
     /// Hash of the administrator password and what needs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub administration: Option<AdministrationFile>,
@@ -88,6 +91,7 @@ mod tests {
         let settings = DeploymentSettings {
             automation_before_sign_in: Some(true),
             encrypt_profiles: Some(false),
+            check_for_updates: Some(false),
             administration: Some(AdministrationFile {
                 password_hash: "$argon2id$x".to_owned(),
                 rules: Rules {

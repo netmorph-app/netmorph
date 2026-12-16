@@ -55,7 +55,7 @@ use netmorph_i18n::{Language, tr};
 use netmorph_ui::{
     AUTO_CLOSE_DELAY_MS, AccessPointKey, AdapterField, AdapterList, Area, AutomationOverview,
     AutostartState, CloseAction, ConditionField, Effect, Field, IpFamily, LogView, MainWindowState,
-    ServiceAction, ServiceSwitch, SortOrder, TcpipField,
+    ServiceAction, ServiceSwitch, SortOrder, TcpipField, UpdateInfo,
 };
 
 use super::adapter_details::DetailsResult;
@@ -109,6 +109,10 @@ struct FieldInputs {
     /// The fields with several lines, such as the text of a script.
     textareas: HashMap<TcpipField, (Entity<TextareaState>, Subscription)>,
 }
+
+/// Time between two looks at what the service knows about new versions. It
+/// looks for them by itself once a day, with the window closed as well.
+const UPDATES_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// What the main view reports to the tray.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -384,6 +388,10 @@ impl MainView {
             .and_then(SortOrder::from_name)
             .unwrap_or_default();
         let collapsed = preferences.collapsed_groups.clone();
+        let updates = UpdateInfo::new(
+            preferences.notified_update.clone(),
+            netmorph_platform::utc_offset_minutes(),
+        );
         let favorites = preferences.scanner_favorites.clone();
         let notes_path = netmorph_platform::wifi::notes_path()
             .inspect_err(|error| {
@@ -398,7 +406,9 @@ impl MainView {
         .with_wifi_notes(notes)
         .with_close_on_success(close_on_success)
         .with_tree_view(sort, collapsed)
-        .with_scanner_favorites(favorites);
+        .with_scanner_favorites(favorites)
+        .with_updates(updates);
+        Self::watch_updates(cx);
         Self {
             window: window.window_handle(),
             state,
@@ -449,6 +459,22 @@ impl MainView {
             shown_area: Area::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Asks the service about new versions once an hour.
+    fn watch_updates(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(UPDATES_INTERVAL).await;
+                let sent = this.update(cx, |this, _| {
+                    this.workers.service.send(Job::LoadUpdates);
+                });
+                if sent.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Gives every field the placeholder in the language of now. Those of the
@@ -598,6 +624,7 @@ impl MainView {
             let job = match effect {
                 Effect::LoadProfiles => {
                     self.workers.service.send(Job::LoadAdministration);
+                    self.workers.service.send(Job::LoadUpdates);
                     Job::LoadProfiles
                 }
                 Effect::Administration(request) => Job::Administration(request),
@@ -676,6 +703,20 @@ impl MainView {
                 }
                 Effect::LoadLog => Job::LoadLog,
                 Effect::CheckService => Job::Check,
+                Effect::CheckForUpdates => Job::CheckForUpdates,
+                Effect::SaveUpdateCheck(on) => Job::SaveUpdateCheck(on),
+                Effect::InstallUpdate(version) => Job::InstallUpdate(version),
+                Effect::SaveNotifiedUpdate(version) => {
+                    if let Err(error) = self.change_preferences(|preferences| {
+                        preferences.notified_update = Some(version);
+                    }) {
+                        eprintln!(
+                            "netmorph-app: {}",
+                            tr!("common.cannot-save-the-preferences", error)
+                        );
+                    }
+                    continue;
+                }
                 Effect::ReadCurrent(adapter) => {
                     let _ = self
                         .workers
@@ -729,6 +770,7 @@ impl MainView {
                     self.workers.service.send(Job::LoadBeforeSignIn);
                     self.workers.service.send(Job::LoadEncryption);
                     self.workers.service.send(Job::LoadAdministration);
+                    self.workers.service.send(Job::LoadUpdates);
                 }
                 // The details are read only while they can be seen.
                 Area::Adapters => {
@@ -784,6 +826,15 @@ impl MainView {
                 self.state.administration_changed(result);
                 self.watch_administration(cx);
             }
+            Reply::Updates(result) => self.state.updates_loaded(result),
+            Reply::UpdatesChecked(result) => self.state.updates_checked(result),
+            Reply::UpdateCheckSaved(result) => {
+                if result.is_err() {
+                    self.workers.service.send(Job::LoadAdministration);
+                }
+                self.state.update_check_saved(result);
+            }
+            Reply::UpdateStarted(result) => self.state.update_started(result),
             Reply::Protected(effect, refusal) => {
                 if matches!(effect, Effect::Activate(_)) {
                     self.cancel_activation = None;
@@ -1054,6 +1105,7 @@ impl Render for MainView {
             .w_full()
             .min_h_0()
             .children(self.render_service_hint(cx))
+            .children(self.render_update_hint(cx))
             .child(
                 h_flex()
                     .flex_1()

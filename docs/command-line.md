@@ -21,7 +21,7 @@ Both need the running service ([service.md](service.md)), no admin rights except
 | `activate <profile> [<profile> …]` | Activates the profiles one after the other. Plan, one line per step and result per profile on stdout, errors on stderr. The program runs user steps itself. Ctrl+C: [Cancellation](#cancellation) |
 | `profiles` | Name, group (path with " / ") and ID of all profiles |
 | `export <file> [<element> …] [--force]`<br>`import <file> [--group <group>] [--on-conflict replace\|keep-both\|skip]` | [Export and import](#export-and-import) |
-| `status` | State of the service, of the [central profiles](profile-store.md#central-profiles), of the activation before sign-in and of the encryption ([service.md](service.md#checking-the-status)) |
+| `status` | State of the service, of the [central profiles](profile-store.md#central-profiles), of the activation before sign-in, of the encryption and of the updates ([service.md](service.md#checking-the-status)) |
 | `encryption [on\|off]` | Shows the encryption of the profile file, or switches it with `on`/`off` ([profile-store.md](profile-store.md#encryption)) |
 | `log [--activation <ID>] [--level <level>] [--since <time>] [--limit <count>]` | Newest entries of the service log, oldest first. Without options 100 entries from level `info`, `--limit` at most 1000, `--since` as UTC time like `2026-12-05T08:00:00Z` ([service.md](service.md#log)) |
 | `adapters [--all] [--details] [<adapter name> …]` | Adapters with type, status and MAC address; hidden ones only with `--all`. With names only these, hidden ones included; an unknown name is an error. `--details`: everything about each adapter instead of the table ([tools.md](tools.md#adapter-details)) |
@@ -33,6 +33,7 @@ Both need the running service ([service.md](service.md)), no admin rights except
 | `automation before-sign-in [on\|off]` | Shows the activation before sign-in, or switches it with `on`/`off` ([service.md](service.md#before-sign-in)) |
 | `admin status\|unlock\|lock\|set-password\|remove-password` | [Administration mode](service.md#administration-mode): state and rules, unlocking for the user in this session, the password. The password is typed without echo, a new one twice; without a console it is read from stdin |
 | `deploy apply [--profiles <file>] [--settings <file>]`<br>`deploy export-settings <file> [--force]` | Takes over profiles and settings prepared for many computers, or writes the settings of this one for it. Needs administrator rights ([deployment.md](deployment.md)) |
+| `update status\|check\|install`<br>`update daily-check [on\|off]` | New versions ([installer.md](installer.md#updates-through-the-service)): what is known, look now, look and install, the daily check of the service. `check` and `install` end with exit code 2 if the check fails. `install` ends once Setup runs; the service is back shortly afterwards |
 | `capture <profile name> [<adapter name> …]` | Profile from the current state of the adapters as a profile file on stdout, the result per setting on stderr (`ipv4 captured: Ethernet 5`). Without adapter names, the connected, not hidden LAN and Wi-Fi adapters are used ([network.md](network.md#capturing-the-current-settings)). Empty profile name: wrong argument |
 | `info` | Version, protocol version, platform, data folder |
 | `--version`, `--help` | Version, help with the exit codes |

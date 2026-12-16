@@ -79,6 +79,61 @@ impl MainView {
         )
     }
 
+    /// The hint about a new version of netmorph.
+    pub(super) fn render_update_hint(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let hint = self.state.updates().hint()?;
+        let color = cx.theme().info;
+        Some(
+            h_flex()
+                .w_full()
+                .px_4()
+                .py_2()
+                .gap_3()
+                .bg(color.opacity(0.15))
+                .border_b_1()
+                .border_color(color.opacity(0.5))
+                .text_color(color)
+                .child(div().flex_1().child(hint.text))
+                .when(hint.can_install, |row| {
+                    row.children(self.release_page_button("update-hint-page"))
+                        .child(self.install_button("update-hint-install", cx))
+                        .child(
+                            Button::new("update-hint-close")
+                                .ghost()
+                                .icon(IconName::Close)
+                                .tooltip(tr!("update.hide-until-the-next-version"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.dismiss_update();
+                                    cx.notify();
+                                })),
+                        )
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// Installs the new version.
+    pub(super) fn install_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .primary()
+            .label(tr!("update.install"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.state.request_update();
+                this.flush(cx);
+            }))
+    }
+
+    /// Opens the page with the changes of the new version, if it has one.
+    pub(super) fn release_page_button(&self, id: &'static str) -> Option<Button> {
+        let page = self.state.updates().page()?;
+        Some(
+            Button::new(id)
+                .outline()
+                .label(tr!("update.changes"))
+                .on_click(move |_, _, cx| cx.open_url(&page)),
+        )
+    }
+
     pub(super) fn render_area_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let current = self.state.area();
