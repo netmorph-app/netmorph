@@ -293,3 +293,5 @@ finally {
 
 Write-Host "$($checks - $failures.Count) of $checks checks passed."
 if ($failures.Count -gt 0) { throw "Setup test failed: $($failures -join '; ')" }
+# The last program above was refused on purpose; its exit code would fail the step of the CI.
+exit 0
