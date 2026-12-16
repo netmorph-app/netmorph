@@ -126,6 +126,7 @@ If two open pull requests raise the same version number (`PROTOCOL_VERSION` in `
 | `release` | `ubuntu-latest` | Only for a tag `v<version>`, after all other jobs: [draft release](#releases) | – |
 
 - Clippy runs on both systems, because code behind `#[cfg(windows)]` is not compiled on Linux.
+- The container `rust` is the official image from its mirror `public.ecr.aws/docker/library`: Docker Hub limits downloads without an account, and the runners of GitHub run into that limit (429).
 - `linux-reuse` does not run in the image `fsfe/reuse`: it lacks the CA certificates, so `actions/checkout` fails over HTTPS. The Linux jobs also check out with `actions/checkout` inside the container; the runner mounts Node.js.
 - The license notice in the setup names the repository of the run as the address of the source code, also in a fork.
 - Runs of first-time contributors from forks wait for approval. They get a read-only token and no secrets.
