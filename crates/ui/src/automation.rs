@@ -24,6 +24,7 @@ use netmorph_core::condition::{LocalTime, Observed};
 use netmorph_core::log::Level;
 use netmorph_core::preferences::AutomationNotice;
 use netmorph_core::profile::{ItemId, ProfileDocument};
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{ActivationReport, StepStatus};
 
 use crate::activation::report_text;
@@ -47,7 +48,9 @@ pub const COUNTDOWN_MS: u64 = 10_000;
 pub const AUTOMATION_TAG: &str = "automation";
 
 /// Text of the entry of the tray menu and the switch in "Settings".
-pub const AUTOMATION_LABEL: &str = "Activate automatically";
+pub fn automation_label() -> &'static str {
+    tr!("automation.activate-automatically")
+}
 
 /// What the app knows when the runner is asked.
 #[derive(Debug, Clone, Copy)]
@@ -207,9 +210,9 @@ impl AutomationRunner {
         };
         vec![info(
             if on {
-                "Automatic activation switched on"
+                tr!("automation.automatic-activation-switched-on")
             } else {
-                "Automatic activation switched off"
+                tr!("automation.automatic-activation-switched-off")
             }
             .to_owned(),
         )]
@@ -256,9 +259,9 @@ impl AutomationRunner {
         };
         self.engine.dismissed(waiting.asked.id);
         self.asked = None;
-        let line = format!(
-            "Activation of \"{}\" called off by the user",
-            waiting.asked.name
+        let line = tr!(
+            "automation.activation-of-called-off-by",
+            name = waiting.asked.name
         );
         self.last = Some((waiting.asked.id, line.clone()));
         vec![info(line)]
@@ -343,9 +346,10 @@ impl AutomationRunner {
                     .find_profile(id)
                     .map(|profile| profile.name.as_str())
                     .unwrap_or_default();
-                let line = format!(
-                    "Nothing is activated while the conditions of \"{name}\" cannot be checked: {}",
-                    conditions.join(", ")
+                let line = tr!(
+                    "automation.nothing-is-activated-while-the",
+                    name,
+                    conditions = conditions.join(", ")
                 );
                 if self.unknown_logged.as_ref() != Some(&line) {
                     steps.push(AutomationStep::Log(Level::Warning, line.clone()));
@@ -358,7 +362,7 @@ impl AutomationRunner {
         }
         let name = |id: ItemId| {
             document.find_profile(id).map_or_else(
-                || "a deleted profile".to_owned(),
+                || tr!("common.a-deleted-profile").to_owned(),
                 |p| format!("\"{}\"", p.name),
             )
         };
@@ -368,13 +372,13 @@ impl AutomationRunner {
         if let Some(waiting) = &self.countdown
             && (busy || choice != Choice::Profile(waiting.asked.id))
         {
-            steps.push(info(format!(
-                "\"{}\" is not activated: {}",
-                waiting.asked.name,
-                if busy {
-                    "another activation runs"
+            steps.push(info(tr!(
+                "automation.is-not-activated",
+                name = waiting.asked.name,
+                busy = if busy {
+                    tr!("automation.another-activation-runs")
                 } else {
-                    "its conditions changed"
+                    tr!("automation.its-conditions-changed")
                 }
             )));
             self.countdown = None;
@@ -406,11 +410,11 @@ impl AutomationRunner {
                             }
                         }
                         _ => {
-                            steps.push(info(format!(
-                                "\"{}\" is activated in {} s unless called off: {}",
-                                asked.name,
-                                COUNTDOWN_MS / 1000,
-                                asked.conditions
+                            steps.push(info(tr!(
+                                "automation.is-activated-in-s-unless",
+                                name = asked.name,
+                                seconds = COUNTDOWN_MS / 1000,
+                                conditions = asked.conditions
                             )));
                             self.countdown = Some(Waiting {
                                 asked,
@@ -423,15 +427,14 @@ impl AutomationRunner {
                 self.asked = Some(asked);
                 steps.push(AutomationStep::Activate(id));
             }
-            Some(Decision::Released(id)) => steps.push(info(format!(
-                "The conditions of {} are not met any more; no other profile takes its place",
-                name(id)
+            Some(Decision::Released(id)) => steps.push(info(tr!(
+                "common.the-conditions-of-are-not",
+                profile = name(id)
             ))),
-            Some(Decision::Held { profile, wait_ms }) => steps.push(info(format!(
-                "The conditions of {} are met again; waiting {} s because it was activated \
-                 automatically a moment ago",
-                name(profile),
-                wait_ms.div_ceil(1000)
+            Some(Decision::Held { profile, wait_ms }) => steps.push(info(tr!(
+                "common.the-conditions-of-are-met",
+                profile = name(profile),
+                seconds = wait_ms.div_ceil(1000)
             ))),
         }
         steps
@@ -446,9 +449,10 @@ impl AutomationRunner {
         self.refusal_logged = false;
         self.refused = None;
         self.countdown = None;
-        let line = info(format!(
-            "Activating \"{}\": {}",
-            asked.name, asked.conditions
+        let line = info(tr!(
+            "automation.activating",
+            name = asked.name,
+            conditions = asked.conditions
         ));
         self.running = Some(asked);
         vec![line]
@@ -468,9 +472,10 @@ impl AutomationRunner {
         self.refusal_logged = true;
         vec![AutomationStep::Log(
             Level::Warning,
-            format!(
-                "\"{}\" cannot be activated now: {reason}; trying again",
-                asked.name
+            tr!(
+                "common.cannot-be-activated-now-trying",
+                name = asked.name,
+                reason
             ),
         )]
     }
@@ -494,7 +499,7 @@ impl AutomationRunner {
             }
             Err(error) => (
                 Level::Error,
-                format!("Activation of \"{}\" failed: {error}", asked.name),
+                tr!("automation.activation-of-failed", name = asked.name, error),
                 false,
             ),
         };
@@ -502,9 +507,9 @@ impl AutomationRunner {
         let notice = (self.notice != AutomationNotice::Silent).then(|| Notice {
             tag: AUTOMATION_TAG.to_owned(),
             title: if ok {
-                "Activated automatically"
+                tr!("automation.activated-automatically")
             } else {
-                "Automatic activation failed"
+                tr!("automation.automatic-activation-failed")
             }
             .to_owned(),
             body: text.clone(),
@@ -533,7 +538,7 @@ pub fn with_automation(mut items: Vec<TrayItem>, on: bool) -> Vec<TrayItem> {
         [
             TrayItem::Check {
                 command: AppCommand::ToggleAutomation,
-                label: AUTOMATION_LABEL,
+                label: automation_label(),
                 checked: on,
             },
             TrayItem::Separator,
@@ -587,7 +592,7 @@ pub fn condition_adapters(
         .position(|option| same_choice(Some(&option.reference), Some(current)));
     let selected = selected.unwrap_or_else(|| {
         let label = match current {
-            AdapterReference::Fixed(fixed) => format!("{} (not present)", fixed.name),
+            AdapterReference::Fixed(fixed) => tr!("common.not-present", name = fixed.name),
             other => capitalize(&automation::any_adapter_label(other)),
         };
         options.push(ConditionAdapter {

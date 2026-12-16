@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use netmorph_core::exchange::{self, Conflict, Decision};
 use netmorph_core::profile::{ItemId, ItemKind, ProfileDocument};
+use netmorph_i18n::tr;
 
 /// A conflict as a row of the dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,10 +39,14 @@ pub fn decision_labels(is_group: bool) -> [(Decision, &'static str); 3] {
     [
         (
             Decision::Replace,
-            if is_group { "Merge" } else { "Replace" },
+            if is_group {
+                tr!("import.merge")
+            } else {
+                tr!("common.replace")
+            },
         ),
-        (Decision::KeepBoth, "Keep both"),
-        (Decision::Skip, "Skip"),
+        (Decision::KeepBoth, tr!("common.keep-both")),
+        (Decision::Skip, tr!("common.skip")),
     ]
 }
 
@@ -108,15 +113,11 @@ impl ImportDialog {
 
     /// Text above the rows.
     pub fn text(&self) -> String {
-        let count = self.conflicts.len();
-        format!(
-            "\"{}\" holds {} with {} that {} taken. Choose what to do with {}.",
-            self.file,
-            if count == 1 { "an item" } else { "items" },
-            if count == 1 { "a name" } else { "names" },
-            if count == 1 { "is" } else { "are" },
-            if count == 1 { "it" } else { "each" },
-        )
+        if self.conflicts.len() == 1 {
+            tr!("import.one-name-is-taken", file = self.file)
+        } else {
+            tr!("import.names-are-taken", file = self.file)
+        }
     }
 
     /// The rows in the order of the import.
@@ -133,9 +134,9 @@ impl ImportDialog {
                 is_group: conflict.kind == ItemKind::Group,
                 name: conflict.name.clone(),
                 place: if conflict.place.is_empty() {
-                    "on the top level".to_owned()
+                    tr!("import.on-the-top-level").to_owned()
                 } else {
-                    format!("in \"{}\"", conflict.place.join(" / "))
+                    tr!("import.in", place = conflict.place.join(" / "))
                 },
                 decision: *decision,
                 central: *central,

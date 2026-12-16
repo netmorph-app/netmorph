@@ -13,6 +13,7 @@ use netmorph_core::{
     adapter_state, bindings, dns, driver, hosts, interface_metric, ipv4, ipv6, mac_address,
     netbios, network_category, routes,
 };
+use netmorph_i18n::tr;
 use netmorph_platform::adapter_state::AdapterDevice;
 use netmorph_platform::adapters;
 use netmorph_platform::bindings::AdapterBindings;
@@ -144,9 +145,9 @@ impl SettingHandler for SystemSettings {
             }
             // Kinds that exist only in tests of the workspace.
             #[allow(unreachable_patterns)]
-            other => StepOutcome::failed(format!(
-                "the service has no handler for settings of kind '{}'",
-                other.name()
+            other => StepOutcome::failed(tr!(
+                "service.the-service-has-no-handler",
+                kind = other.name()
             )),
         }
     }
@@ -182,14 +183,15 @@ fn apply_routes(
     let _lock = LEDGER.lock().unwrap_or_else(PoisonError::into_inner);
     let path = match ledger_path() {
         Ok(path) => path,
-        Err(error) => return StepOutcome::failed(format!("no file for the routes: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("service.no-file-for-the-routes", error)),
     };
     let mut ledger = match RouteLedger::load(&path) {
         Ok(ledger) => ledger,
         Err(error) => {
-            return StepOutcome::failed(format!(
-                "cannot read the routes netmorph created from {}: {error}",
-                path.display()
+            return StepOutcome::failed(tr!(
+                "service.cannot-read-the-routes-netmorph",
+                path = path.display(),
+                error
             ));
         }
     };
@@ -198,9 +200,10 @@ fn apply_routes(
     if ledger != before
         && let Err(error) = ledger.save(&path)
     {
-        let remark = format!(
-            "cannot save the routes netmorph created to {}: {error}",
-            path.display()
+        let remark = tr!(
+            "service.cannot-save-the-routes-netmorph",
+            path = path.display(),
+            error
         );
         outcome.message = Some(match outcome.message {
             Some(message) => format!("{message}; {remark}"),
@@ -217,7 +220,7 @@ fn apply_routes(
 /// the IPC of other connections goes on. A panic goes on to the caller,
 /// which turns it into a failed step.
 async fn blocking(step: impl FnOnce() -> StepOutcome + Send + 'static) -> StepOutcome {
-    match tokio::task::spawn_blocking(step).await {
+    match tokio::task::spawn_blocking(netmorph_i18n::inherit(step)).await {
         Ok(outcome) => outcome,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         Err(error) => StepOutcome::failed(error.to_string()),

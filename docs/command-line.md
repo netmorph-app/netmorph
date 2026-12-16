@@ -47,6 +47,8 @@ Activating 'DHCP', 1 step
 Activation of 'DHCP' skipped (activation 4c1e…)
 ```
 
+Help and output are in the language chosen in the app, otherwise in that of Windows ([languages](architecture.md#languages)). A script that reads the output sets `NETMORPH_LANGUAGE=en` or `de`, so that it does not depend on the user; exit codes are the same in every language.
+
 ### Cancellation
 
 Ctrl+C cancels after the running step: the service reports the remaining steps as cancelled, further profiles do not run. A second Ctrl+C exits immediately with exit code 3. A task listens for Ctrl+C from program start and sets a flag that every activation waits for and that the sequence checks before each profile; a Ctrl+C between two profiles is therefore not lost.
@@ -158,7 +160,7 @@ Tested are the selection of profiles, exit codes, sequence, texts and arguments 
 - A click on the notification opens nothing; that would need a COM activator.
 - With a protected action, the command line does not ask for the administrator password but reports the error; `netmorph admin unlock` beforehand. The rules are changed only in the app.
 - `capture` does not save in the service, only to stdout.
-- All texts in English (R-45).
+- The names of commands, options and values are the same in every language.
 
 ## Not chosen
 

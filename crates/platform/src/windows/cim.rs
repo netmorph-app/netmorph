@@ -5,6 +5,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use windows::core::HRESULT;
 use wmi::{Variant, WMIConnection, WMIError};
 
@@ -17,7 +18,7 @@ pub(crate) const CIMV2: &str = "ROOT\\CIMV2";
 /// Connects to a CIM namespace.
 pub(crate) fn connect(namespace: &str) -> io::Result<WMIConnection> {
     WMIConnection::with_namespace_path(namespace)
-        .map_err(|error| context("connecting to CIM", cim_error(error)))
+        .map_err(|error| context(tr!("cim.connecting-to-cim"), cim_error(error)))
 }
 
 /// `WBEM_E_NOT_FOUND`
@@ -29,19 +30,19 @@ pub(crate) fn cim_error(error: WMIError) -> io::Error {
         return io::Error::other(error.to_string());
     };
     let text = match hres.cast_unsigned() {
-        0x8004_1001 => "generic failure".to_owned(),
-        0x8004_1002 => "not found".to_owned(),
+        0x8004_1001 => tr!("cim.generic-failure").to_owned(),
+        0x8004_1002 => tr!("common.not-found").to_owned(),
         0x8004_1003 => return io::Error::from(io::ErrorKind::PermissionDenied),
-        0x8004_1008 => "invalid parameter".to_owned(),
-        0x8004_100C => "not supported".to_owned(),
-        0x8004_1019 => "already exists".to_owned(),
+        0x8004_1008 => tr!("cim.invalid-parameter").to_owned(),
+        0x8004_100C => tr!("common.not-supported").to_owned(),
+        0x8004_1019 => tr!("cim.already-exists").to_owned(),
         // Errors of the Win32 facility carry their own text.
         code if code & 0xFFFF_0000 == 0x8007_0000 => {
             return io::Error::from_raw_os_error((code & 0xFFFF).cast_signed());
         }
         _ => Some(HRESULT(hres).message())
             .filter(|text| !text.is_empty())
-            .unwrap_or_else(|| "CIM error".to_owned()),
+            .unwrap_or_else(|| tr!("cim.cim-error").to_owned()),
     };
     io::Error::other(format!("{text} ({:#010X})", hres.cast_unsigned()))
 }
@@ -60,7 +61,7 @@ pub(crate) fn call(
         .get_object(class)
         .and_then(|class| class.get_method(method))
         .map_err(cim_error)?
-        .ok_or_else(|| io::Error::other(format!("{class}.{method} has no parameters")))?
+        .ok_or_else(|| io::Error::other(tr!("cim.has-no-parameters", class, method)))?
         .spawn_instance()
         .map_err(cim_error)?;
     for (name, value) in arguments {

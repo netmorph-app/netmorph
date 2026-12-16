@@ -13,6 +13,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
+use netmorph_i18n::tr;
 use serde_json::{Map, Value};
 
 use crate::adapter::{AdapterId, MacAddress};
@@ -44,7 +45,7 @@ impl Band {
 impl fmt::Display for Band {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Ghz2_4 => "2.4 GHz",
+            Self::Ghz2_4 => tr!("wifi.band-2-4-ghz"),
             Self::Ghz5 => "5 GHz",
             Self::Ghz6 => "6 GHz",
         })
@@ -147,7 +148,7 @@ pub enum Protocol {
 impl fmt::Display for Protocol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Open => "Open",
+            Self::Open => tr!("common.open"),
             Self::Owe => "OWE",
             Self::Wep => "WEP",
             Self::WpaPersonal => "WPA-Personal",
@@ -157,7 +158,7 @@ impl fmt::Display for Protocol {
             Self::Wpa3Personal => "WPA3-Personal",
             Self::Wpa3Enterprise => "WPA3-Enterprise",
             Self::Wpa3Enterprise192 => "WPA3-Enterprise 192-bit",
-            Self::Unknown => "Unknown",
+            Self::Unknown => tr!("common.unknown"),
         })
     }
 }
@@ -211,7 +212,7 @@ impl fmt::Display for Cipher {
             Self::Gcmp => "GCMP",
             Self::Ccmp256 => "CCMP-256",
             Self::Gcmp256 => "GCMP-256",
-            Self::Unknown => "Unknown",
+            Self::Unknown => tr!("common.unknown"),
         })
     }
 }
@@ -456,7 +457,7 @@ impl AccessPoint {
     /// Name of the network as shown, `(hidden)` without one.
     pub fn ssid_text(&self) -> &str {
         if self.ssid.is_empty() {
-            "(hidden)"
+            tr!("wifi.hidden")
         } else {
             &self.ssid
         }
@@ -512,16 +513,9 @@ pub enum ScanError {
 impl fmt::Display for ScanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ServiceNotRunning => f.write_str(
-                "The Windows service \"WLAN AutoConfig\" (WlanSvc) is not running. \
-                 Start it to see the access points.",
-            ),
-            Self::LocationDenied => f.write_str(
-                "Windows does not let netmorph see the access points. Turn on \
-                 \"Location services\" and \"Let desktop apps access your location\" \
-                 in the Windows settings under Privacy & security, Location.",
-            ),
-            Self::NoAdapter => f.write_str("This computer has no Wi-Fi adapter."),
+            Self::ServiceNotRunning => f.write_str(tr!("wifi.the-windows-service-wlan-autoconfig")),
+            Self::LocationDenied => f.write_str(tr!("wifi.windows-does-not-let-netmorph")),
+            Self::NoAdapter => f.write_str(tr!("wifi.this-computer-has-no-wi")),
             Self::Other(text) => f.write_str(text),
         }
     }
@@ -778,11 +772,11 @@ impl ExportFormat {
     }
 
     /// Name as shown.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Csv => "CSV",
             Self::Html => "HTML",
-            Self::Text => "Text",
+            Self::Text => tr!("wifi.text"),
         }
     }
 
@@ -804,20 +798,22 @@ impl ExportFormat {
 }
 
 /// Headings of the columns of a list, in the order of [`columns`].
-pub const COLUMNS: [&str; 10] = [
-    "SSID",
-    "BSSID",
-    "Signal %",
-    "RSSI dBm",
-    "Channel",
-    "Band",
-    "Standard",
-    "Security",
-    "Cipher",
-    "Description",
-];
+pub fn headings() -> [&'static str; 10] {
+    [
+        "SSID",
+        "BSSID",
+        tr!("wifi.signal"),
+        "RSSI dBm",
+        tr!("common.channel"),
+        tr!("wifi.band"),
+        tr!("common.standard"),
+        tr!("common.security"),
+        tr!("wifi.cipher"),
+        tr!("common.description"),
+    ]
+}
 
-/// The values of an access point for a list, in the order of [`COLUMNS`].
+/// The values of an access point for a list, in the order of [`columns`].
 pub fn columns(access_point: &AccessPoint, note: Option<&Note>) -> [String; 10] {
     [
         access_point.ssid_text().to_owned(),
@@ -863,7 +859,7 @@ pub fn export(access_points: &[AccessPoint], notes: &Notes, format: ExportFormat
 /// Lines of values separated by tabs with the headings first, for the
 /// clipboard: spreadsheets take it as cells.
 pub fn tab_separated<'a>(rows: impl IntoIterator<Item = &'a [String; 10]>) -> String {
-    let mut text = COLUMNS.join("\t");
+    let mut text = headings().join("\t");
     text.push_str("\r\n");
     for row in rows {
         let cells: Vec<String> = row.iter().map(|cell| cell.replace('\t', " ")).collect();
@@ -893,7 +889,7 @@ fn csv(rows: &[(Option<MarkColor>, [String; 10])]) -> String {
         text.push_str("\r\n");
     }
     let mut text = String::from("\u{feff}");
-    line(&mut text, COLUMNS.iter());
+    line(&mut text, headings().iter());
     for (_, row) in rows {
         line(&mut text, row.iter());
     }
@@ -907,15 +903,17 @@ fn html(rows: &[(Option<MarkColor>, [String; 10])]) -> String {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     }
-    let mut text = String::from(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <title>Access points</title>\n<style>\n\
-         body { font-family: sans-serif; }\n\
-         table { border-collapse: collapse; }\n\
-         th, td { border: 1px solid #999; padding: 2px 8px; text-align: left; }\n\
+    let mut text = format!(
+        "<!DOCTYPE html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <title>{}</title>\n<style>\n\
+         body {{ font-family: sans-serif; }}\n\
+         table {{ border-collapse: collapse; }}\n\
+         th, td {{ border: 1px solid #999; padding: 2px 8px; text-align: left; }}\n\
          </style>\n</head>\n<body>\n<table>\n<tr>",
+        netmorph_i18n::language().code(),
+        tr!("wifi.access-points"),
     );
-    for heading in COLUMNS {
+    for heading in headings() {
         text.push_str(&format!("<th>{}</th>", escape(heading)));
     }
     text.push_str("</tr>\n");
@@ -940,7 +938,7 @@ fn html(rows: &[(Option<MarkColor>, [String; 10])]) -> String {
 
 /// Text in columns padded with spaces, headings first, one line per row.
 pub fn text_table<'a>(rows: impl IntoIterator<Item = &'a [String; 10]>) -> String {
-    let headings = COLUMNS.map(str::to_owned);
+    let headings = headings().map(str::to_owned);
     let mut all: Vec<&[String; 10]> = vec![&headings];
     for row in rows {
         all.push(row);

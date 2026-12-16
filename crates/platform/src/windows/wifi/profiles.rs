@@ -14,6 +14,7 @@ use netmorph_core::wifi_options::{Radio, WifiLink};
 use netmorph_core::wifi_profile::{
     ProfileDetails, ProfileError, ProfileScope, WifiInterface, WlanProfile, without_declaration,
 };
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BAD_PROFILE, ERROR_NO_MATCH, ERROR_NOT_FOUND,
     ERROR_SUCCESS,
@@ -76,7 +77,7 @@ impl Client {
         let result =
             unsafe { (self.api.enum_interfaces)(self.handle, std::ptr::null(), &raw mut list) };
         if result != ERROR_SUCCESS.0 || list.is_null() {
-            return Err(other("The Wi-Fi adapters cannot be read", result));
+            return Err(other(tr!("common.the-wi-fi-adapters-cannot"), result));
         }
         let list = Memory {
             api: self.api,
@@ -210,7 +211,10 @@ impl Client {
             (self.api.get_profile_list)(self.handle, interface, std::ptr::null(), &raw mut list)
         };
         if result != ERROR_SUCCESS.0 {
-            return Err(common_error("The Wi-Fi profiles cannot be read", result));
+            return Err(common_error(
+                tr!("wifi-profiles.the-wi-fi-profiles-cannot"),
+                result,
+            ));
         }
         if list.is_null() {
             return Ok(Vec::new());
@@ -255,7 +259,10 @@ impl Client {
             )
         };
         if result != ERROR_SUCCESS.0 || xml.is_null() {
-            return Err(common_error("The Wi-Fi profile cannot be read", result));
+            return Err(common_error(
+                tr!("wifi-profiles.the-wi-fi-profile-cannot"),
+                result,
+            ));
         }
         let xml = Memory {
             api: self.api,
@@ -282,7 +289,7 @@ impl Client {
         if result == ERROR_SUCCESS.0 && !text.trim().is_empty() {
             text.trim().to_owned()
         } else {
-            format!("reason code {code}")
+            tr!("wifi-profiles.reason-code", code)
         }
     }
 
@@ -439,7 +446,10 @@ pub(crate) fn set_profile(
         code if code == ERROR_ALREADY_EXISTS.0 => Err(ProfileError::AlreadyExists),
         code if code == ERROR_BAD_PROFILE.0 => Err(ProfileError::Invalid(client.reason(reason))),
         code if code == ERROR_NO_MATCH.0 => Err(ProfileError::NotSupported),
-        code => Err(common_error("The Wi-Fi profile cannot be saved", code)),
+        code => Err(common_error(
+            tr!("wifi-profiles.the-wi-fi-profile-cannot-be"),
+            code,
+        )),
     }
 }
 
@@ -459,7 +469,10 @@ pub(crate) fn delete_profile(interface: AdapterId, name: &str) -> Result<(), Pro
     if result == ERROR_SUCCESS.0 {
         Ok(())
     } else {
-        Err(common_error("The Wi-Fi profile cannot be deleted", result))
+        Err(common_error(
+            tr!("wifi-profiles.the-wi-fi-profile-cannot-be-deleted"),
+            result,
+        ))
     }
 }
 
@@ -484,7 +497,10 @@ pub(crate) fn move_profile(
     if result == ERROR_SUCCESS.0 {
         Ok(())
     } else {
-        Err(common_error("The Wi-Fi profile cannot be moved", result))
+        Err(common_error(
+            tr!("wifi-profiles.the-wi-fi-profile-cannot-be-moved"),
+            result,
+        ))
     }
 }
 
@@ -536,7 +552,7 @@ pub(crate) fn connect(
     };
     if result != ERROR_SUCCESS.0 {
         return Err(common_error(
-            "Windows does not start the connection",
+            tr!("wifi-profiles.windows-does-not-start-the"),
             result,
         ));
     }
@@ -570,14 +586,17 @@ pub(crate) fn disconnect(interface: AdapterId, timeout: Duration) -> Result<(), 
     // SAFETY: The handle is open and the GUID valid for the call.
     let result = unsafe { (client.api.disconnect)(client.handle, &guid, std::ptr::null()) };
     if result != ERROR_SUCCESS.0 {
-        return Err(common_error("Windows does not disconnect", result));
+        return Err(common_error(
+            tr!("wifi-profiles.windows-does-not-disconnect"),
+            result,
+        ));
     }
     // The call returns before the adapter has left the network.
     let deadline = Instant::now() + timeout;
     while client.connected_profile(&guid).is_some() {
         if Instant::now() >= deadline {
             return Err(ProfileError::Other(
-                "The adapter is still connected.".to_owned(),
+                tr!("wifi-profiles.the-adapter-is-still-connected").to_owned(),
             ));
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -631,7 +650,10 @@ pub(crate) fn set_radio(interface: AdapterId, on: bool) -> Result<(), ProfileErr
             )
         };
         if result != ERROR_SUCCESS.0 {
-            return Err(common_error("The radio cannot be switched", result));
+            return Err(common_error(
+                tr!("wifi-profiles.the-radio-cannot-be-switched"),
+                result,
+            ));
         }
     }
     Ok(())

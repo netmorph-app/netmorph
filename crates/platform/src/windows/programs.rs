@@ -16,6 +16,7 @@ use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{
     ERROR_CANCELLED, ERROR_INVALID_PARAMETER, HANDLE, HWND, LPARAM, WAIT_FAILED, WAIT_OBJECT_0,
     WAIT_TIMEOUT, WPARAM,
@@ -92,7 +93,7 @@ pub(crate) fn start(program: &ProgramStart) -> io::Result<Launch> {
         launch
     })
     .join()
-    .map_err(|_| io::Error::other("starting the program ended unexpectedly"))?
+    .map_err(|_| io::Error::other(tr!("programs.starting-the-program-ended-unexpectedly")))?
 }
 
 fn execute(program: &ProgramStart) -> io::Result<Launch> {
@@ -133,7 +134,7 @@ fn execute(program: &ProgramStart) -> io::Result<Launch> {
         if error.raw_os_error() == Some(ERROR_CANCELLED.0.cast_signed()) {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "the administrator rights were declined",
+                tr!("programs.the-administrator-rights-were-declined"),
             )
         } else {
             error
@@ -194,7 +195,7 @@ pub(crate) fn stop(process: &str, grace: Duration) -> io::Result<Stopped> {
             Err(error) => {
                 first_error.get_or_insert(io::Error::new(
                     io_error(error.clone()).kind(),
-                    format!("cannot end process {id}: {}", io_error(error)),
+                    tr!("programs.cannot-end-process", id, error = io_error(error)),
                 ));
             }
         }
@@ -227,7 +228,7 @@ pub(crate) fn stop(process: &str, grace: Duration) -> io::Result<Stopped> {
             Err(error) => {
                 first_error.get_or_insert(io::Error::new(
                     io_error(error.clone()).kind(),
-                    format!("cannot end process {id}: {}", io_error(error)),
+                    tr!("programs.cannot-end-process", id, error = io_error(error)),
                 ));
             }
         }

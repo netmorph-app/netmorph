@@ -22,6 +22,7 @@ use netmorph_core::exchange::Decision;
 use netmorph_core::format::Format;
 use netmorph_core::profile::{ItemId, ProfileDocument};
 use netmorph_core::setting::{self, SettingKind};
+use netmorph_i18n::tr;
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::connection::{CallError, Callbacks, Connection};
 use netmorph_protocol::message::{
@@ -81,7 +82,7 @@ pub fn start_service_elevated() -> io::Result<()> {
     {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "no service on this operating system",
+            tr!("client.no-service-on-this-operating"),
         ))
     }
 }
@@ -128,9 +129,9 @@ impl SettingHandler for UserSettings {
                 let setting = setting.clone();
                 blocking(move || crate::programs::apply_start(&setting)).await
             }
-            other => StepOutcome::failed(format!(
-                "this program has no handler for settings of kind '{}'",
-                other.name()
+            other => StepOutcome::failed(tr!(
+                "client.this-program-has-no-handler",
+                kind = other.name()
             )),
         }
     }
@@ -139,9 +140,9 @@ impl SettingHandler for UserSettings {
 /// Runs a step that calls the system on a thread for blocking work, so that
 /// the connection to the service and the user interface go on.
 async fn blocking(step: impl FnOnce() -> StepOutcome + Send + 'static) -> StepOutcome {
-    match tokio::task::spawn_blocking(step).await {
+    match tokio::task::spawn_blocking(netmorph_i18n::inherit(step)).await {
         Ok(outcome) => outcome,
-        Err(error) => StepOutcome::failed(format!("the step ended unexpectedly: {error}")),
+        Err(error) => StepOutcome::failed(tr!("client.the-step-ended-unexpectedly", error)),
     }
 }
 
@@ -188,14 +189,11 @@ where
         let kind: SettingKind = match serde_json::from_value(Value::Object(step.setting)) {
             Ok(kind) => kind,
             Err(error) => {
-                return failed(format!("this program cannot read the setting: {error}"));
+                return failed(tr!("client.this-program-cannot-read-the", error));
             }
         };
         if kind.context() != setting::Context::User {
-            return failed(format!(
-                "settings of kind '{}' do not run in the user process",
-                kind.name()
-            ));
+            return failed(tr!("client.settings-of-kind-do-not", kind = kind.name()));
         }
         // The adapter of the subprofile, for a setting that applies to it.
         let adapter: Option<AdapterReference> = match step.adapter {
@@ -203,7 +201,7 @@ where
             Some(adapter) => match serde_json::from_value(Value::Object(adapter)) {
                 Ok(adapter) => Some(adapter),
                 Err(error) => {
-                    return failed(format!("this program cannot read the adapter: {error}"));
+                    return failed(tr!("client.this-program-cannot-read-the-adapter", error));
                 }
             },
         };
@@ -288,10 +286,10 @@ impl NotActivated {
     pub fn messages(&self) -> Vec<String> {
         let mut lines = match self {
             Self::Unavailable(unavailable) => vec![unavailable.to_string()],
-            Self::Unreadable(reason) => vec![format!("the profiles cannot be read: {reason}")],
+            Self::Unreadable(reason) => vec![tr!("client.the-profiles-cannot-be-read", reason)],
             Self::NotFound(errors) => errors.iter().map(ToString::to_string).collect(),
         };
-        lines.push("Nothing was activated.".to_owned());
+        lines.push(tr!("client.nothing-was-activated").to_owned());
         lines
     }
 }

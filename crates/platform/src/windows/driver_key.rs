@@ -9,6 +9,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, NO_ERROR, WIN32_ERROR,
 };
@@ -36,7 +37,7 @@ pub(super) fn find(id: AdapterId) -> io::Result<String> {
         let Some(name) = class.subkey(index)? else {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                "the driver key of the adapter was not found",
+                tr!("driver-key.the-driver-key-of-the"),
             ));
         };
         index += 1;

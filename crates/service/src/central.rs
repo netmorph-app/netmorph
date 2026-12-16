@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use netmorph_core::exchange;
 use netmorph_core::profile::ProfileDocument;
+use netmorph_i18n::tr;
 use tokio::sync::{oneshot, watch};
 
 use crate::handler::Shared;
@@ -115,20 +116,20 @@ async fn read(source: &Arc<dyn Source>, path: &Path) -> Result<ProfileDocument, 
     // Relative to the working directory of the service it names no file
     // anybody expects.
     if !path.is_absolute() {
-        return Err("the path in the policy is not absolute".to_owned());
+        return Err(tr!("central.the-path-in-the-policy").to_owned());
     }
     let (sender, receiver) = oneshot::channel();
     let source = Arc::clone(source);
     let path = path.to_owned();
     std::thread::Builder::new()
-        .name("central profiles".to_owned())
+        .name(tr!("central.central-profiles").to_owned())
         .spawn(move || {
             let _ = sender.send(source.read(&path));
         })
-        .map_err(|error| format!("cannot start a thread: {error}"))?;
+        .map_err(|error| tr!("central.cannot-start-a-thread", error))?;
     receiver
         .await
-        .unwrap_or_else(|_| Err("reading the file ended unexpectedly".to_owned()))
+        .unwrap_or_else(|_| Err(tr!("central.reading-the-file-ended-unexpectedly").to_owned()))
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -97,20 +98,21 @@ pub enum FormatError {
 impl fmt::Display for FormatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotUtf8 => f.write_str("the profile file is not valid UTF-8"),
+            Self::NotUtf8 => f.write_str(tr!("format.the-profile-file-is-not")),
             Self::Json(error) => write!(f, "{error}"),
-            Self::MissingSchemaVersion => write!(
-                f,
-                "the profile file has no valid `{SCHEMA_VERSION_PROPERTY}` property"
-            ),
-            Self::NewerSchemaVersion { found, supported } => write!(
-                f,
-                "the profile file has schema version {found}, this program supports up to {supported}"
-            ),
-            Self::Migration { from, message } => {
-                write!(f, "migration from schema version {from} failed: {message}")
+            Self::MissingSchemaVersion => f.write_str(&tr!(
+                "format.the-profile-file-has-no",
+                schema_version_property = SCHEMA_VERSION_PROPERTY
+            )),
+            Self::NewerSchemaVersion { found, supported } => {
+                f.write_str(&tr!("format.the-profile-file-has-schema", found, supported))
             }
-            Self::Invalid(error) => write!(f, "the profiles are invalid: {error}"),
+            Self::Migration { from, message } => f.write_str(&tr!(
+                "format.migration-from-schema-version-failed",
+                from,
+                message
+            )),
+            Self::Invalid(error) => f.write_str(&tr!("common.the-profiles-are-invalid", error)),
         }
     }
 }
@@ -259,7 +261,7 @@ impl<'de> Visitor<'de> for StrictVisitor {
     type Value = Value;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a JSON value")
+        f.write_str(tr!("format.a-json-value"))
     }
 
     fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
@@ -302,7 +304,7 @@ impl<'de> Visitor<'de> for StrictVisitor {
         let mut object = Map::new();
         while let Some(key) = map.next_key::<String>()? {
             if object.contains_key(&key) {
-                return Err(de::Error::custom(format_args!("duplicate key `{key}`")));
+                return Err(de::Error::custom(tr!("format.duplicate-key", key)));
             }
             let StrictValue(value) = map.next_value()?;
             object.insert(key, value);

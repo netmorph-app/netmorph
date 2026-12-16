@@ -3,8 +3,12 @@
 
 //! Fixed binary handshake at the start of every connection.
 //!
-//! 1. Client: magic and protocol version (32 bit, little endian), 8 bytes.
+//! 1. Client: magic and protocol version (32 bit, little endian), 8 bytes,
+//!    then one byte with the number of its language.
 //! 2. Service: magic, its protocol version and a [`HandshakeStatus`], 9 bytes.
+//!
+//! The service answers another protocol version before it reads the language,
+//! so that a client of any version learns why it is refused.
 //!
 //! The service has to read from the pipe before it may identify the client,
 //! and it can check and refuse these few bytes without a JSON parser.

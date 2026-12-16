@@ -10,6 +10,7 @@
 use netmorph_core::preferences::TrayAction;
 use netmorph_core::profile::{Profile, ProfileGroup};
 use netmorph_core::windows_pages::WindowsPage;
+use netmorph_i18n::tr;
 use netmorph_protocol::ServiceUnavailable;
 use netmorph_protocol::message::StoreState;
 
@@ -24,7 +25,9 @@ use crate::service_status::ServiceStatus;
 pub const FOCUS_CLICK_WINDOW_MS: u64 = 400;
 
 /// Text of the menu with the pages of the Windows settings.
-pub const WINDOWS_PAGES_LABEL: &str = "Windows settings";
+pub fn windows_pages_label() -> &'static str {
+    tr!("tray.windows-settings")
+}
 
 /// An entry of the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,9 +91,9 @@ impl MainWindowState {
         let activating = self.activation().filter(|a| a.is_running());
         let mut items = Vec::new();
         if let Some(activation) = activating {
-            items.push(TrayItem::Note(format!(
-                "Activating \"{}\"…",
-                activation.profile()
+            items.push(TrayItem::Note(tr!(
+                "tray.activating",
+                profile = activation.profile()
             )));
             items.push(TrayItem::Separator);
         }
@@ -108,19 +111,22 @@ impl MainWindowState {
             label,
             enabled: true,
         };
-        items.push(command(AppCommand::ShowWindow, "Open netmorph"));
-        items.push(command(AppCommand::ToggleNetworkInfo, "Network info"));
+        items.push(command(AppCommand::ShowWindow, tr!("tray.open-netmorph")));
+        items.push(command(
+            AppCommand::ToggleNetworkInfo,
+            tr!("common.network-info"),
+        ));
         items.push(TrayItem::Group {
-            name: WINDOWS_PAGES_LABEL.to_owned(),
+            name: windows_pages_label().to_owned(),
             items: WindowsPage::ALL
                 .map(|page| command(AppCommand::OpenWindowsPage(page), page.label()))
                 .to_vec(),
         });
-        items.push(command(AppCommand::ShowSettings, "Settings"));
+        items.push(command(AppCommand::ShowSettings, tr!("common.settings")));
         items.push(TrayItem::Separator);
         items.push(TrayItem::Command {
             command: AppCommand::Quit,
-            label: "Exit",
+            label: tr!("common.exit"),
             // User steps of an activation need the program until its end.
             enabled: activating.is_none(),
         });
@@ -150,24 +156,26 @@ impl MainWindowState {
     /// Why the menu shows no profiles, `None` if it shows them.
     fn tray_profiles_note(&self) -> Option<String> {
         let note = match self.service() {
-            ServiceStatus::Checking => "Connecting to the service…",
-            ServiceStatus::Starting => "Starting the service…",
+            ServiceStatus::Checking => tr!("common.connecting-to-the-service"),
+            ServiceStatus::Starting => tr!("common.starting-the-service"),
             ServiceStatus::Unavailable(ServiceUnavailable::NotResponding) => {
-                "The service does not respond"
+                tr!("tray.the-service-does-not-respond")
             }
             ServiceStatus::Unavailable(_) | ServiceStatus::StartFailed(_) => {
-                "The service is not available"
+                tr!("tray.the-service-is-not-available")
             }
             ServiceStatus::Available {
                 store: StoreState::Unreadable { .. } | StoreState::Unavailable { .. },
-            } => "The profiles cannot be read",
+            } => tr!("tray.the-profiles-cannot-be-read"),
             ServiceStatus::Available { .. } if self.profiles_error().is_some() => {
-                "The profiles cannot be read"
+                tr!("tray.the-profiles-cannot-be-read")
             }
             ServiceStatus::Available { .. } if !self.profiles().is_loaded() => {
-                "Reading the profiles…"
+                tr!("tray.reading-the-profiles")
             }
-            ServiceStatus::Available { .. } if !self.profiles().has_profiles() => "No profiles",
+            ServiceStatus::Available { .. } if !self.profiles().has_profiles() => {
+                tr!("tray.no-profiles")
+            }
             ServiceStatus::Available { .. } => return None,
         };
         Some(note.to_owned())
@@ -194,7 +202,7 @@ impl MainWindowState {
     pub fn tray_tooltip(&self, info: &NetworkInfo) -> String {
         let mut lines = vec![netmorph_core::PRODUCT_NAME.to_owned()];
         if let Some(activation) = self.activation().filter(|a| a.is_running()) {
-            lines.push(format!("Activating \"{}\"…", activation.profile()));
+            lines.push(tr!("tray.activating", profile = activation.profile()));
         } else if self.tray_icon_state() == TrayIconState::Problem
             && let Some(note) = self.tray_profiles_note()
         {
@@ -543,7 +551,7 @@ mod tests {
     fn windows_settings_are_a_submenu_also_without_the_service() {
         let items = MainWindowState::default().tray_menu();
         let pages = items.iter().find_map(|item| match item {
-            TrayItem::Group { name, items } if name == WINDOWS_PAGES_LABEL => Some(items),
+            TrayItem::Group { name, items } if name == windows_pages_label() => Some(items),
             _ => None,
         });
         let labels: Vec<&str> = pages

@@ -16,6 +16,7 @@ use std::time::Duration;
 use netmorph_core::adapter::MacAddress;
 use netmorph_core::oui::{VENDOR_LIST_URL, Vendors};
 use netmorph_core::scanner::{Arp, Prober, WAKE_PORT, magic_packet};
+use netmorph_i18n::tr;
 
 use crate::imp;
 
@@ -81,7 +82,7 @@ pub fn wake(mac: MacAddress, targets: &[Ipv4Addr]) -> io::Result<()> {
     match (sent, last_error) {
         (true, _) => Ok(()),
         (false, Some(error)) => Err(error),
-        (false, None) => Err(io::Error::other("there is no address to send to")),
+        (false, None) => Err(io::Error::other(tr!("scanner.there-is-no-address-to"))),
     }
 }
 
@@ -107,7 +108,7 @@ pub fn download_vendors() -> io::Result<Vendors> {
     let (host, path) = VENDOR_LIST_URL
         .strip_prefix("https://")
         .and_then(|rest| rest.split_once('/'))
-        .ok_or_else(|| io::Error::other("the address of the vendor list is not https://"))?;
+        .ok_or_else(|| io::Error::other(tr!("scanner.the-address-of-the-vendor")))?;
     let body = imp::http::get(host, &format!("/{path}"), DOWNLOAD_TIMEOUT, DOWNLOAD_LIMIT)?;
     let vendors = Vendors::from_csv(&String::from_utf8_lossy(&body))
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

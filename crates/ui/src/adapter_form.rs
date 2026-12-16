@@ -19,6 +19,7 @@ use netmorph_core::profile::Subprofile;
 use netmorph_core::setting::{SettingIssue, SettingKind};
 use netmorph_core::wifi_connection::WifiConnectionSetting;
 use netmorph_core::wifi_profile::{WifiInterface, WlanProfile};
+use netmorph_i18n::tr;
 
 use crate::ip_form::RowKey;
 
@@ -50,11 +51,11 @@ impl AdapterSetting {
     /// Name of the row.
     pub fn label(self) -> &'static str {
         match self {
-            Self::DriverProperties => "Driver properties",
-            Self::MacAddress => "MAC address",
-            Self::Bindings => "Protocol bindings",
-            Self::WifiConnection => "Wi-Fi connection",
-            Self::NetworkCategory => "Network category",
+            Self::DriverProperties => tr!("common.driver-properties"),
+            Self::MacAddress => tr!("common.mac-address"),
+            Self::Bindings => tr!("common.protocol-bindings"),
+            Self::WifiConnection => tr!("common.wi-fi-connection"),
+            Self::NetworkCategory => tr!("common.network-category"),
         }
     }
 
@@ -198,7 +199,7 @@ pub fn wifi_choices(
         }
         choices.push(WifiChoice {
             label: if connected(&profile.name) {
-                format!("{} (connected)", profile.name)
+                tr!("adapter-form.connected", name = profile.name)
             } else {
                 profile.name.clone()
             },
@@ -210,7 +211,7 @@ pub fn wifi_choices(
         choices.insert(
             0,
             WifiChoice {
-                label: format!("{chosen} (no such profile here)"),
+                label: tr!("adapter-form.no-such-profile-here", chosen),
                 profile: chosen.to_owned(),
                 chosen: true,
             },
@@ -429,7 +430,7 @@ impl AdapterForm {
             .iter()
             .filter_map(|row| {
                 let message = match netmorph_core::driver::find(offered, &row.keyword) {
-                    None => format!("{} is not offered by this driver", row.label()),
+                    None => tr!("adapter-form.is-not-offered-by-this", row = row.label()),
                     Some(property) => property.check(&row.value).err()?,
                 };
                 Some((row.key, message))
@@ -534,7 +535,9 @@ impl AdapterForm {
         match field {
             AdapterField::MacAddress => parse_mac(text).err(),
             AdapterField::WifiBssid => parse_bssid(text).err(),
-            AdapterField::PropertyValue(_) => text.is_empty().then(|| "Enter a value".to_owned()),
+            AdapterField::PropertyValue(_) => text
+                .is_empty()
+                .then(|| tr!("adapter-form.enter-a-value").to_owned()),
         }
     }
 
@@ -604,29 +607,29 @@ impl AdapterForm {
     pub fn summary(&self, setting: AdapterSetting) -> String {
         match setting {
             AdapterSetting::DriverProperties => match self.properties.as_slice() {
-                [] => "none, the driver keeps its values".to_owned(),
+                [] => tr!("adapter-form.none-the-driver-keeps-its").to_owned(),
                 [row] => format!(
                     "{} {}",
                     row.label(),
                     row.value_name.as_deref().unwrap_or(row.value.trim())
                 ),
-                rows => format!("{} properties", rows.len()),
+                rows => tr!("adapter-form.properties", count = rows.len()),
             },
             AdapterSetting::Bindings => match self.bindings.as_slice() {
-                [] => "none, the bindings stay".to_owned(),
+                [] => tr!("adapter-form.none-the-bindings-stay").to_owned(),
                 [binding] => binding.label(),
-                bindings => format!("{} components", bindings.len()),
+                bindings => tr!("adapter-form.components", count = bindings.len()),
             },
             AdapterSetting::MacAddress => match self.mac_address.trim() {
-                "" => "hardware address".to_owned(),
+                "" => tr!("common.hardware-address").to_owned(),
                 address => address.to_owned(),
             },
             AdapterSetting::NetworkCategory => self.category.to_string(),
             AdapterSetting::WifiConnection => {
                 match (self.wifi_profile.as_str(), self.wifi_bssid.trim()) {
-                    ("", _) => "Disconnect".to_owned(),
+                    ("", _) => tr!("common.disconnect").to_owned(),
                     (profile, "") => profile.to_owned(),
-                    (profile, bssid) => format!("{profile} over {bssid}"),
+                    (profile, bssid) => tr!("common.over", profile, bssid),
                 }
             }
         }
@@ -638,9 +641,9 @@ fn parse_mac(text: &str) -> Result<Option<MacAddress>, String> {
     if text.is_empty() {
         return Ok(None);
     }
-    text.parse().map(Some).map_err(|_| {
-        "Enter a MAC address like 02-00-4C-4F-4F-50, or nothing for the hardware address".to_owned()
-    })
+    text.parse()
+        .map(Some)
+        .map_err(|_| tr!("adapter-form.enter-a-mac-address-like").to_owned())
 }
 
 /// Nothing for an empty text, otherwise the address of an access point.
@@ -648,11 +651,9 @@ fn parse_bssid(text: &str) -> Result<Option<MacAddress>, String> {
     if text.is_empty() {
         return Ok(None);
     }
-    text.parse().map(Some).map_err(|_| {
-        "Enter the address of an access point like 02-1A-2B-3C-4D-5E, or nothing for any \
-         access point of the network"
-            .to_owned()
-    })
+    text.parse()
+        .map(Some)
+        .map_err(|_| tr!("adapter-form.enter-the-address-of-an").to_owned())
 }
 
 #[cfg(test)]

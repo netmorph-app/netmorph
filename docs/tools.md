@@ -52,7 +52,7 @@ Diagnosis without a profile: details of the network adapters, a console for the 
 ### Limits
 
 - The details change only with a new adapter list or "Refresh"; changed DNS servers, for example, are not reported by Windows.
-- No counters (bytes, errors), no rereading at fixed intervals, no saving to a file, texts only in English (R-45).
+- No counters (bytes, errors), no rereading at fixed intervals, no saving to a file.
 
 ## Console
 
@@ -109,7 +109,7 @@ The [network scanner](#network-scanner) sets the target and shows the console fo
 ### Limits
 
 - No link-local targets with a zone. Scrolled up, the lines move as soon as lines beyond 5000 are dropped at the front.
-- No selecting with the mouse, no saving to a file, remembered targets and form only for the run of the app. Texts only in English (R-45).
+- No selecting with the mouse, no saving to a file, remembered targets and form only for the run of the app.
 - `ipconfig /release`, `/renew` and `netstat -b` need admin rights, which the app does not have; via "Further options" the program reports this itself.
 
 ## Network scanner
@@ -183,7 +183,7 @@ The vendor comes from the first three bytes of the MAC address (OUI) in the publ
 - ARP waits about four seconds per address without an answer; the timeout of the form applies to the echo request only. A `/16` takes about 17 minutes.
 - Names only as far as the name resolution of Windows answers a reverse lookup; no own NetBIOS or mDNS queries. No port scan besides port 445, no SNMP.
 - Only the MA-L blocks of the IEEE list; devices of the smaller blocks (MA-M, MA-S) show the vendor of the large block if there is one, otherwise none.
-- Favorites keep address, MAC address and name; no own label. The list and the free addresses are kept only until the next scan; nothing of a scan is saved. Texts only in English (R-45).
+- Favorites keep address, MAC address and name; no own label. The list and the free addresses are kept only until the next scan; nothing of a scan is saved.
 
 ## Connections
 
@@ -218,7 +218,7 @@ The tab "Connections" in the area "Tools" shows the TCP connections, listening T
 
 - A connection that opens and closes between two readings does not appear; no history, no amounts of data.
 - Services in `svchost.exe` show only this name; no path of the program, no names for addresses and ports.
-- No choice of the order, no closing of connections, no ending of processes. Texts only in English (R-45).
+- No choice of the order, no closing of connections, no ending of processes.
 
 ## Windows settings
 

@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 use crate::activation::StepStatus;
 use crate::profile::{ItemId, Profile, ProfileDocument, ProfileGroup};
 
@@ -108,22 +110,29 @@ pub enum SelectError {
 impl fmt::Display for SelectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (argument, what, ids) = match self {
-            Self::NotFound(argument) => return write!(f, "no profile '{argument}'"),
-            Self::ItemNotFound(argument) => {
-                return write!(f, "no group or profile '{argument}'");
+            Self::NotFound(argument) => {
+                return f.write_str(&tr!("command-line.no-profile", argument));
             }
-            Self::GroupNotFound(argument) => return write!(f, "no group '{argument}'"),
-            Self::Ambiguous(argument, ids) => (argument, "profiles", ids),
-            Self::ItemAmbiguous(argument, ids) => (argument, "groups or profiles", ids),
-            Self::GroupAmbiguous(argument, ids) => (argument, "groups", ids),
+            Self::ItemNotFound(argument) => {
+                return f.write_str(&tr!("command-line.no-group-or-profile", argument));
+            }
+            Self::GroupNotFound(argument) => {
+                return f.write_str(&tr!("command-line.no-group", argument));
+            }
+            Self::Ambiguous(argument, ids) => (argument, tr!("command-line.profiles"), ids),
+            Self::ItemAmbiguous(argument, ids) => {
+                (argument, tr!("command-line.groups-or-profiles"), ids)
+            }
+            Self::GroupAmbiguous(argument, ids) => (argument, tr!("command-line.groups"), ids),
         };
         let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        write!(
-            f,
-            "{} {what} are named '{argument}', give the ID of one: {}",
-            ids.len(),
-            ids.join(", ")
-        )
+        f.write_str(&tr!(
+            "command-line.are-named-give-the-id",
+            count = ids.len(),
+            what,
+            argument,
+            ids = ids.join(", ")
+        ))
     }
 }
 

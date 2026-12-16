@@ -13,7 +13,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use netmorph_core::adapter::AdapterReference;
-use netmorph_core::administration::{Category, Protection, Refusal, Rules, UNLOCK_HINT};
+use netmorph_core::administration::{Category, Protection, Refusal, Rules, unlock_hint};
 use netmorph_core::capture::{CaptureEntry, CaptureStatus, SettingCapture};
 use netmorph_core::clipboard::{self, ClipboardContent, ClipboardError};
 use netmorph_core::console::Tool;
@@ -22,6 +22,7 @@ use netmorph_core::profile::{ItemId, Profile, ProfileDocument};
 use netmorph_core::scanner::Favorite;
 use netmorph_core::setting::Setting;
 use netmorph_core::wifi::Notes;
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{ActivationReport, Event, LogEntry, StepStatus};
 
 use crate::activation::{ActivationDialog, report_text};
@@ -39,8 +40,8 @@ use crate::import::ImportDialog;
 use crate::ip_form::RowKey;
 use crate::log_view::LogView;
 use crate::profile_list::{
-    DropTarget, NEW_GROUP_NAME, NEW_PROFILE_NAME, OverviewRow, ProfileData, ProfileDetails,
-    ProfileList, SelectMode, SortOrder,
+    DropTarget, OverviewRow, ProfileData, ProfileDetails, ProfileList, SelectMode, SortOrder,
+    new_group_name, new_profile_name,
 };
 use crate::run_form::RunField;
 use crate::scanner::Scanner;
@@ -50,7 +51,9 @@ use crate::wifi_list::WifiList;
 use crate::wifi_profiles::WifiProfiles;
 
 /// Name of a profile created from the current settings.
-pub const CURRENT_PROFILE_NAME: &str = "Current settings";
+pub fn current_profile_name() -> &'static str {
+    tr!("main-window.current-settings")
+}
 
 /// Kind of a status message, for its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +77,7 @@ pub struct Status {
 
 /// Status message when the profiles cannot be read.
 fn profiles_error_text(error: &str) -> String {
-    format!("The profiles cannot be read: {error}")
+    tr!("main-window.the-profiles-cannot-be-read", error)
 }
 
 impl Status {
@@ -128,12 +131,12 @@ impl Area {
     /// Name of the area, the tooltip of its symbol.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Profiles => "Profiles",
-            Self::WiFi => "Wi-Fi",
-            Self::Adapters => "Network adapters",
-            Self::Automation => "Automation",
-            Self::Tools => "Tools",
-            Self::Settings => "Settings",
+            Self::Profiles => tr!("common.profiles"),
+            Self::WiFi => tr!("common.wi-fi"),
+            Self::Adapters => tr!("common.network-adapters"),
+            Self::Automation => tr!("common.automation"),
+            Self::Tools => tr!("main-window.tools"),
+            Self::Settings => tr!("common.settings"),
         }
     }
 }
@@ -157,9 +160,9 @@ impl ToolsTab {
     /// Name of the tab.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Console => "Console",
-            Self::Scanner => "Network scanner",
-            Self::Connections => "Connections",
+            Self::Console => tr!("main-window.console"),
+            Self::Scanner => tr!("main-window.network-scanner"),
+            Self::Connections => tr!("main-window.connections"),
         }
     }
 }
@@ -380,13 +383,13 @@ impl Answer {
     /// Text of the button.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Save => "Save",
-            Self::Discard => "Discard",
-            Self::SaveAndActivate => "Save and activate",
-            Self::ActivateSaved => "Activate saved state",
-            Self::Delete => "Delete",
-            Self::Remove => "Remove",
-            Self::Cancel => "Cancel",
+            Self::Save => tr!("common.save"),
+            Self::Discard => tr!("common.discard"),
+            Self::SaveAndActivate => tr!("main-window.save-and-activate"),
+            Self::ActivateSaved => tr!("main-window.activate-saved-state"),
+            Self::Delete => tr!("common.delete"),
+            Self::Remove => tr!("common.remove"),
+            Self::Cancel => tr!("common.cancel"),
         }
     }
 }
@@ -395,9 +398,9 @@ impl Question {
     /// Headline of the dialog.
     pub fn title(&self) -> String {
         match self {
-            Self::Leave { .. } | Self::Activate { .. } => "Unsaved changes".to_owned(),
+            Self::Leave { .. } | Self::Activate { .. } => tr!("common.unsaved-changes").to_owned(),
             Self::Delete { title, .. } => (*title).to_owned(),
-            Self::RemovePassword => "Remove the administrator password".to_owned(),
+            Self::RemovePassword => tr!("main-window.remove-the-administrator-password").to_owned(),
         }
     }
 
@@ -405,17 +408,15 @@ impl Question {
     pub fn text(&self) -> String {
         match self {
             Self::Leave { profile } => {
-                format!("\"{profile}\" has unsaved changes. Save them before you go on?")
+                tr!("main-window.has-unsaved-changes-save-them", profile)
             }
-            Self::Activate { profile } => format!(
-                "\"{profile}\" has unsaved changes. The service activates saved profiles only."
-            ),
+            Self::Activate { profile } => {
+                tr!("main-window.has-unsaved-changes-the-service", profile)
+            }
             Self::Delete { subject, .. } => {
-                format!("Delete {subject}? This cannot be undone in netmorph.")
+                tr!("main-window.delete-this-cannot-be-undone", subject)
             }
-            Self::RemovePassword => "Nothing is protected any more afterwards. Locked profiles \
-                                     and restricted categories are forgotten."
-                .to_owned(),
+            Self::RemovePassword => tr!("main-window.nothing-is-protected-any-more").to_owned(),
         }
     }
 
@@ -684,10 +685,12 @@ impl MainWindowState {
     /// Text about the service for the status line.
     pub fn service_text(&self) -> &'static str {
         match self.service {
-            ServiceStatus::Checking => "Connecting to the service…",
-            ServiceStatus::Available { .. } => "Service connected",
-            ServiceStatus::Starting => "Starting the service…",
-            ServiceStatus::Unavailable(_) | ServiceStatus::StartFailed(_) => "No service",
+            ServiceStatus::Checking => tr!("common.connecting-to-the-service"),
+            ServiceStatus::Available { .. } => tr!("main-window.service-connected"),
+            ServiceStatus::Starting => tr!("common.starting-the-service"),
+            ServiceStatus::Unavailable(_) | ServiceStatus::StartFailed(_) => {
+                tr!("main-window.no-service")
+            }
         }
     }
 
@@ -986,9 +989,9 @@ impl MainWindowState {
                 if had_profile {
                     self.status = Some(Status::new(
                         StatusKind::Warning,
-                        format!(
-                            "\"{}\" was deleted elsewhere, save to add it again",
-                            editor.saved().name
+                        tr!(
+                            "main-window.was-deleted-elsewhere-save-to",
+                            name = editor.saved().name
                         ),
                     ));
                 }
@@ -1101,12 +1104,15 @@ impl MainWindowState {
                 let done = if gaps.is_empty() {
                     Status::new(
                         StatusKind::Success,
-                        "Profile created from the current settings",
+                        tr!("main-window.profile-created-from-the-current"),
                     )
                 } else {
                     Status::new(
                         StatusKind::Warning,
-                        format!("Profile created with gaps: {}", gaps.join("; ")),
+                        tr!(
+                            "main-window.profile-created-with-gaps",
+                            gaps = gaps.join("; ")
+                        ),
                     )
                 };
                 // The group may have got a profile of this name meanwhile.
@@ -1119,12 +1125,15 @@ impl MainWindowState {
                     .filter_map(|entry| entry.message.as_deref())
                     .collect();
                 self.fail(if reasons.is_empty() {
-                    "No connected adapter to read the settings from".to_owned()
+                    tr!("main-window.no-connected-adapter-to-read").to_owned()
                 } else {
-                    format!("No setting could be read: {}", reasons.join("; "))
+                    tr!(
+                        "main-window.no-setting-could-be-read",
+                        reasons = reasons.join("; ")
+                    )
                 });
             }
-            Err(error) => self.fail(format!("The current settings cannot be read: {error}")),
+            Err(error) => self.fail(tr!("main-window.the-current-settings-cannot-be", error)),
         }
     }
 
@@ -1188,10 +1197,10 @@ impl MainWindowState {
                         parent: None,
                     },
                     None,
-                    Status::new(StatusKind::Success, "Group renamed"),
+                    Status::new(StatusKind::Success, tr!("main-window.group-renamed")),
                 );
             }
-            Err(error) => self.fail(format!("Not renamed. {error}")),
+            Err(error) => self.fail(tr!("main-window.not-renamed", error)),
         }
     }
 
@@ -1212,26 +1221,36 @@ impl MainWindowState {
             return;
         }
         let profiles = |group: &netmorph_core::profile::ProfileGroup| match group.profile_count() {
-            1 => "1 profile".to_owned(),
-            count => format!("{count} profiles"),
+            1 => tr!("common.1-profile").to_owned(),
+            count => tr!("common.count-profiles", count),
         };
         let (title, subject) = match items.as_slice() {
             [id] => match (self.profiles.find(*id), self.profiles.find_group(*id)) {
-                (Some(profile), _) => ("Delete profile", format!("\"{}\"", profile.name)),
+                (Some(profile), _) => (
+                    tr!("main-window.delete-profile"),
+                    format!("\"{}\"", profile.name),
+                ),
                 (None, Some(group)) => (
-                    "Delete group",
-                    format!("group \"{}\" with {}", group.name, profiles(group)),
+                    tr!("main-window.delete-group"),
+                    tr!(
+                        "main-window.group-with",
+                        name = group.name,
+                        group = profiles(group)
+                    ),
                 ),
                 (None, None) => return,
             },
             _ => {
                 let count = self.profiles.selected_profiles().len();
                 let profiles = if count == 1 {
-                    "1 profile".to_owned()
+                    tr!("common.1-profile").to_owned()
                 } else {
-                    format!("{count} profiles")
+                    tr!("common.count-profiles", count)
                 };
-                ("Delete", format!("{} items with {profiles}", items.len()))
+                (
+                    tr!("common.delete"),
+                    tr!("main-window.items-with", count = items.len(), profiles),
+                )
             }
         };
         self.question = Some((
@@ -1255,9 +1274,7 @@ impl MainWindowState {
             (None, Some(group)) => group.name.clone(),
             (None, None) => String::new(),
         };
-        self.fail(format!(
-            "\"{name}\" is provided centrally and cannot be changed"
-        ));
+        self.fail(tr!("main-window.is-provided-centrally-and-cannot", name));
         true
     }
 
@@ -1279,9 +1296,9 @@ impl MainWindowState {
                 Status::new(
                     StatusKind::Success,
                     if count == 1 {
-                        "Moved".to_owned()
+                        tr!("main-window.moved").to_owned()
                     } else {
-                        format!("{count} items moved")
+                        tr!("main-window.items-moved", count)
                     },
                 ),
             );
@@ -1321,7 +1338,7 @@ impl MainWindowState {
             .cloned()
             .collect();
         match profiles.len() {
-            0 => self.fail("Select profiles to copy".to_owned()),
+            0 => self.fail(tr!("main-window.select-profiles-to-copy").to_owned()),
             count => {
                 self.effects
                     .push(Effect::WriteClipboard(clipboard::profiles_to_text(
@@ -1330,9 +1347,9 @@ impl MainWindowState {
                 self.status = Some(Status::new(
                     StatusKind::Success,
                     if count == 1 {
-                        "Profile copied".to_owned()
+                        tr!("main-window.profile-copied").to_owned()
                     } else {
-                        format!("{count} profiles copied")
+                        tr!("main-window.profiles-copied", count)
                     },
                 ));
             }
@@ -1358,9 +1375,9 @@ impl MainWindowState {
             return;
         };
         match editor.tab_settings() {
-            Err(problem) => self.fail(format!("Not copied. {}", problem.text())),
+            Err(problem) => self.fail(tr!("main-window.not-copied", problem = problem.text())),
             Ok(settings) if settings.is_empty() => {
-                self.fail("The tab sets nothing to copy".to_owned());
+                self.fail(tr!("main-window.the-tab-sets-nothing-to").to_owned());
             }
             Ok(settings) => self.copy_settings(&settings),
         }
@@ -1372,8 +1389,8 @@ impl MainWindowState {
             return;
         };
         match editor.tab_setting(kind) {
-            Err(problem) => self.fail(format!("Not copied. {}", problem.text())),
-            Ok(None) => self.fail("The setting is not set, there is nothing to copy".to_owned()),
+            Err(problem) => self.fail(tr!("main-window.not-copied", problem = problem.text())),
+            Ok(None) => self.fail(tr!("main-window.the-setting-is-not-set").to_owned()),
             Ok(Some(setting)) => self.copy_settings(&[setting]),
         }
     }
@@ -1386,8 +1403,8 @@ impl MainWindowState {
         self.status = Some(Status::new(
             StatusKind::Success,
             match settings.len() {
-                1 => "Setting copied".to_owned(),
-                count => format!("{count} settings copied"),
+                1 => tr!("main-window.setting-copied").to_owned(),
+                count => tr!("main-window.settings-copied", count),
             },
         ));
     }
@@ -1399,24 +1416,22 @@ impl MainWindowState {
         let content = match clipboard::read(text) {
             Ok(content) => content,
             Err(ClipboardError::NotNetmorph) => {
-                self.fail("The clipboard holds no profiles or settings of netmorph".to_owned());
+                self.fail(tr!("main-window.the-clipboard-holds-nothing-of-netmorph").to_owned());
                 return;
             }
             Err(error) => {
-                self.fail(format!("Not pasted: {error}"));
+                self.fail(tr!("main-window.not-pasted", error));
                 return;
             }
         };
         match (content, target) {
             (ClipboardContent::Settings(settings), _) => self.paste_settings(&settings),
             (ClipboardContent::Profiles(_), PasteTarget::Tab) => {
-                self.fail(
-                    "The clipboard holds profiles; paste them in the profile list".to_owned(),
-                );
+                self.fail(tr!("main-window.the-clipboard-holds-profiles-paste").to_owned());
             }
             (ClipboardContent::Profiles(profiles), PasteTarget::Tree) => {
                 if profiles.is_empty() {
-                    self.fail("The clipboard holds no profiles".to_owned());
+                    self.fail(tr!("main-window.the-clipboard-holds-no-profiles").to_owned());
                     return;
                 }
                 let group = self.profiles.target_group();
@@ -1446,7 +1461,7 @@ impl MainWindowState {
             return;
         }
         let Some(editor) = &mut self.editor else {
-            self.fail("Select a profile to paste the settings into".to_owned());
+            self.fail(tr!("main-window.select-a-profile-to-paste").to_owned());
             return;
         };
         let tab = editor
@@ -1455,16 +1470,16 @@ impl MainWindowState {
             .map(|name| (*name).to_owned())
             .unwrap_or_default();
         match editor.paste_settings(settings) {
-            0 => self.fail("None of the settings can be pasted here".to_owned()),
+            0 => self.fail(tr!("main-window.none-of-the-settings-can").to_owned()),
             count => {
                 let what = if count == 1 {
-                    "1 setting".to_owned()
+                    tr!("main-window.1-setting").to_owned()
                 } else {
-                    format!("{count} settings")
+                    tr!("main-window.settings", count)
                 };
                 self.status = Some(Status::new(
                     StatusKind::Success,
-                    format!("{what} pasted into \"{tab}\", save to keep"),
+                    tr!("main-window.pasted-into-save-to-keep", what, tab),
                 ));
             }
         }
@@ -1476,7 +1491,7 @@ impl MainWindowState {
     pub fn export_all(&mut self) {
         match self.profiles.document().cloned() {
             Some(document) if !self.profiles.is_empty() => self.export(&document),
-            _ => self.fail("There is nothing to export".to_owned()),
+            _ => self.fail(tr!("main-window.there-is-nothing-to-export").to_owned()),
         }
     }
 
@@ -1499,7 +1514,7 @@ impl MainWindowState {
 
     fn export_items(&mut self, ids: &[ItemId]) {
         if ids.is_empty() {
-            self.fail("Select groups or profiles to export".to_owned());
+            self.fail(tr!("main-window.select-groups-or-profiles-to").to_owned());
             return;
         }
         let content = self
@@ -1508,7 +1523,7 @@ impl MainWindowState {
             .map(|document| exchange::selection(document, ids));
         match content {
             Some(Ok(content)) => self.export(&content),
-            Some(Err(error)) => self.fail(format!("Not exported: {error}")),
+            Some(Err(error)) => self.fail(tr!("main-window.not-exported", error)),
             None => {}
         }
     }
@@ -1517,18 +1532,18 @@ impl MainWindowState {
         match exchange::to_text(content) {
             Ok(export) => {
                 let mut done = match content.all_profiles().len() {
-                    1 => "1 profile exported".to_owned(),
-                    count => format!("{count} profiles exported"),
+                    1 => tr!("main-window.1-profile-exported").to_owned(),
+                    count => tr!("main-window.profiles-exported", count),
                 };
                 if export.removed_secrets > 0 {
-                    done.push_str(" without passwords");
+                    done.push_str(tr!("main-window.without-passwords"));
                 }
                 self.effects.push(Effect::ExportFile {
                     text: export.text,
                     done,
                 });
             }
-            Err(error) => self.fail(format!("Not exported: {error}")),
+            Err(error) => self.fail(tr!("main-window.not-exported", error)),
         }
     }
 
@@ -1539,10 +1554,10 @@ impl MainWindowState {
             Ok(path) => {
                 self.status = Some(Status::new(
                     StatusKind::Success,
-                    format!("{done} to {path}"),
+                    tr!("main-window.to", done, path),
                 ));
             }
-            Err(error) => self.fail(format!("Not exported: {error}")),
+            Err(error) => self.fail(tr!("main-window.not-exported", error)),
         }
     }
 
@@ -1566,7 +1581,7 @@ impl MainWindowState {
         let mut content = match result {
             Ok(content) => content,
             Err(error) => {
-                self.fail(format!("Not imported: {error}"));
+                self.fail(tr!("main-window.not-imported", error));
                 return;
             }
         };
@@ -1574,14 +1589,14 @@ impl MainWindowState {
             return;
         };
         if content.groups.is_empty() && content.profiles.is_empty() {
-            self.fail(format!("Not imported: \"{file}\" holds no profiles"));
+            self.fail(tr!("main-window.not-imported-holds-no-profiles", file));
             return;
         }
         // The file can come from this computer: its IDs may be in use.
         exchange::renew_ids(&mut content);
         let group = self.profiles.target_group();
         match exchange::conflicts(document, group, &content) {
-            Err(error) => self.fail(format!("Not imported: {error}")),
+            Err(error) => self.fail(tr!("main-window.not-imported", error)),
             Ok(conflicts) if conflicts.is_empty() => {
                 self.start_import(content, group, HashMap::new());
             }
@@ -1617,7 +1632,7 @@ impl MainWindowState {
         let path = match result {
             Ok(path) => path,
             Err(error) => {
-                self.fail(format!("No file chosen: {error}"));
+                self.fail(tr!("main-window.no-file-chosen", error));
                 return false;
             }
         };
@@ -1628,7 +1643,7 @@ impl MainWindowState {
                 .as_mut()
                 .is_some_and(|editor| editor.tcpip_mut().set_value(field, path));
         if !entered {
-            self.fail("File not entered: the profile changed in the meantime".to_owned());
+            self.fail(tr!("main-window.file-not-entered-the-profile").to_owned());
         }
         entered
     }
@@ -1683,7 +1698,7 @@ impl MainWindowState {
         let merged = match exchange::merge(&mut preview, group, content.clone(), &decisions) {
             Ok(merged) => merged,
             Err(error) => {
-                self.fail(format!("Not imported: {error}"));
+                self.fail(tr!("main-window.not-imported", error));
                 return;
             }
         };
@@ -1691,7 +1706,7 @@ impl MainWindowState {
         if merged.is_empty() {
             self.status = Some(Status::new(
                 StatusKind::Warning,
-                format!("Nothing imported: {}", merged.describe()),
+                tr!("common.nothing-imported", merged = merged.describe()),
             ));
             return;
         }
@@ -1704,7 +1719,7 @@ impl MainWindowState {
             Some(Pending::SelectAdded(changed)),
             Status::new(
                 StatusKind::Success,
-                format!("Imported: {}", merged.describe()),
+                tr!("common.imported", merged = merged.describe()),
             ),
         );
     }
@@ -1741,7 +1756,7 @@ impl MainWindowState {
                     self.run(then);
                 }
             }
-            Err(error) => self.service_failed(format!("The change was not saved: {error}")),
+            Err(error) => self.service_failed(tr!("main-window.the-change-was-not-saved", error)),
         }
     }
 
@@ -1785,7 +1800,7 @@ impl MainWindowState {
         let editor = self
             .editor
             .as_ref()
-            .ok_or_else(|| Problem::Name("No profile selected".to_owned()))?;
+            .ok_or_else(|| Problem::Name(tr!("main-window.no-profile-selected").to_owned()))?;
         let profile = editor.working_profile()?;
         let group = self.profiles.parent_of(profile.id).flatten();
         self.profiles
@@ -1846,7 +1861,7 @@ impl MainWindowState {
                 self.after_save = then;
                 self.effects.push(Effect::SaveProfile(profile));
             }
-            Err(problem) => self.fail(format!("Not saved. {}", problem.text())),
+            Err(problem) => self.fail(tr!("main-window.not-saved", problem = problem.text())),
         }
     }
 
@@ -1882,12 +1897,15 @@ impl MainWindowState {
                     self.profiles.select_only(&[editor.id()]);
                 }
                 // What runs next may replace the message with its own.
-                self.status = Some(Status::new(StatusKind::Success, "Profile saved"));
+                self.status = Some(Status::new(
+                    StatusKind::Success,
+                    tr!("main-window.profile-saved"),
+                ));
                 if let Some(then) = then {
                     self.run(then);
                 }
             }
-            Err(error) => self.service_failed(format!("The profile was not saved: {error}")),
+            Err(error) => self.service_failed(tr!("main-window.the-profile-was-not-saved", error)),
         }
     }
 
@@ -1931,22 +1949,25 @@ impl MainWindowState {
             return;
         };
         if !self.adapters.is_loaded() {
-            self.fail("The network adapters have not been read yet".to_owned());
+            self.fail(tr!("main-window.the-network-adapters-have-not").to_owned());
             return;
         }
         let outcome = editor.add_per_adapter(self.adapters.adapters(), self.adapters.hidden());
         self.status = Some(match outcome {
-            PerAdapterOutcome::Added(1) => Status::new(StatusKind::Success, "1 subprofile added"),
-            PerAdapterOutcome::Added(count) => {
-                Status::new(StatusKind::Success, format!("{count} subprofiles added"))
+            PerAdapterOutcome::Added(1) => {
+                Status::new(StatusKind::Success, tr!("main-window.1-subprofile-added"))
             }
+            PerAdapterOutcome::Added(count) => Status::new(
+                StatusKind::Success,
+                tr!("main-window.subprofiles-added", count),
+            ),
             PerAdapterOutcome::NoAdapters => Status::new(
                 StatusKind::Warning,
-                "No LAN or WLAN adapter is shown, hidden adapters are left out",
+                tr!("main-window.no-lan-or-wlan-adapter"),
             ),
             PerAdapterOutcome::AllPresent => Status::new(
                 StatusKind::Success,
-                "Every LAN and WLAN adapter already has a subprofile",
+                tr!("main-window.every-lan-and-wlan-adapter"),
             ),
         });
     }
@@ -2014,20 +2035,20 @@ impl MainWindowState {
         self.status = Some(if read.is_empty() {
             Status::new(
                 StatusKind::Error,
-                format!(
-                    "The current settings cannot be read: {}",
-                    problems.join("; ")
+                tr!(
+                    "main-window.the-current-settings-cannot-be-read",
+                    problems = problems.join("; ")
                 ),
             )
         } else if problems.is_empty() {
             Status::new(
                 StatusKind::Success,
-                format!("Current settings read: {}", read[0]),
+                tr!("main-window.current-settings-read", read = read[0]),
             )
         } else {
             Status::new(
                 StatusKind::Warning,
-                format!("Read with gaps: {}", problems.join("; ")),
+                tr!("main-window.read-with-gaps", problems = problems.join("; ")),
             )
         });
     }
@@ -2080,23 +2101,23 @@ impl MainWindowState {
     /// activation cannot start now.
     pub fn activate_automatically(&mut self, id: ItemId) -> Result<(), &'static str> {
         if !self.service_connected() {
-            return Err("the service is not available");
+            return Err(tr!("main-window.the-service-is-not-available"));
         }
         if self.waits_for_answer() {
-            return Err("a question in the main window waits for an answer");
+            return Err(tr!("main-window.a-question-in-the-main"));
         }
         if self.is_locked_for(Protection::Activate) {
-            return Err("activating profiles is protected by the administrator password");
+            return Err(tr!("main-window.activating-profiles-is-protected-by"));
         }
         if self
             .activation
             .as_ref()
             .is_some_and(ActivationDialog::is_running)
         {
-            return Err("another activation is running");
+            return Err(tr!("main-window.another-activation-is-running"));
         }
         let Some(name) = self.profiles.find(id).map(|profile| profile.name.clone()) else {
-            return Err("the profile does not exist any more");
+            return Err(tr!("main-window.the-profile-does-not-exist"));
         };
         self.close_activation();
         self.start_activation(id, name);
@@ -2243,7 +2264,10 @@ impl MainWindowState {
             }
             (None, error) => Status::new(
                 StatusKind::Error,
-                format!("Activation failed: {}", error.unwrap_or_default()),
+                tr!(
+                    "main-window.activation-failed",
+                    error = error.unwrap_or_default()
+                ),
             ),
         });
     }
@@ -2264,9 +2288,9 @@ impl MainWindowState {
             (_, Answer::Cancel) => {}
             (Question::Delete { items, title, .. }, Answer::Delete) => {
                 let done = match title {
-                    "Delete profile" => "Profile deleted",
-                    "Delete group" => "Group deleted",
-                    _ => "Deleted",
+                    "Delete profile" => tr!("main-window.profile-deleted"),
+                    "Delete group" => tr!("main-window.group-deleted"),
+                    _ => tr!("main-window.deleted"),
                 };
                 let then = self
                     .deletes_edited_profile(&items)
@@ -2359,27 +2383,27 @@ impl MainWindowState {
                     self.capturing = true;
                     let group = self.profiles.target_group();
                     self.capture_group = group;
-                    let name = self.profiles.unique_name(CURRENT_PROFILE_NAME, group);
+                    let name = self.profiles.unique_name(current_profile_name(), group);
                     self.effects.push(Effect::CaptureProfile(name));
                 }
             }
             Pending::NewProfile => {
                 let group = self.profiles.target_group();
-                let profile = Profile::new(self.profiles.unique_name(NEW_PROFILE_NAME, group));
+                let profile = Profile::new(self.profiles.unique_name(new_profile_name(), group));
                 self.save_new(
                     profile,
                     group,
-                    Status::new(StatusKind::Success, "Profile added"),
+                    Status::new(StatusKind::Success, tr!("main-window.profile-added")),
                 );
             }
             Pending::NewGroup => {
                 let parent = self.profiles.target_group();
                 let id = ItemId::random();
-                let name = self.profiles.unique_group_name(NEW_GROUP_NAME, parent);
+                let name = self.profiles.unique_group_name(new_group_name(), parent);
                 self.change(
                     TreeChange::SaveGroup { id, name, parent },
                     Some(Pending::RenameGroup(id)),
-                    Status::new(StatusKind::Success, "Group added"),
+                    Status::new(StatusKind::Success, tr!("main-window.group-added")),
                 );
             }
             Pending::Copy(id) => {
@@ -2395,18 +2419,18 @@ impl MainWindowState {
                 renew_ids(&mut copy);
                 copy.name = self
                     .profiles
-                    .unique_name(&format!("{} (copy)", original.name), group);
+                    .unique_name(&tr!("main-window.copy", name = original.name), group);
                 self.save_new(
                     copy,
                     group,
-                    Status::new(StatusKind::Success, "Profile copied"),
+                    Status::new(StatusKind::Success, tr!("main-window.profile-copied")),
                 );
             }
             Pending::Paste(profiles, group) => {
                 let ids: Vec<ItemId> = profiles.iter().map(|profile| profile.id).collect();
                 let done = match ids.len() {
-                    1 => "Profile pasted".to_owned(),
-                    count => format!("{count} profiles pasted"),
+                    1 => tr!("main-window.profile-pasted").to_owned(),
+                    count => tr!("main-window.profiles-pasted", count),
                 };
                 self.change(
                     TreeChange::AddProfiles { profiles, group },
@@ -2507,9 +2531,7 @@ impl MainWindowState {
     pub fn request_unlock(&mut self) {
         if self.service_connected() && self.administration.is_locked() && !self.waits_for_answer() {
             self.ask_password(
-                "Unlocks the administration mode until it is locked again or not used for 10 \
-                 minutes."
-                    .to_owned(),
+                tr!("main-window.unlocks-the-administration-mode-until").to_owned(),
                 AfterUnlock::Nothing,
             );
         }
@@ -2641,7 +2663,7 @@ impl MainWindowState {
     pub fn password_needed(&mut self, effect: Effect, refusal: String) {
         self.administration.set_locked();
         self.reload_profiles();
-        let reason = sentence(refusal.strip_suffix(UNLOCK_HINT).unwrap_or(&refusal));
+        let reason = sentence(refusal.strip_suffix(unlock_hint()).unwrap_or(&refusal));
         match effect {
             Effect::Activate(_) if self.automatic => self.activation_finished(Err(refusal)),
             Effect::Activate(id) => {
@@ -2662,8 +2684,9 @@ impl MainWindowState {
     pub fn administration_loaded(&mut self, result: Result<AdministrationInfo, String>) {
         match result {
             Ok(info) => self.administration.set_info(info),
-            Err(error) => self.administration.set_error(Some(format!(
-                "The administration mode cannot be read: {error}"
+            Err(error) => self.administration.set_error(Some(tr!(
+                "main-window.the-administration-mode-cannot-be",
+                error
             ))),
         }
     }
@@ -2691,7 +2714,7 @@ impl MainWindowState {
                 }
                 None => self
                     .administration
-                    .set_error(Some(format!("The change was not saved: {error}"))),
+                    .set_error(Some(tr!("main-window.the-change-was-not-saved", error))),
             },
         }
     }
@@ -4472,7 +4495,10 @@ mod tests {
         change(&mut state);
         state.save();
         let save = state.take_effects().pop().unwrap();
-        state.password_needed(save.clone(), format!("editing is protected{UNLOCK_HINT}"));
+        state.password_needed(
+            save.clone(),
+            format!("editing is protected{}", unlock_hint()),
+        );
         assert_eq!(
             state.password_dialog().unwrap().text(),
             "Editing is protected."

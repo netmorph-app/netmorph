@@ -32,6 +32,16 @@ fn unsupported(what: &str) -> io::Error {
     )
 }
 
+pub(crate) mod language {
+    pub(crate) fn of_user() -> Option<String> {
+        None
+    }
+
+    pub(crate) fn of_system() -> Option<String> {
+        None
+    }
+}
+
 pub(crate) mod adapters {
     use std::io;
     use std::sync::mpsc::Sender;

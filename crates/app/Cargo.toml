@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { workspace = true, features = ["string"] }
 netmorph-core.workspace = true
+netmorph-i18n = { workspace = true, features = ["clap"] }
 
 # The user interface is built for Windows only. On other systems the program
 # only reports that it is not supported, so the workspace still builds there

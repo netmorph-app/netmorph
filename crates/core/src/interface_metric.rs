@@ -11,6 +11,7 @@
 //! adapter is left out. Design:
 //! `docs/network.md#setting-interface-metric`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -37,15 +38,19 @@ pub struct InterfaceMetricSetting {
 impl InterfaceMetricSetting {
     /// Title of the step, e.g. `Interface metric 25`.
     pub fn describe(&self) -> String {
-        format!("Interface metric {}", shown(self.metric))
+        tr!(
+            "interface-metric.interface-metric",
+            metric = shown(self.metric)
+        )
     }
 
     /// Errors of the setting.
     pub fn validate(&self) -> Vec<SettingIssue> {
         match self.metric {
             Some(metric) if !(1..=MAX_INTERFACE_METRIC).contains(&metric) => {
-                vec![SettingIssue::error(format!(
-                    "the interface metric must be 1 to {MAX_INTERFACE_METRIC}"
+                vec![SettingIssue::error(tr!(
+                    "interface-metric.the-interface-metric-must-be",
+                    max_interface_metric = MAX_INTERFACE_METRIC
                 ))]
             }
             _ => Vec::new(),
@@ -64,16 +69,18 @@ impl InterfaceMetricSetting {
         if let Some(second) = second
             && second.wanted() != first.wanted()
         {
-            dropped.push(format!(
-                "IPv6 has interface metric {}, captured {} of IPv4",
-                shown(second.wanted()),
-                shown(first.wanted())
+            dropped.push(tr!(
+                "interface-metric.ipv6-has-interface-metric-captured",
+                wanted = shown(second.wanted()),
+                wanted2 = shown(first.wanted())
             ));
         }
         let metric = match first.wanted() {
             Some(metric) if metric > MAX_INTERFACE_METRIC => {
-                dropped.push(format!(
-                    "interface metric {metric} is above {MAX_INTERFACE_METRIC}, captured as automatic"
+                dropped.push(tr!(
+                    "interface-metric.interface-metric-is-above-captured",
+                    metric,
+                    max_interface_metric = MAX_INTERFACE_METRIC
                 ));
                 None
             }
@@ -84,11 +91,14 @@ impl InterfaceMetricSetting {
 }
 
 fn shown(metric: Option<u32>) -> String {
-    metric.map_or_else(|| "automatic".to_owned(), |metric| metric.to_string())
+    metric.map_or_else(
+        || tr!("common.automatic-lower").to_owned(),
+        |metric| metric.to_string(),
+    )
 }
 
 fn no_interface() -> String {
-    "the adapter has no IPv4 or IPv6 interface".to_owned()
+    tr!("interface-metric.the-adapter-has-no-ipv4").to_owned()
 }
 
 /// The metric of one family of an adapter.
@@ -152,15 +162,18 @@ impl InterfaceMetricChanges {
     pub fn summary(&self) -> String {
         match (self.ipv4, self.ipv6) {
             (Some(ipv4), Some(ipv6)) if ipv4 == ipv6 => {
-                format!("IPv4 and IPv6 metric {}", shown(ipv4))
+                tr!(
+                    "interface-metric.ipv4-and-ipv6-metric",
+                    metric = shown(ipv4)
+                )
             }
             (ipv4, ipv6) => {
                 let mut parts = Vec::new();
                 if let Some(metric) = ipv4 {
-                    parts.push(format!("IPv4 metric {}", shown(metric)));
+                    parts.push(tr!("interface-metric.ipv4-metric", metric = shown(metric)));
                 }
                 if let Some(metric) = ipv6 {
-                    parts.push(format!("IPv6 metric {}", shown(metric)));
+                    parts.push(tr!("interface-metric.ipv6-metric", metric = shown(metric)));
                 }
                 parts.join("; ")
             }
@@ -184,7 +197,7 @@ pub fn apply(
     interface: &impl InterfaceMetricInterface,
 ) -> StepOutcome {
     apply_changes(
-        "the interface metric",
+        tr!("interface-metric.the-interface-metric"),
         setting.validate(),
         || {
             interface.read().and_then(|state| {

@@ -51,6 +51,7 @@ use netmorph_core::preferences::{AutomationNotice, TrayAction, UserPreferences};
 use netmorph_core::profile::ItemId;
 use netmorph_core::wifi::Notes;
 use netmorph_core::wifi_options::WifiOptions;
+use netmorph_i18n::{Language, tr};
 use netmorph_ui::{
     AUTO_CLOSE_DELAY_MS, AccessPointKey, AdapterField, AdapterList, Area, AutomationOverview,
     AutostartState, CloseAction, ConditionField, Effect, Field, IpFamily, LogView, MainWindowState,
@@ -172,6 +173,8 @@ pub struct MainView {
     before_sign_in: ServiceSwitch,
     encryption: ServiceSwitch,
     settings_error: Option<String>,
+    /// Language chosen for the texts, `None` for that of Windows.
+    language: Option<Language>,
     /// File with the notes about access points.
     notes_path: Option<PathBuf>,
     wifi_search_input: Entity<InputState>,
@@ -207,21 +210,26 @@ impl EventEmitter<MainViewEvent> for MainView {}
 
 impl MainView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, workers: Workers) -> Self {
-        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Profile name"));
-        let subprofile_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Subprofile name"));
+        let search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("main-window.search")));
+        let name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("common.profile-name")));
+        let subprofile_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder(tr!("main-window.subprofile-name")));
         let note_input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 4)
-                .placeholder("Note")
+                .placeholder(tr!("main-window.note"))
         });
-        let group_name_input = cx.new(|cx| InputState::new(window, cx).placeholder("Group name"));
-        let wifi_search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let group_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("main-window.group-name")));
+        let wifi_search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("main-window.search")));
         let wifi_description_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Description"));
-        let wifi_profile_name_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Same as the network name"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("common.description")));
+        let wifi_profile_name_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr!("main-window.same-as-the-network-name"))
+        });
         let wifi_profile_ssid_input = cx.new(|cx| InputState::new(window, cx));
         let wifi_profile_key_input = cx.new(|cx| InputState::new(window, cx).masked(true));
         let mut subscriptions = vec![
@@ -352,7 +360,12 @@ impl MainView {
         let (password_inputs, password_subscriptions) = administration::inputs(window, cx);
         subscriptions.extend(password_subscriptions);
         let preferences_path = netmorph_platform::preferences_path()
-            .inspect_err(|error| eprintln!("netmorph-app: no preferences file: {error}"))
+            .inspect_err(|error| {
+                eprintln!(
+                    "netmorph-app: {}",
+                    tr!("main-window.no-preferences-file", error)
+                )
+            })
             .ok();
         let preferences = preferences_path
             .as_deref()
@@ -364,6 +377,7 @@ impl MainView {
         let wifi_options = preferences.wifi;
         let automation_on = preferences.automation;
         let automation_notice = preferences.automation_notice;
+        let language = preferences.language;
         let sort = preferences
             .profile_sort
             .as_deref()
@@ -372,7 +386,9 @@ impl MainView {
         let collapsed = preferences.collapsed_groups.clone();
         let favorites = preferences.scanner_favorites.clone();
         let notes_path = netmorph_platform::wifi::notes_path()
-            .inspect_err(|error| eprintln!("netmorph-app: no notes file: {error}"))
+            .inspect_err(|error| {
+                eprintln!("netmorph-app: {}", tr!("main-window.no-notes-file", error))
+            })
             .ok();
         let notes = notes_path.as_deref().map(Notes::load).unwrap_or_default();
         let state = MainWindowState::new(
@@ -414,6 +430,7 @@ impl MainView {
             before_sign_in: ServiceSwitch::default(),
             encryption: ServiceSwitch::default(),
             settings_error: None,
+            language,
             notes_path,
             wifi_search_input,
             wifi_description_input,
@@ -432,6 +449,54 @@ impl MainView {
             shown_area: Area::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Gives every field the placeholder in the language of now. Those of the
+    /// editor are created anew when the window is drawn.
+    fn refresh_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fields.filled_from = None;
+        let fields = [
+            (&self.search_input, tr!("main-window.search")),
+            (&self.name_input, tr!("common.profile-name")),
+            (&self.subprofile_input, tr!("main-window.subprofile-name")),
+            (&self.group_name_input, tr!("main-window.group-name")),
+            (&self.wifi_search_input, tr!("main-window.search")),
+            (&self.wifi_description_input, tr!("common.description")),
+            (
+                &self.wifi_profile_name_input,
+                tr!("main-window.same-as-the-network-name"),
+            ),
+            (
+                &self.connections_filter,
+                tr!("connections.filter-by-process-pid-address"),
+            ),
+        ]
+        .into_iter()
+        .chain(self.password_inputs.placeholders())
+        .chain(
+            self.drive_passwords
+                .inputs
+                .values()
+                .map(|input| (input, tr!("common.password"))),
+        )
+        .chain(
+            self.console_inputs
+                .iter()
+                .map(|(field, input)| (input, field.placeholder())),
+        )
+        .chain(
+            self.scanner_inputs
+                .iter()
+                .map(|(field, input)| (input, field.placeholder())),
+        );
+        for (input, placeholder) in fields {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(placeholder, window, cx);
+            });
+        }
+        self.note_input.update(cx, |input, cx| {
+            input.set_placeholder(tr!("main-window.note"), window, cx);
+        });
     }
 
     /// The state behind the window.
@@ -482,7 +547,7 @@ impl MainView {
         self.settings_error = self
             .change_preferences(|preferences| preferences.automation = on)
             .err()
-            .map(|error| format!("The setting was not saved: {error}"));
+            .map(|error| tr!("common.the-setting-was-not-saved", error));
         // The switch works for this run of the app even if it is not saved.
         cx.emit(MainViewEvent::Automation(on));
         cx.notify();
@@ -562,7 +627,10 @@ impl MainView {
                             (sort != SortOrder::Manual).then(|| sort.name().to_owned());
                         preferences.collapsed_groups = collapsed;
                     }) {
-                        eprintln!("netmorph-app: cannot save the preferences: {error}");
+                        eprintln!(
+                            "netmorph-app: {}",
+                            tr!("common.cannot-save-the-preferences", error)
+                        );
                     }
                     continue;
                 }
@@ -599,7 +667,10 @@ impl MainView {
                     if let Err(error) = self.change_preferences(|preferences| {
                         preferences.close_activation_on_success = close;
                     }) {
-                        eprintln!("netmorph-app: cannot save the preferences: {error}");
+                        eprintln!(
+                            "netmorph-app: {}",
+                            tr!("common.cannot-save-the-preferences", error)
+                        );
                     }
                     continue;
                 }
@@ -760,7 +831,7 @@ impl MainView {
         let path = self
             .preferences_path
             .as_deref()
-            .ok_or_else(|| "the folder for user data is unknown".to_owned())?;
+            .ok_or_else(|| tr!("common.the-folder-for-user-data").to_owned())?;
         let mut preferences = UserPreferences::load(path);
         change(&mut preferences);
         preferences.save(path).map_err(|error| error.to_string())

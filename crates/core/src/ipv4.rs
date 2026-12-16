@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::net::Ipv4Addr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -45,7 +46,7 @@ impl fmt::Display for Mode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Dhcp => "DHCP",
-            Self::Static => "static",
+            Self::Static => tr!("common.static"),
         })
     }
 }
@@ -116,7 +117,11 @@ impl Gateway {
 impl fmt::Display for Gateway {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.metric {
-            Some(metric) => write!(f, "{} (metric {metric})", self.address),
+            Some(metric) => f.write_str(&tr!(
+                "common.address-with-metric",
+                address = self.address,
+                metric
+            )),
             None => write!(f, "{}", self.address),
         }
     }
@@ -191,7 +196,7 @@ impl Ipv4Setting {
             (Mode::Static, [first, ..]) => first.to_string(),
             (mode, _) => mode.to_string(),
         };
-        format!("IPv4 {addresses}, DNS {dns}")
+        tr!("ipv4.ipv4-dns", addresses, dns)
     }
 
     /// Errors and warnings of the setting.
@@ -209,101 +214,115 @@ impl Ipv4Setting {
 
     fn check_addresses(&self, issues: &mut Vec<SettingIssue>) {
         match self.address_mode {
-            Mode::Dhcp if !self.addresses.is_empty() => issues.push(SettingIssue::error(
-                "addresses are only allowed with static addresses",
-            )),
-            Mode::Static if self.addresses.is_empty() => issues.push(SettingIssue::error(
-                "static addresses need at least one address",
-            )),
+            Mode::Dhcp if !self.addresses.is_empty() => issues.push(SettingIssue::error(tr!(
+                "common.addresses-are-only-allowed-with"
+            ))),
+            Mode::Static if self.addresses.is_empty() => issues.push(SettingIssue::error(tr!(
+                "common.static-addresses-need-at-least"
+            ))),
             Mode::Dhcp | Mode::Static => {}
         }
         for entry in &self.addresses {
             let address = entry.address;
             if !(1..=32).contains(&entry.prefix_length) {
-                issues.push(SettingIssue::error(format!(
-                    "{entry}: the prefix length must be 1 to 32"
+                issues.push(SettingIssue::error(tr!(
+                    "ipv4.the-prefix-length-must-be",
+                    entry
                 )));
             } else if !is_host_address(address) {
-                issues.push(SettingIssue::error(format!(
-                    "{address} cannot be the address of an adapter"
+                issues.push(SettingIssue::error(tr!(
+                    "common.cannot-be-the-address-of",
+                    address
                 )));
             } else if entry.prefix_length <= 30 {
                 let host_bits = u32::MAX >> entry.prefix_length;
                 let host = u32::from(address) & host_bits;
                 if host == 0 {
-                    issues.push(SettingIssue::error(format!(
-                        "{entry} is the address of the network itself"
+                    issues.push(SettingIssue::error(tr!(
+                        "ipv4.is-the-address-of-the",
+                        entry
                     )));
                 } else if host == host_bits {
-                    issues.push(SettingIssue::error(format!(
-                        "{entry} is the broadcast address of its network"
+                    issues.push(SettingIssue::error(tr!(
+                        "ipv4.is-the-broadcast-address-of",
+                        entry
                     )));
                 }
             }
         }
         check_duplicates(
             self.addresses.iter().map(|entry| entry.address),
-            "address",
+            tr!("common.address-lower"),
             issues,
         );
     }
 
     fn check_gateways(&self, issues: &mut Vec<SettingIssue>) {
         if self.address_mode == Mode::Dhcp && !self.gateways.is_empty() {
-            issues.push(SettingIssue::error(
-                "gateways are only allowed with static addresses",
-            ));
+            issues.push(SettingIssue::error(tr!(
+                "common.gateways-are-only-allowed-with"
+            )));
         }
         for gateway in &self.gateways {
             let address = gateway.address;
             if !is_server_address(address) || address.is_loopback() {
-                issues.push(SettingIssue::error(format!(
-                    "{address} cannot be a gateway"
+                issues.push(SettingIssue::error(tr!(
+                    "common.cannot-be-a-gateway",
+                    address
                 )));
             } else if self.addresses.iter().any(|entry| entry.address == address) {
-                issues.push(SettingIssue::warning(format!(
-                    "gateway {address} is an address of the adapter itself"
+                issues.push(SettingIssue::warning(tr!(
+                    "common.gateway-is-an-address-of",
+                    address
                 )));
             } else if self.address_mode == Mode::Static
                 && !self.addresses.iter().any(|entry| entry.contains(address))
             {
-                issues.push(SettingIssue::warning(format!(
-                    "gateway {address} is outside the networks of the addresses"
+                issues.push(SettingIssue::warning(tr!(
+                    "ipv4.gateway-is-outside-the-networks",
+                    address
                 )));
             }
             if let Some(metric) = gateway.metric
                 && !(1..=MAX_GATEWAY_METRIC).contains(&metric)
             {
-                issues.push(SettingIssue::error(format!(
-                    "gateway {address}: the metric must be 1 to {MAX_GATEWAY_METRIC}"
+                issues.push(SettingIssue::error(tr!(
+                    "common.gateway-the-metric-must-be",
+                    address,
+                    max_gateway_metric = MAX_GATEWAY_METRIC
                 )));
             }
         }
         check_duplicates(
             self.gateways.iter().map(|gateway| gateway.address),
-            "gateway",
+            tr!("common.gateway-lower"),
             issues,
         );
     }
 
     fn check_dns(&self, issues: &mut Vec<SettingIssue>) {
         match self.dns_mode {
-            Mode::Dhcp if !self.dns_servers.is_empty() => issues.push(SettingIssue::error(
-                "DNS servers are only allowed with static DNS",
-            )),
-            Mode::Static if self.dns_servers.is_empty() => issues.push(SettingIssue::error(
-                "static DNS needs at least one DNS server",
-            )),
+            Mode::Dhcp if !self.dns_servers.is_empty() => issues.push(SettingIssue::error(tr!(
+                "common.dns-servers-are-only-allowed"
+            ))),
+            Mode::Static if self.dns_servers.is_empty() => {
+                issues.push(SettingIssue::error(tr!("common.static-dns-needs-at-least")))
+            }
             Mode::Dhcp | Mode::Static => {}
         }
         for &server in &self.dns_servers {
             if !is_server_address(server) {
-                issues.push(SettingIssue::error(format!(
-                    "{server} cannot be a DNS server"
+                issues.push(SettingIssue::error(tr!(
+                    "common.cannot-be-a-dns-server",
+                    server
                 )));
             }
         }
-        check_duplicates(self.dns_servers.iter().copied(), "DNS server", issues);
+        check_duplicates(
+            self.dns_servers.iter().copied(),
+            tr!("common.dns-server"),
+            issues,
+        );
     }
 
     /// The setting that describes the state of an adapter, for "capture the
@@ -334,17 +353,22 @@ impl Ipv4Setting {
                 .addresses
                 .iter()
                 .map(ToString::to_string)
-                .chain(state.gateways.iter().map(|g| format!("gateway {g}")))
+                .chain(
+                    state
+                        .gateways
+                        .iter()
+                        .map(|g| tr!("common.gateway-with-address", g)),
+                )
                 .collect();
             if !entries.is_empty() {
-                dropped.push(format!(
-                    "static entries next to DHCP left out: {}",
-                    entries.join(", ")
+                dropped.push(tr!(
+                    "ipv4.static-entries-next-to-dhcp",
+                    entries = entries.join(", ")
                 ));
             }
         } else {
             if state.addresses.is_empty() {
-                return Err("DHCP is off, but the adapter has no static address".to_owned());
+                return Err(tr!("ipv4.dhcp-is-off-but-the").to_owned());
             }
             setting.address_mode = Mode::Static;
             setting.addresses.clone_from(&state.addresses);
@@ -353,7 +377,7 @@ impl Ipv4Setting {
         }
         setting.dns_servers = captured_servers(
             &state.dns_servers,
-            "DNS server",
+            tr!("common.dns-server"),
             is_server_address,
             &mut dropped,
         );
@@ -362,7 +386,7 @@ impl Ipv4Setting {
         }
         setting.wins_servers = captured_servers(
             &state.wins_servers,
-            "WINS server",
+            tr!("common.wins-server"),
             |server| is_server_address(server) && !server.is_loopback(),
             &mut dropped,
         );
@@ -373,9 +397,10 @@ impl Ipv4Setting {
                 .iter()
                 .map(ToString::to_string)
                 .collect();
-            dropped.push(format!(
-                "at most {MAX_WINS_SERVERS} WINS servers are possible, left out: {}",
-                rest.join(", ")
+            dropped.push(tr!(
+                "ipv4.at-most-wins-servers-are",
+                max_wins_servers = MAX_WINS_SERVERS,
+                rest = rest.join(", ")
             ));
         }
         if let Some(error) = setting.validate().into_iter().find(SettingIssue::is_error) {
@@ -415,14 +440,17 @@ fn captured_gateways(gateways: &[Gateway], dropped: &mut Vec<String>) -> Vec<Gat
     for gateway in gateways {
         let address = gateway.address;
         if !is_server_address(address) || address.is_loopback() {
-            dropped.push(format!("invalid gateway {address} left out"));
+            dropped.push(tr!("common.invalid-gateway-left-out", address));
         } else if captured.iter().any(|known| known.address == address) {
-            dropped.push(format!("second gateway {gateway} left out"));
+            dropped.push(tr!("common.second-gateway-left-out", gateway));
         } else if let Some(metric) = gateway.metric
             && metric > MAX_GATEWAY_METRIC
         {
-            dropped.push(format!(
-                "gateway {address}: metric {metric} is above {MAX_GATEWAY_METRIC}, captured as automatic"
+            dropped.push(tr!(
+                "common.gateway-metric-is-above-captured",
+                address,
+                metric,
+                max_gateway_metric = MAX_GATEWAY_METRIC
             ));
             captured.push(Gateway::new(address));
         } else {
@@ -444,9 +472,9 @@ pub(crate) fn captured_servers<A: Copy + PartialEq + fmt::Display>(
     let mut captured = Vec::new();
     for &server in servers {
         if !valid(server) {
-            dropped.push(format!("invalid {what} entry {server} left out"));
+            dropped.push(tr!("ipv4.invalid-entry-left-out", what, server));
         } else if captured.contains(&server) {
-            dropped.push(format!("{what} {server} listed twice, second left out"));
+            dropped.push(tr!("ipv4.listed-twice-second-left-out", what, server));
         } else {
             captured.push(server);
         }
@@ -456,18 +484,20 @@ pub(crate) fn captured_servers<A: Copy + PartialEq + fmt::Display>(
 
 fn check_wins(servers: &[Ipv4Addr], issues: &mut Vec<SettingIssue>) {
     if servers.len() > MAX_WINS_SERVERS {
-        issues.push(SettingIssue::error(format!(
-            "at most {MAX_WINS_SERVERS} WINS servers are possible"
+        issues.push(SettingIssue::error(tr!(
+            "ipv4.at-most-wins-servers-are-possible",
+            max_wins_servers = MAX_WINS_SERVERS
         )));
     }
     for &server in servers {
         if !is_server_address(server) || server.is_loopback() {
-            issues.push(SettingIssue::error(format!(
-                "{server} cannot be a WINS server"
+            issues.push(SettingIssue::error(tr!(
+                "ipv4.cannot-be-a-wins-server",
+                server
             )));
         }
     }
-    check_duplicates(servers.iter().copied(), "WINS server", issues);
+    check_duplicates(servers.iter().copied(), tr!("common.wins-server"), issues);
 }
 
 /// An error for every address listed more than once.
@@ -480,8 +510,10 @@ pub(crate) fn check_duplicates<A: Copy + Eq + std::hash::Hash + fmt::Display>(
     let mut reported = HashSet::new();
     for address in addresses {
         if !seen.insert(address) && reported.insert(address) {
-            issues.push(SettingIssue::error(format!(
-                "{what} {address} is listed twice"
+            issues.push(SettingIssue::error(tr!(
+                "ipv4.is-listed-twice",
+                what,
+                address
             )));
         }
     }
@@ -574,41 +606,50 @@ impl Ipv4Changes {
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         if let Some(dhcp) = self.dhcp {
-            parts.push(format!("DHCP {}", if dhcp { "on" } else { "off" }));
+            parts.push(tr!(
+                "ipv4.dhcp",
+                state = if dhcp {
+                    tr!("common.on-lower")
+                } else {
+                    tr!("common.off-lower")
+                }
+            ));
         }
         let removed = list(
-            self.remove_addresses
-                .iter()
-                .map(ToString::to_string)
-                .chain(self.remove_gateways.iter().map(|g| format!("gateway {g}"))),
+            self.remove_addresses.iter().map(ToString::to_string).chain(
+                self.remove_gateways
+                    .iter()
+                    .map(|g| tr!("common.gateway-with-address", g)),
+            ),
         );
         if !removed.is_empty() {
-            parts.push(format!("removed {removed}"));
+            parts.push(tr!("common.removed", removed));
         }
         let added = list(
-            self.add_addresses
-                .iter()
-                .map(ToString::to_string)
-                .chain(self.add_gateways.iter().map(|g| format!("gateway {g}"))),
+            self.add_addresses.iter().map(ToString::to_string).chain(
+                self.add_gateways
+                    .iter()
+                    .map(|g| tr!("common.gateway-with-address", g)),
+            ),
         );
         if !added.is_empty() {
-            parts.push(format!("added {added}"));
+            parts.push(tr!("common.added", added));
         }
         if let Some(servers) = &self.dns_servers {
             parts.push(match servers.as_slice() {
-                [] => "DNS servers from DHCP".to_owned(),
-                servers => format!(
-                    "DNS servers {}",
-                    list(servers.iter().map(ToString::to_string))
+                [] => tr!("ipv4.dns-servers-from-dhcp").to_owned(),
+                servers => tr!(
+                    "common.dns-servers",
+                    servers = list(servers.iter().map(ToString::to_string))
                 ),
             });
         }
         if let Some(servers) = &self.wins_servers {
             parts.push(match servers.as_slice() {
-                [] => "WINS servers removed".to_owned(),
-                servers => format!(
-                    "WINS servers {}",
-                    list(servers.iter().map(ToString::to_string))
+                [] => tr!("ipv4.wins-servers-removed").to_owned(),
+                servers => tr!(
+                    "ipv4.wins-servers",
+                    servers = list(servers.iter().map(ToString::to_string))
                 ),
             });
         }
@@ -658,7 +699,7 @@ pub fn apply(setting: &Ipv4Setting, interface: &impl Ipv4Interface) -> StepOutco
     let state = match interface.read() {
         Ok(state) => state,
         Err(error) => {
-            return StepOutcome::failed(format!("cannot read the IPv4 configuration: {error}"));
+            return StepOutcome::failed(tr!("common.cannot-read-the-ipv4-configuration", error));
         }
     };
     let changes = Ipv4Changes::between(&state, setting);
@@ -669,7 +710,7 @@ pub fn apply(setting: &Ipv4Setting, interface: &impl Ipv4Interface) -> StepOutco
         };
     }
     if let Err(error) = interface.write(&changes) {
-        return StepOutcome::failed(format!("changing the IPv4 configuration failed: {error}"));
+        return StepOutcome::failed(tr!("ipv4.changing-the-ipv4-configuration-failed", error));
     }
     let summary = changes.summary();
     if warnings.is_empty() {

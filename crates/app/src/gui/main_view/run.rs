@@ -9,7 +9,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::Textarea;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -18,9 +17,11 @@ use gpui_kit::{
 };
 use netmorph_core::programs::{DEFAULT_GRACE_SECONDS, WindowState};
 use netmorph_core::script::{DEFAULT_TIMEOUT_SECONDS, ScriptLanguage, ScriptTime};
+use netmorph_i18n::tr;
 use netmorph_ui::{RowKey, RunField, RunSetting, TcpipField, TcpipForm};
 
 use super::MainView;
+use crate::gui::text_input::text_area;
 
 /// Width of a field for seconds, in logical pixels.
 const SECONDS_WIDTH: f32 = 84.;
@@ -28,14 +29,14 @@ const SECONDS_WIDTH: f32 = 84.;
 /// Placeholder of a field of the scripts and programs.
 pub(super) fn placeholder(field: RunField) -> &'static str {
     match field {
-        RunField::Script(_) => "Text of the script",
+        RunField::Script(_) => tr!("run.text-of-the-script"),
         RunField::ScriptTimeout(_) => "60",
         RunField::Delay(_) => "0",
         RunField::StartPath(_) => r"C:\Tools\program.exe",
-        RunField::StartArguments(_) => "arguments (optional)",
-        RunField::StartFolder(_) => "start in folder (optional)",
-        RunField::StartWait(_) => "no wait",
-        RunField::StopProcess(_) => r"program.exe or C:\Tools\program.exe",
+        RunField::StartArguments(_) => tr!("run.arguments-optional"),
+        RunField::StartFolder(_) => tr!("run.start-in-folder-optional"),
+        RunField::StartWait(_) => tr!("run.no-wait"),
+        RunField::StopProcess(_) => tr!("run.program-exe-or-c-tools"),
         RunField::StopGrace(_) => "5",
     }
 }
@@ -107,47 +108,44 @@ impl MainView {
                 })
             });
         let runner = match language {
-            ScriptLanguage::Batch => "the command processor (cmd.exe)",
-            ScriptLanguage::Powershell => "Windows PowerShell",
+            ScriptLanguage::Batch => tr!("run.the-command-processor-cmd-exe"),
+            ScriptLanguage::Powershell => tr!("run.windows-powershell"),
         };
         vec![
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "Runs {} with the rights of the user who activates, without a window. Exit \
-                     code 0 is a success, any other fails the step; the end of the output goes \
-                     into the log. The text is stored in the profile and exported with it: do \
-                     not put passwords into it.",
-                    setting.default_time()
+                .child(tr!(
+                    "run.runs-with-the-rights-of",
+                    time = setting.default_time()
                 ))
                 .into_any_element(),
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(div().text_sm().child("Language"))
+                .child(div().text_sm().child(tr!("run.language")))
                 .child(choice)
                 .into_any_element(),
             v_flex()
                 .gap_1()
                 .children(
                     self.tcpip_textarea(text)
-                        .map(|input| Textarea::new(input).small()),
+                        .map(|input| text_area(input).small()),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(format!("Run by {runner}. Without text nothing runs.")),
+                        .child(tr!("run.run-by-without-text-nothing", runner)),
                 )
                 .into_any_element(),
             self.render_seconds_field(
                 form,
                 timeout,
-                "Timeout",
-                format!(
-                    "Seconds the script may run, {DEFAULT_TIMEOUT_SECONDS} if empty. After that \
-                     it is ended with the programs it started and the step fails."
+                tr!("common.timeout"),
+                tr!(
+                    "run.seconds-the-script-may-run",
+                    default_timeout_seconds = DEFAULT_TIMEOUT_SECONDS
                 ),
                 cx,
             ),
@@ -167,12 +165,9 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "Ends programs of the user who activates, {}. A program is named by its \
-                     file name or its whole path. Its windows are asked to close; what still \
-                     runs after the time to close is ended without saving. Programs that do \
-                     not run are skipped.",
-                    setting.default_time()
+                .child(tr!(
+                    "run.ends-programs-of-the-user",
+                    time = setting.default_time()
                 ))
                 .into_any_element(),
         ];
@@ -180,13 +175,16 @@ impl MainView {
             let key = row.key;
             let process = TcpipField::Run(RunField::StopProcess(key));
             let grace = TcpipField::Run(RunField::StopGrace(key));
-            let errors: Vec<String> = [(process, "Name"), (grace, "Time to close")]
-                .into_iter()
-                .filter_map(|(field, name)| {
-                    form.field_error(field)
-                        .map(|message| format!("{name}: {message}"))
-                })
-                .collect();
+            let errors: Vec<String> = [
+                (process, tr!("common.name")),
+                (grace, tr!("run.time-to-close")),
+            ]
+            .into_iter()
+            .filter_map(|(field, name)| {
+                form.field_error(field)
+                    .map(|message| format!("{name}: {message}"))
+            })
+            .collect();
             let field_key = usize::try_from(key).unwrap_or_default();
             body.push(
                 v_flex()
@@ -208,7 +206,7 @@ impl MainView {
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::Close)
-                                        .tooltip("Remove")
+                                        .tooltip(tr!("common.remove"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.change_editor(cx, |editor| {
                                                 editor.tcpip_mut().run_mut().remove_stop(key);
@@ -222,7 +220,7 @@ impl MainView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_none().text_sm().child("Time to close"))
+                            .child(div().flex_none().text_sm().child(tr!("run.time-to-close")))
                             .child(self.tcpip_field_input(form, grace, Some(SECONDS_WIDTH)))
                             .child(
                                 div()
@@ -230,9 +228,9 @@ impl MainView {
                                     .min_w_0()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child(format!(
-                                        "seconds, {DEFAULT_GRACE_SECONDS} if empty; 0 ends at \
-                                         once"
+                                    .child(tr!(
+                                        "run.seconds-if-empty-0-ends",
+                                        default_grace_seconds = DEFAULT_GRACE_SECONDS
                                     )),
                             ),
                     )
@@ -251,7 +249,7 @@ impl MainView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Plus)
-                        .label("Program")
+                        .label(tr!("run.program"))
                         .disabled(!form.run().can_add_stop())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_editor(cx, |editor| {
@@ -275,7 +273,7 @@ impl MainView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Select".into()),
+            prompt: Some(tr!("run.select").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = match chosen.await {
@@ -316,13 +314,9 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(format!(
-                    "Starts programs or opens documents for the user who activates, {}, in \
-                     the order listed. Variables such as %ProgramFiles% are replaced. With a \
-                     wait the step waits for the end of the program: exit code 0 is a success, \
-                     any other fails the step; a program that still runs after the wait goes on \
-                     and the step ends with a warning.",
-                    setting.default_time()
+                .child(tr!(
+                    "run.starts-programs-or-opens-documents",
+                    time = setting.default_time()
                 ))
                 .into_any_element(),
         ];
@@ -330,7 +324,7 @@ impl MainView {
             let key = row.key;
             let path = TcpipField::Run(RunField::StartPath(key));
             let wait = TcpipField::Run(RunField::StartWait(key));
-            let errors: Vec<String> = [(path, "Path"), (wait, "Wait")]
+            let errors: Vec<String> = [(path, tr!("run.path")), (wait, tr!("run.wait"))]
                 .into_iter()
                 .filter_map(|(field, name)| {
                     form.field_error(field)
@@ -384,7 +378,7 @@ impl MainView {
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::FolderOpen)
-                                        .tooltip("Choose a program or document")
+                                        .tooltip(tr!("run.choose-a-program-or-document"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.choose_program(key, window, cx);
                                         })),
@@ -396,7 +390,7 @@ impl MainView {
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::Close)
-                                        .tooltip("Remove")
+                                        .tooltip(tr!("common.remove"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.change_editor(cx, |editor| {
                                                 editor.tcpip_mut().run_mut().remove_start(key);
@@ -426,11 +420,8 @@ impl MainView {
                             .child(
                                 Checkbox::new(("start-elevated", field_key))
                                     .checked(row.elevated)
-                                    .label("As administrator")
-                                    .tooltip(
-                                        "Windows asks for administrator rights when the \
-                                         profile is activated; declining fails the step",
-                                    )
+                                    .label(tr!("run.as-administrator"))
+                                    .tooltip(tr!("run.windows-asks-for-administrator-rights"))
                                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                         let checked = *checked;
                                         this.change_editor(cx, |editor| {
@@ -447,7 +438,7 @@ impl MainView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_none().text_sm().child("Wait"))
+                            .child(div().flex_none().text_sm().child(tr!("run.wait")))
                             .child(self.tcpip_field_input(form, wait, Some(SECONDS_WIDTH)))
                             .child(
                                 div()
@@ -455,7 +446,7 @@ impl MainView {
                                     .min_w_0()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child("seconds for the end of the program"),
+                                    .child(tr!("run.seconds-for-the-end-of")),
                             ),
                     )
                     .children(
@@ -473,7 +464,7 @@ impl MainView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Plus)
-                        .label("Program")
+                        .label(tr!("run.program"))
                         .disabled(!form.run().can_add_start())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_editor(cx, |editor| {
@@ -497,10 +488,8 @@ impl MainView {
         self.render_seconds_field(
             form,
             TcpipField::Run(RunField::Delay(setting)),
-            "Delay",
-            "Seconds relative to the network changes: negative runs that long before them, \
-             positive after them. Empty runs with them."
-                .to_owned(),
+            tr!("common.delay"),
+            tr!("run.seconds-relative-to-the-network").to_owned(),
             cx,
         )
     }

@@ -14,6 +14,7 @@ use std::net::Ipv6Addr;
 
 use netmorph_core::adapter::AdapterId;
 use netmorph_core::ipv6::{AddressEntry, Gateway, Ipv6Changes, Ipv6State};
+use netmorph_i18n::tr;
 use wmi::{Variant, WMIConnection};
 
 use super::cim::{STANDARD_CIMV2, connect, context};
@@ -61,7 +62,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv6Changes) -> io::Result<()> {
             "NextHop",
             &gateway.address,
         )
-        .map_err(|error| context(&format!("removing gateway {gateway}"), error))?;
+        .map_err(|error| context(&tr!("common.removing-gateway", gateway), error))?;
     }
     for address in &changes.remove_addresses {
         delete_everywhere(
@@ -71,7 +72,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv6Changes) -> io::Result<()> {
             "IPAddress",
             &address.address,
         )
-        .map_err(|error| context(&format!("removing {address}"), error))?;
+        .map_err(|error| context(&tr!("common.removing", address), error))?;
     }
     for address in &changes.add_addresses {
         invoke(
@@ -84,7 +85,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv6Changes) -> io::Result<()> {
                 ("PrefixLength", Variant::UI1(address.prefix_length)),
             ],
         )
-        .map_err(|error| context(&format!("adding {address}"), error))?;
+        .map_err(|error| context(&tr!("common.adding", address), error))?;
     }
     for gateway in &changes.add_gateways {
         invoke(
@@ -106,7 +107,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv6Changes) -> io::Result<()> {
                 ),
             ],
         )
-        .map_err(|error| context(&format!("adding gateway {gateway}"), error))?;
+        .map_err(|error| context(&tr!("common.adding-gateway", gateway), error))?;
     }
     switch(&mut cim, &interface, changes, true)?;
     if let Some(servers) = &changes.dns_servers {
@@ -135,12 +136,12 @@ fn switch(
         return Ok(());
     }
     let action = match (on, switches.len()) {
-        (true, 2) => "switching DHCPv6 and router discovery on",
-        (false, 2) => "switching DHCPv6 and router discovery off",
-        (true, _) if switches[0].0 == "Dhcp" => "switching DHCPv6 on",
-        (false, _) if switches[0].0 == "Dhcp" => "switching DHCPv6 off",
-        (true, _) => "switching router discovery on",
-        (false, _) => "switching router discovery off",
+        (true, 2) => tr!("ipv6.switching-dhcpv6-and-router-discovery"),
+        (false, 2) => tr!("ipv6.switching-dhcpv6-and-router-discovery-off"),
+        (true, _) if switches[0].0 == "Dhcp" => tr!("ipv6.switching-dhcpv6-on"),
+        (false, _) if switches[0].0 == "Dhcp" => tr!("ipv6.switching-dhcpv6-off"),
+        (true, _) => tr!("ipv6.switching-router-discovery-on"),
+        (false, _) => tr!("ipv6.switching-router-discovery-off"),
     };
     set_switches(cim, interface, Family::Ipv6, &switches, action)
 }

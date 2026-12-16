@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
+use netmorph_i18n::Language;
 use serde_json::{Map, Value};
 
 use crate::adapter::AdapterId;
@@ -59,6 +60,9 @@ const AUTOMATION_NOTICE: &str = "automationNotice";
 
 /// Name of the property with the favorites of the network scanner.
 const SCANNER_FAVORITES: &str = "scannerFavorites";
+
+/// Name of the property with the language of the texts.
+const LANGUAGE: &str = "language";
 
 /// What a click or double click on the tray icon does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -163,6 +167,8 @@ pub struct UserPreferences {
     pub automation_notice: AutomationNotice,
     /// Hosts the user marked in the network scanner, in the order marked.
     pub scanner_favorites: Vec<Favorite>,
+    /// Language of the texts. Default: that of Windows.
+    pub language: Option<Language>,
     /// Properties this program does not know, kept for a newer one.
     other: Map<String, Value>,
 }
@@ -181,6 +187,7 @@ impl Default for UserPreferences {
             automation: false,
             automation_notice: AutomationNotice::default(),
             scanner_favorites: Vec::new(),
+            language: None,
             other: Map::new(),
         }
     }
@@ -266,6 +273,14 @@ impl UserPreferences {
             }
             None => defaults.automation_notice,
         };
+        // Likewise; a language without texts is that of Windows.
+        let language = match other.get(LANGUAGE) {
+            Some(Value::String(code)) => Language::from_code(code),
+            _ => None,
+        };
+        if language.is_some() || other.get(LANGUAGE).is_some_and(|value| !value.is_string()) {
+            other.remove(LANGUAGE);
+        }
         Self {
             hidden_adapters,
             close_activation_on_success,
@@ -278,6 +293,7 @@ impl UserPreferences {
             automation,
             automation_notice,
             scanner_favorites,
+            language,
             other,
         }
     }
@@ -329,6 +345,12 @@ impl UserPreferences {
                 Value::String(self.automation_notice.name().to_owned()),
             );
         }
+        if let Some(language) = self.language {
+            root.insert(
+                LANGUAGE.to_owned(),
+                Value::String(language.code().to_owned()),
+            );
+        }
         if let Some(sort) = &self.profile_sort {
             root.insert(PROFILE_SORT.to_owned(), Value::String(sort.clone()));
         }
@@ -373,6 +395,13 @@ impl UserPreferences {
         temporary.push(".tmp");
         std::fs::write(&temporary, self.to_json())?;
         std::fs::rename(&temporary, path)
+    }
+
+    /// Chooses the language of the texts, `None` for that of Windows. Also
+    /// drops the code of an unknown language kept from the file.
+    pub fn set_language(&mut self, language: Option<Language>) {
+        self.language = language;
+        self.other.remove(LANGUAGE);
     }
 
     /// Hides or shows an adapter. Returns whether this changed anything.
@@ -510,6 +539,34 @@ mod tests {
         assert!(text.contains("\"trayDoubleClick\": \"nothing\""));
         assert!(text.contains("\"keepNetworkInfoOpen\": true"));
         assert_eq!(UserPreferences::from_json(&text), preferences);
+    }
+
+    #[test]
+    fn language_is_written_only_when_chosen() {
+        let mut preferences = UserPreferences::default();
+        assert!(!preferences.to_json().contains(LANGUAGE));
+        for language in Language::ALL {
+            preferences.set_language(Some(language));
+            let text = preferences.to_json();
+            assert!(
+                text.contains(&format!("\"language\": \"{}\"", language.code())),
+                "{text}"
+            );
+            assert_eq!(UserPreferences::from_json(&text), preferences);
+        }
+        assert_eq!(
+            UserPreferences::from_json(r#"{"language": 3}"#),
+            UserPreferences::default()
+        );
+    }
+
+    #[test]
+    fn an_unknown_language_stays_until_another_is_chosen() {
+        let mut preferences = UserPreferences::from_json(r#"{"language": "fr"}"#);
+        assert_eq!(preferences.language, None);
+        assert!(preferences.to_json().contains("\"language\": \"fr\""));
+        preferences.set_language(None);
+        assert!(!preferences.to_json().contains(LANGUAGE));
     }
 
     #[test]

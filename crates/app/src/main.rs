@@ -14,27 +14,15 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use netmorph_core::command_line::ExitStatus;
+use netmorph_i18n::{help, tr};
 
 #[cfg(windows)]
 mod gui;
 
 /// Text at the end of the help.
-const AFTER_HELP: &str = "\
-Profiles are named by name (case is ignored) or ID; a name that starts \
-with '-' only by its ID. If one is not found, none is activated.
-
-Windows shells do not wait for programs with windows. To get the exit \
-code, wait explicitly, e.g. start /wait \"\" netmorph-app.exe --activate \
-Office --silent
-
-Exit codes of --activate:
-  0  success: every step succeeded or was unchanged
-  1  warning
-  2  a step failed or a profile could not be activated
-  3  canceled
-  4  service not available or profiles not readable, nothing activated
-  5  profile not found or name ambiguous, nothing activated
-  6  wrong arguments";
+fn after_help() -> &'static str {
+    tr!("app.profiles-are-named-by-name")
+}
 
 /// User interface of netmorph.
 #[derive(Debug, Parser)]
@@ -42,7 +30,7 @@ Exit codes of --activate:
     name = "netmorph-app",
     version = netmorph_core::VERSION,
     long_version = netmorph_core::long_version(),
-    after_help = AFTER_HELP
+    after_help = after_help()
 )]
 struct Args {
     /// Start minimized with the tray icon only, without the main window, as
@@ -67,12 +55,15 @@ struct Args {
 
 fn main() -> ExitCode {
     #[cfg(windows)]
-    gui::attach_parent_console();
-    let args = match Args::try_parse_from(with_help_aliases(std::env::args_os())) {
+    {
+        gui::attach_parent_console();
+        netmorph_platform::language::set_for_user();
+    }
+    let args: Args = match help::parse(with_help_aliases(std::env::args_os())) {
         Ok(args) => args,
         Err(error) => {
             // Help and version are no error.
-            let status = if error.use_stderr() {
+            let status = if error.is_error() {
                 ExitStatus::Usage
             } else {
                 ExitStatus::Success
@@ -99,18 +90,18 @@ fn with_help_aliases(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> 
 
 /// Help, version or an error of the arguments: on the console if there is
 /// one, otherwise in a message window, e.g. when started from a shortcut.
-fn show_parse_result(error: &clap::Error) {
+fn show_parse_result(error: &help::Failure) {
     #[cfg(windows)]
     if !gui::has_console() {
-        let kind = if error.use_stderr() {
+        let kind = if error.is_error() {
             gui::MessageKind::Error
         } else {
             gui::MessageKind::Information
         };
-        gui::show_message(error.render().to_string().trim_end(), kind);
+        gui::show_message(error.to_string().trim_end(), kind);
         return;
     }
-    let _ = error.print();
+    error.print();
 }
 
 #[cfg(windows)]
@@ -131,8 +122,11 @@ fn run(args: &Args) -> ExitCode {
 #[cfg(not(windows))]
 fn run(_args: &Args) -> ExitCode {
     eprintln!(
-        "netmorph-app {}: the user interface is only available on Windows.",
-        netmorph_core::VERSION
+        "{}",
+        tr!(
+            "app.netmorph-app-the-user-interface",
+            version = netmorph_core::VERSION
+        )
     );
     ExitCode::from(ExitStatus::Failed.code())
 }
@@ -153,6 +147,7 @@ mod tests {
     #[test]
     fn command_line_definition_is_valid() {
         Args::command().debug_assert();
+        assert_eq!(help::differences(&Args::command()), [""; 0]);
     }
 
     #[test]

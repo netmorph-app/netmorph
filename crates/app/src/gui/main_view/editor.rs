@@ -11,7 +11,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputGroup, Textarea};
+use gpui_kit::component::input::InputGroup;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -28,6 +28,7 @@ use netmorph_core::adapter_state::AdapterAction;
 use netmorph_core::netbios::NetbiosMode;
 use netmorph_core::script::ScriptTime;
 use netmorph_core::setting::SettingIssue;
+use netmorph_i18n::tr;
 use netmorph_ui::{
     AdapterOption, AdapterSetting, Field, IpFamily, IpForm, MatchKind, Panel, PasteTarget,
     ProfileEditor, RowKey, RowList, TcpipField, TcpipForm, TcpipSetting, adapter_match,
@@ -35,6 +36,7 @@ use netmorph_ui::{
 };
 
 use super::{InputKey, MainView};
+use crate::gui::text_input::{text_area, text_input};
 
 /// Every text field of the further TCP/IP settings with its text and
 /// placeholder.
@@ -44,18 +46,18 @@ pub(super) fn tcpip_fields(form: &TcpipForm) -> Vec<(InputKey, String, &'static 
         .map(|(field, text)| {
             let placeholder = match field {
                 TcpipField::DnsSuffix => "plant.example",
-                TcpipField::InterfaceMetric => "automatic",
-                TcpipField::RouteMetric(_) => "auto",
-                TcpipField::PrimaryDnsSuffix => "none",
-                TcpipField::DnsSearchList => "from the suffixes",
+                TcpipField::InterfaceMetric => tr!("common.automatic-lower"),
+                TcpipField::RouteMetric(_) => tr!("common.auto"),
+                TcpipField::PrimaryDnsSuffix => tr!("common.none"),
+                TcpipField::DnsSearchList => tr!("editor.from-the-suffixes"),
                 TcpipField::RouteDestination(_) => "10.10.0.0/16",
-                TcpipField::RouteGateway(_) => "on-link",
-                TcpipField::HostsAddress(_) => "IP address",
-                TcpipField::HostsNames(_) => "names, separated by spaces",
+                TcpipField::RouteGateway(_) => tr!("editor.on-link"),
+                TcpipField::HostsAddress(_) => tr!("editor.ip-address"),
+                TcpipField::HostsNames(_) => tr!("editor.names-separated-by-spaces"),
                 TcpipField::HostsComment(_) => "",
                 TcpipField::DriveLetter(_) => "Z",
                 TcpipField::DrivePath(_) => r"\\server\share",
-                TcpipField::DriveUser(_) => "user name (optional)",
+                TcpipField::DriveUser(_) => tr!("editor.user-name-optional"),
                 TcpipField::ProxyScript => "http://proxy.example/proxy.pac",
                 TcpipField::ProxyAddress | TcpipField::WinhttpAddress => "proxy.example",
                 TcpipField::ProxyPort | TcpipField::WinhttpPort => "8080",
@@ -105,7 +107,11 @@ pub(super) fn form_fields(form: &IpForm) -> Vec<((IpFamily, Field), String, &'st
         push(
             Field::Prefix(row.key),
             &row.prefix,
-            if ipv4 { "24 or 255.255.255.0" } else { "64" },
+            if ipv4 {
+                tr!("editor.24-or-255-255-255")
+            } else {
+                "64"
+            },
         );
     }
     for row in form.gateways() {
@@ -114,7 +120,11 @@ pub(super) fn form_fields(form: &IpForm) -> Vec<((IpFamily, Field), String, &'st
             &row.address,
             if ipv4 { "192.168.0.1" } else { "fe80::1" },
         );
-        push(Field::Metric(row.key), &row.metric, "automatic");
+        push(
+            Field::Metric(row.key),
+            &row.metric,
+            tr!("common.automatic-lower"),
+        );
     }
     for row in form.dns_servers() {
         push(
@@ -231,7 +241,7 @@ impl MainView {
                 let copy = entity.clone();
                 let paste = entity.clone();
                 menu.item(
-                    PopupMenuItem::new(format!("Copy setting \"{label}\"")).on_click(
+                    PopupMenuItem::new(tr!("editor.copy-setting", label)).on_click(
                         move |_, _, cx| {
                             copy.update(cx, |this, cx| {
                                 this.state.copy_setting(kind);
@@ -241,7 +251,7 @@ impl MainView {
                     ),
                 )
                 .item(
-                    PopupMenuItem::new("Paste settings").on_click(move |_, _, cx| {
+                    PopupMenuItem::new(tr!("editor.paste-settings")).on_click(move |_, _, cx| {
                         paste.update(cx, |this, cx| {
                             if let Some(text) =
                                 cx.read_from_clipboard().and_then(|item| item.text())
@@ -265,11 +275,11 @@ impl MainView {
                 .justify_center()
                 .text_color(theme.muted_foreground)
                 .child(if !self.state.profiles().is_loaded() {
-                    "The profiles are read from the netmorph service."
+                    tr!("editor.the-profiles-are-read-from")
                 } else if !self.state.profiles().has_profiles() {
-                    "Add a profile with \"+ Profile\"."
+                    tr!("editor.add-a-profile-with-profile")
                 } else {
-                    "Select a profile."
+                    tr!("editor.select-a-profile")
                 })
                 .into_any_element();
         };
@@ -299,14 +309,14 @@ impl MainView {
                     .child(self.with_setting_menu(
                         "setting-ipv4",
                         "ipv4",
-                        "IPv4 and DNS",
+                        tr!("editor.ipv4-and-dns"),
                         self.render_ip(editor, IpFamily::V4, cx),
                         cx,
                     ))
                     .child(self.with_setting_menu(
                         "setting-ipv6",
                         "ipv6",
-                        "IPv6 and DNS",
+                        tr!("editor.ipv6-and-dns"),
                         self.render_ip(editor, IpFamily::V6, cx),
                         cx,
                     ))
@@ -347,15 +357,15 @@ impl MainView {
         let dirty = self.state.is_dirty();
         let save_tooltip = match (&problem, dirty) {
             (Some(problem), true) => problem.clone(),
-            (_, false) => "No changes".to_owned(),
-            (None, true) => "Save the changes".to_owned(),
+            (_, false) => tr!("editor.no-changes").to_owned(),
+            (None, true) => tr!("editor.save-the-changes").to_owned(),
         };
         let activate_tooltip = if self.state.activation().is_some() {
-            "An activation is running".to_owned()
+            tr!("editor.an-activation-is-running").to_owned()
         } else if dirty && let Some(problem) = &problem {
             problem.clone()
         } else {
-            format!("Activate \"{}\"", editor.saved().name)
+            tr!("common.activate-profile", name = editor.saved().name)
         };
         h_flex()
             .flex_none()
@@ -373,14 +383,14 @@ impl MainView {
                     .gap_1()
                     .child(
                         InputGroup::new("profile-name")
-                            .input(Input::new(&self.name_input))
+                            .input(text_input(&self.name_input))
                             .invalid(name_error.is_some()),
                     )
                     .children(
                         name_error
                             .map(|error| div().text_xs().text_color(theme.danger).child(error)),
                     )
-                    .child(Textarea::new(&self.note_input).small())
+                    .child(text_area(&self.note_input).small())
                     .child(automation_button),
             )
             .children((dirty && show_hint).then(|| {
@@ -389,14 +399,14 @@ impl MainView {
                     .pt_2()
                     .text_sm()
                     .text_color(theme.warning)
-                    .child("Unsaved changes")
+                    .child(tr!("common.unsaved-changes"))
             }))
             .child(div().flex_1())
             .children(dirty.then(|| {
                 Button::new("discard")
                     .ghost()
-                    .label("Discard")
-                    .tooltip("Drop the changes")
+                    .label(tr!("common.discard"))
+                    .tooltip(tr!("editor.drop-the-changes"))
                     .disabled(self.state.is_saving())
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.state.discard();
@@ -406,7 +416,7 @@ impl MainView {
             .child(
                 Button::new("save")
                     .icon(IconName::Save)
-                    .label("Save")
+                    .label(tr!("common.save"))
                     .loading(self.state.is_saving())
                     .disabled(!self.state.can_save())
                     .tooltip(save_tooltip)
@@ -419,7 +429,7 @@ impl MainView {
                 Button::new("activate")
                     .primary()
                     .icon(IconName::Play)
-                    .label("Activate")
+                    .label(tr!("common.activate"))
                     .loading(self.state.activation().is_some())
                     .disabled(!self.state.can_activate())
                     .tooltip(activate_tooltip)
@@ -453,7 +463,7 @@ impl MainView {
                     None => theme.muted_foreground.opacity(0.4),
                 };
                 let label = SharedString::from(if label.trim().is_empty() {
-                    "(no name)".to_owned()
+                    tr!("editor.no-name").to_owned()
                 } else {
                     label.to_owned()
                 });
@@ -475,18 +485,21 @@ impl MainView {
                                 entity.update(cx, |this, cx| this.tab_action(index, action, cx));
                             })
                         };
-                        menu.item(item("Rename", TabAction::Rename))
+                        menu.item(item(tr!("common.rename"), TabAction::Rename))
                             .separator()
-                            .item(item("Copy settings", TabAction::CopySettings))
-                            .item(item("Paste settings", TabAction::PasteSettings))
+                            .item(item(tr!("editor.copy-settings"), TabAction::CopySettings))
+                            .item(item(tr!("editor.paste-settings"), TabAction::PasteSettings))
                             .separator()
-                            .item(item("Move left", TabAction::MoveLeft).disabled(index == 0))
                             .item(
-                                item("Move right", TabAction::MoveRight)
+                                item(tr!("editor.move-left"), TabAction::MoveLeft)
+                                    .disabled(index == 0),
+                            )
+                            .item(
+                                item(tr!("editor.move-right"), TabAction::MoveRight)
                                     .disabled(index + 1 >= count),
                             )
                             .separator()
-                            .item(item("Remove", TabAction::Remove).danger())
+                            .item(item(tr!("common.remove"), TabAction::Remove).danger())
                     });
                 Tab::new()
                     .child(content)
@@ -533,26 +546,28 @@ impl MainView {
             .ghost()
             .small()
             .icon(IconName::Plus)
-            .tooltip("Add a subprofile")
+            .tooltip(tr!("editor.add-a-subprofile"))
             .dropdown_menu(move |menu, _, _| {
                 let add = entity.clone();
                 let per_adapter = entity.clone();
-                menu.item(
-                    PopupMenuItem::new("Empty subprofile").on_click(move |_, _, cx| {
+                menu.item(PopupMenuItem::new(tr!("editor.empty-subprofile")).on_click(
+                    move |_, _, cx| {
                         add.update(cx, |this, cx| {
                             this.state.add_subprofile();
                             this.flush(cx);
                         });
-                    }),
-                )
-                .item(PopupMenuItem::new("One per LAN and WLAN adapter").on_click(
-                    move |_, _, cx| {
-                        per_adapter.update(cx, |this, cx| {
-                            this.state.add_subprofiles_per_adapter();
-                            this.flush(cx);
-                        });
                     },
                 ))
+                .item(
+                    PopupMenuItem::new(tr!("editor.one-per-lan-and-wlan")).on_click(
+                        move |_, _, cx| {
+                            per_adapter.update(cx, |this, cx| {
+                                this.state.add_subprofiles_per_adapter();
+                                this.flush(cx);
+                            });
+                        },
+                    ),
+                )
             })
     }
 
@@ -572,18 +587,18 @@ impl MainView {
                     .gap_x_3()
                     .gap_y_2()
                     .items_center()
-                    .child(div().w(px(64.)).child("Name"))
+                    .child(div().w(px(64.)).child(tr!("common.name")))
                     .child(
                         div().w(px(240.)).child(
                             InputGroup::new("subprofile-name")
-                                .input(Input::new(&self.subprofile_input))
+                                .input(text_input(&self.subprofile_input))
                                 .invalid(name_error.is_some()),
                         ),
                     )
                     .child(
                         Switch::new("apply-subprofile")
                             .checked(applies)
-                            .accessibility_label("Apply subprofile")
+                            .accessibility_label(tr!("editor.apply-subprofile"))
                             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                 let checked = *checked;
                                 this.change_editor(cx, |editor| {
@@ -596,9 +611,9 @@ impl MainView {
                             .text_sm()
                             .text_color(theme.muted_foreground)
                             .child(if applies {
-                                "subprofile applied on activation"
+                                tr!("editor.subprofile-applied-on-activation")
                             } else {
-                                "subprofile skipped, kept in the profile"
+                                tr!("editor.subprofile-skipped-kept-in-the")
                             }),
                     )
                     .child(div().flex_1())
@@ -607,8 +622,8 @@ impl MainView {
                             .ghost()
                             .small()
                             .icon(IconName::Close)
-                            .label("Remove subprofile")
-                            .tooltip("Remove this subprofile; \"Discard\" brings it back")
+                            .label(tr!("editor.remove-subprofile"))
+                            .tooltip(tr!("editor.remove-this-subprofile-discard-brings"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.tab_action(index, TabAction::Remove, cx);
                             })),
@@ -631,10 +646,10 @@ impl MainView {
             .ghost()
             .small()
             .icon(IconName::Download)
-            .label("Read current settings")
+            .label(tr!("editor.read-current-settings"))
             .loading(capturing)
             .disabled(capturing)
-            .tooltip("Take the current TCP/IP configuration of the adapter and the DNS settings of the computer into this tab")
+            .tooltip(tr!("editor.take-the-current-tcp-ip"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.state.read_current();
                 this.flush(cx);
@@ -681,7 +696,7 @@ impl MainView {
             .gap_x_3()
             .gap_y_2()
             .items_center()
-            .child(div().w(px(64.)).child("Adapter"))
+            .child(div().w(px(64.)).child(tr!("common.adapter")))
             .child(choice)
             .children(matched.map(|matched| {
                 let color = match matched.kind {
@@ -725,7 +740,7 @@ impl MainView {
             .child(
                 Switch::new(("apply-ip", family_id(family)))
                     .checked(apply)
-                    .accessibility_label(format!("Apply {family} and DNS"))
+                    .accessibility_label(tr!("editor.apply-and-dns", family))
                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                         let checked = *checked;
                         this.change_editor(cx, |editor| {
@@ -736,16 +751,16 @@ impl MainView {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{family} and DNS")),
+                    .child(tr!("editor.and-dns", family)),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
                     .child(if apply {
-                        "applied on activation"
+                        tr!("editor.applied-on-activation")
                     } else {
-                        "not applied, kept in the profile"
+                        tr!("editor.not-applied-kept-in-the")
                     }),
             );
 
@@ -783,16 +798,16 @@ impl MainView {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Further settings"),
+                    .child(tr!("editor.further-settings")),
             )
             .child(
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "{} of {} applied",
-                        editor.further_settings_applied(),
-                        ProfileEditor::FURTHER_SETTINGS
+                    .child(tr!(
+                        "editor.of-applied",
+                        applied = editor.further_settings_applied(),
+                        total = ProfileEditor::FURTHER_SETTINGS
                     )),
             );
         let rows = v_flex()
@@ -801,7 +816,7 @@ impl MainView {
             .child(self.with_setting_menu(
                 "setting-adapter-state",
                 "adapter-state",
-                "Adapter state",
+                tr!("common.adapter-state"),
                 self.render_adapter_state_row(editor, cx),
                 cx,
             ))
@@ -847,7 +862,7 @@ impl MainView {
             .small()
             .label(action.to_string())
             .icon(IconName::ChevronDown)
-            .tooltip("Enable or disable the adapter, or restart it on every activation")
+            .tooltip(tr!("editor.enable-or-disable-the-adapter"))
             .dropdown_menu(move |menu, _, _| {
                 AdapterAction::ALL.iter().fold(menu, |menu, &option| {
                     let entity = entity.clone();
@@ -878,7 +893,7 @@ impl MainView {
             .child(
                 Switch::new("apply-adapter-state")
                     .checked(apply)
-                    .accessibility_label("Apply adapter state")
+                    .accessibility_label(tr!("editor.apply-adapter-state"))
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         let checked = *checked;
                         this.change_editor(cx, |editor| editor.set_adapter_state_apply(checked));
@@ -888,7 +903,7 @@ impl MainView {
                 div()
                     .flex_none()
                     .w(px(FURTHER_LABEL_WIDTH))
-                    .child("Adapter state"),
+                    .child(tr!("common.adapter-state")),
             )
             .child(
                 h_flex()
@@ -958,9 +973,9 @@ impl MainView {
                             .icon(IconName::ChevronRight)
                             .selected(open)
                             .tooltip(if open {
-                                "Close the details"
+                                tr!("common.close-the-details")
                             } else {
-                                "Edit the details"
+                                tr!("common.edit-the-details")
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_editor(cx, |editor| {
@@ -990,7 +1005,7 @@ impl MainView {
                     .child(
                         Switch::new(("apply-tcpip", row_id))
                             .checked(apply)
-                            .accessibility_label(format!("Apply {setting}"))
+                            .accessibility_label(tr!("common.apply", setting))
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                 let checked = *checked;
                                 this.change_editor(cx, |editor| {
@@ -1035,9 +1050,7 @@ impl MainView {
             .small()
             .label(mode.to_string())
             .icon(IconName::ChevronDown)
-            .tooltip(
-                "NetBIOS over TCP/IP of the adapter; \"From DHCP\" leaves it to the DHCP server",
-            )
+            .tooltip(tr!("editor.netbios-over-tcp-ip-of"))
             .dropdown_menu(move |menu, _, _| {
                 NetbiosMode::ALL.iter().fold(menu, |menu, &option| {
                     let entity = entity.clone();
@@ -1070,7 +1083,7 @@ impl MainView {
         };
         let group = InputGroup::new(("tcpip-field", tcpip_field_id(field)))
             .small()
-            .input(Input::new(input))
+            .input(text_input(input))
             .invalid(form.field_error(field).is_some());
         match width {
             Some(width) => div().flex_none().w(px(width)).child(group),
@@ -1157,7 +1170,7 @@ impl MainView {
             .child(
                 Switch::new("apply-panel")
                     .checked(apply)
-                    .accessibility_label(format!("Apply {}", panel.label()))
+                    .accessibility_label(tr!("editor.apply", panel = panel.label()))
                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                         let checked = *checked;
                         this.change_editor(cx, |editor| match panel {
@@ -1182,7 +1195,7 @@ impl MainView {
                     .ghost()
                     .small()
                     .icon(IconName::Close)
-                    .tooltip("Close")
+                    .tooltip(tr!("common.close"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.change_editor(cx, ProfileEditor::close_panel);
                     })),
@@ -1217,17 +1230,21 @@ impl MainView {
         vec![
             v_flex()
                 .gap_1()
-                .child(div().text_sm().child("DNS suffix of this connection"))
+                .child(
+                    div()
+                        .text_sm()
+                        .child(tr!("editor.dns-suffix-of-this-connection")),
+                )
                 .child(self.tcpip_field_input(form, TcpipField::DnsSuffix, None))
                 .child(
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child("Empty removes the suffix; one from DHCP stays."),
+                        .child(tr!("editor.empty-removes-the-suffix-one")),
                 )
                 .into_any_element(),
             Checkbox::new("register-addresses")
-                .label("Register the addresses of this connection in DNS")
+                .label(tr!("editor.register-the-addresses-of-this"))
                 .checked(register)
                 .on_click(cx.listener(|this, checked: &bool, _, cx| {
                     let checked = *checked;
@@ -1241,7 +1258,7 @@ impl MainView {
                 .when(!register, |content| content.opacity(0.5))
                 .child(
                     Checkbox::new("use-suffix")
-                        .label("Use the suffix of this connection for the registration")
+                        .label(tr!("editor.use-the-suffix-of-this"))
                         .checked(form.use_suffix_when_registering())
                         .on_click(cx.listener(|this, checked: &bool, _, cx| {
                             let checked = *checked;
@@ -1260,11 +1277,7 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(
-                    "Routes of the adapter. On activation netmorph adds what is missing and \
-                     removes the routes it added before that are no longer listed. Other routes \
-                     stay.",
-                )
+                .child(tr!("editor.routes-of-the-adapter-on"))
                 .into_any_element(),
         ];
         if !form.routes().is_empty() {
@@ -1274,10 +1287,10 @@ impl MainView {
                     .gap_2()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(div().flex_1().min_w_0().child("Destination"))
-                    .child(div().flex_1().min_w_0().child("Gateway"))
-                    .child(div().flex_none().w(px(52.)).child("Metric"))
-                    .child(div().flex_none().w(px(64.)).child("Persistent"))
+                    .child(div().flex_1().min_w_0().child(tr!("editor.destination")))
+                    .child(div().flex_1().min_w_0().child(tr!("common.gateway")))
+                    .child(div().flex_none().w(px(52.)).child(tr!("common.metric")))
+                    .child(div().flex_none().w(px(64.)).child(tr!("editor.persistent")))
                     .child(div().flex_none().w(px(24.)))
                     .into_any_element(),
             );
@@ -1321,12 +1334,8 @@ impl MainView {
                                 h_flex().flex_none().w(px(64.)).overflow_hidden().child(
                                     Checkbox::new(("route-persistent", field_key))
                                         .checked(row.persistent)
-                                        .tooltip(
-                                            "Keep the route after a restart; a route that is not \
-                                             persistent is also gone after a restart of the \
-                                             adapter",
-                                        )
-                                        .accessibility_label("Persistent")
+                                        .tooltip(tr!("editor.keep-the-route-after-a"))
+                                        .accessibility_label(tr!("editor.persistent"))
                                         .on_click(cx.listener(
                                             move |this, checked: &bool, _, cx| {
                                                 let checked = *checked;
@@ -1345,7 +1354,7 @@ impl MainView {
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::Close)
-                                        .tooltip("Remove")
+                                        .tooltip(tr!("common.remove"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.change_editor(cx, |editor| {
                                                 editor.tcpip_mut().remove_route(key);
@@ -1369,7 +1378,7 @@ impl MainView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Plus)
-                        .label("Route")
+                        .label(tr!("editor.route"))
                         .disabled(!form.can_add_route())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_editor(cx, |editor| {
@@ -1388,11 +1397,7 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(
-                    "Entries of the hosts file of the computer. netmorph keeps them in a block \
-                     of its own and replaces it on activation; other entries of the file stay. \
-                     No entries remove the block. The DNS cache is cleared afterwards.",
-                )
+                .child(tr!("editor.entries-of-the-hosts-file"))
                 .into_any_element(),
         ];
         if !form.hosts().is_empty() {
@@ -1402,9 +1407,9 @@ impl MainView {
                     .gap_2()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(div().flex_none().w(px(130.)).child("Address"))
-                    .child(div().flex_1().min_w_0().child("Names"))
-                    .child(div().flex_none().w(px(100.)).child("Comment"))
+                    .child(div().flex_none().w(px(130.)).child(tr!("common.address")))
+                    .child(div().flex_1().min_w_0().child(tr!("editor.names")))
+                    .child(div().flex_none().w(px(100.)).child(tr!("editor.comment")))
                     .child(div().flex_none().w(px(24.)))
                     .into_any_element(),
             );
@@ -1446,7 +1451,7 @@ impl MainView {
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::Close)
-                                        .tooltip("Remove")
+                                        .tooltip(tr!("common.remove"))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.change_editor(cx, |editor| {
                                                 editor.tcpip_mut().remove_hosts_entry(key);
@@ -1470,7 +1475,7 @@ impl MainView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Plus)
-                        .label("Entry")
+                        .label(tr!("editor.entry"))
                         .disabled(!form.can_add_hosts_entry())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.change_editor(cx, |editor| {
@@ -1522,22 +1527,24 @@ impl MainView {
         let theme = cx.theme().clone();
         let (labels, automatic_text) = match form.family() {
             IpFamily::V4 => (
-                ["DHCP", "Static"],
-                "Address and gateway from a DHCP server.",
+                ["DHCP", tr!("editor.static")],
+                tr!("editor.address-and-gateway-from-a"),
             ),
             IpFamily::V6 => (
-                ["Automatic", "Static"],
-                "Addresses and gateways from router advertisements and DHCPv6.",
+                [tr!("common.automatic"), tr!("editor.static")],
+                tr!("editor.addresses-and-gateways-from-router"),
             ),
         };
-        let card = self.card("Addresses", cx).child(self.mode_switch(
-            "address-mode",
-            form,
-            labels,
-            form.static_addresses(),
-            IpForm::set_static_addresses,
-            cx,
-        ));
+        let card = self
+            .card(tr!("common.addresses"), cx)
+            .child(self.mode_switch(
+                "address-mode",
+                form,
+                labels,
+                form.static_addresses(),
+                IpForm::set_static_addresses,
+                cx,
+            ));
         if !form.static_addresses() {
             return card
                 .child(
@@ -1585,23 +1592,37 @@ impl MainView {
             })
             .collect();
         card.children(addresses)
-            .child(self.add_button("add-address", "Address", RowList::Addresses, form, cx))
-            .child(self.subtitle("Gateways", cx))
+            .child(self.add_button(
+                "add-address",
+                tr!("common.address"),
+                RowList::Addresses,
+                form,
+                cx,
+            ))
+            .child(self.subtitle(tr!("editor.gateways"), cx))
             .children(gateways)
-            .child(self.add_button("add-gateway", "Gateway", RowList::Gateways, form, cx))
+            .child(self.add_button(
+                "add-gateway",
+                tr!("common.gateway"),
+                RowList::Gateways,
+                form,
+                cx,
+            ))
             .into_any_element()
     }
 
     fn render_dns_card(&self, form: &IpForm, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let mut card = self.card("DNS servers", cx).child(self.mode_switch(
-            "dns-mode",
-            form,
-            ["Automatic", "Manual"],
-            form.static_dns(),
-            IpForm::set_static_dns,
-            cx,
-        ));
+        let mut card = self
+            .card(tr!("editor.dns-servers"), cx)
+            .child(self.mode_switch(
+                "dns-mode",
+                form,
+                [tr!("common.automatic"), tr!("common.manual")],
+                form.static_dns(),
+                IpForm::set_static_dns,
+                cx,
+            ));
         if form.static_dns() {
             let servers: Vec<AnyElement> = form
                 .dns_servers()
@@ -1618,7 +1639,7 @@ impl MainView {
                 .collect();
             card = card.children(servers).child(self.add_button(
                 "add-dns",
-                "DNS server",
+                tr!("common.dns-server"),
                 RowList::DnsServers,
                 form,
                 cx,
@@ -1626,8 +1647,8 @@ impl MainView {
         } else {
             card = card.child(div().text_sm().text_color(theme.muted_foreground).child(
                 match form.family() {
-                    IpFamily::V4 => "DNS servers from a DHCP server.",
-                    IpFamily::V6 => "DNS servers from router advertisements or DHCPv6.",
+                    IpFamily::V4 => tr!("editor.dns-servers-from-a-dhcp"),
+                    IpFamily::V6 => tr!("editor.dns-servers-from-router-advertisements"),
                 },
             ));
         }
@@ -1647,9 +1668,15 @@ impl MainView {
                 )
             })
             .collect();
-        card.child(self.subtitle("WINS servers", cx))
+        card.child(self.subtitle(tr!("editor.wins-servers"), cx))
             .children(wins)
-            .child(self.add_button("add-wins", "WINS server", RowList::WinsServers, form, cx))
+            .child(self.add_button(
+                "add-wins",
+                tr!("common.wins-server"),
+                RowList::WinsServers,
+                form,
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -1709,7 +1736,7 @@ impl MainView {
             let input = self.input(family, field)?;
             let group = InputGroup::new(("field", field_id(family, field)))
                 .small()
-                .input(Input::new(input))
+                .input(text_input(input))
                 .invalid(form.error(field).is_some());
             Some(match width {
                 Some(width) => div().flex_none().w(px(width)).child(group),
@@ -1730,7 +1757,7 @@ impl MainView {
                             .ghost()
                             .xsmall()
                             .icon(IconName::Close)
-                            .tooltip("Remove")
+                            .tooltip(tr!("common.remove"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.change_editor(cx, |editor| {
                                     editor.form_mut(family).remove_row(list, key);

@@ -15,6 +15,7 @@ use netmorph_core::wifi_profile::{
     ProfileError, ProfileField, ProfileScope, ProfileSecurity, ProfileSettings, WifiInterface,
     WlanProfile, profile_for,
 };
+use netmorph_i18n::tr;
 
 /// What the area "Wi-Fi" shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -31,10 +32,10 @@ impl WifiTab {
     pub const ALL: [Self; 2] = [Self::AccessPoints, Self::Profiles];
 
     /// Name as shown.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::AccessPoints => "Access points",
-            Self::Profiles => "Profiles",
+            Self::AccessPoints => tr!("wifi-profiles.access-points"),
+            Self::Profiles => tr!("common.profiles"),
         }
     }
 }
@@ -192,21 +193,24 @@ impl WifiQuestion {
     pub fn text(&self) -> String {
         match self {
             Self::Delete(names) => match names.as_slice() {
-                [only] => format!("Delete the Wi-Fi profile \"{only}\"?"),
-                names => format!("Delete {} Wi-Fi profiles?", names.len()),
+                [only] => tr!("wifi-profiles.delete-the-wi-fi-profile", only),
+                names => tr!("wifi-profiles.delete-wi-fi-profiles", count = names.len()),
             },
             Self::Replace(files) => match files.as_slice() {
-                [(only, _)] => format!("The Wi-Fi profile \"{only}\" exists. Replace it?"),
-                files => format!("{} Wi-Fi profiles exist. Replace them?", files.len()),
+                [(only, _)] => tr!("wifi-profiles.the-wi-fi-profile-exists", only),
+                files => tr!(
+                    "wifi-profiles.wi-fi-profiles-exist-replace",
+                    count = files.len()
+                ),
             },
         }
     }
 
     /// Label of the button that says yes.
-    pub const fn confirm_label(&self) -> &'static str {
+    pub fn confirm_label(&self) -> &'static str {
         match self {
-            Self::Delete(_) => "Delete",
-            Self::Replace(_) => "Replace",
+            Self::Delete(_) => tr!("common.delete"),
+            Self::Replace(_) => tr!("common.replace"),
         }
     }
 }
@@ -240,8 +244,8 @@ impl ProfileForm {
     /// Headline of the form.
     pub fn title(&self) -> String {
         match &self.existing {
-            Some((name, _, _)) => format!("Wi-Fi profile \"{name}\""),
-            None => "New Wi-Fi profile".to_owned(),
+            Some((name, _, _)) => tr!("wifi-profiles.wi-fi-profile", name),
+            None => tr!("wifi-profiles.new-wi-fi-profile").to_owned(),
         }
     }
 
@@ -263,9 +267,9 @@ impl ProfileForm {
     /// Hint in the key field.
     pub fn key_placeholder(&self) -> &'static str {
         match &self.existing {
-            Some((_, _, true)) => "Unchanged",
-            _ if self.settings.security == ProfileSecurity::Wep => "Key",
-            _ => "Password",
+            Some((_, _, true)) => tr!("common.unchanged"),
+            _ if self.settings.security == ProfileSecurity::Wep => tr!("wifi-profiles.key"),
+            _ => tr!("common.password"),
         }
     }
 
@@ -285,7 +289,11 @@ impl ProfileForm {
 
     /// Label of the button that saves.
     pub fn submit_label(&self) -> &'static str {
-        if self.connects() { "Connect" } else { "Save" }
+        if self.connects() {
+            tr!("wifi-profiles.connect")
+        } else {
+            tr!("common.save")
+        }
     }
 
     /// Sets the name of a new profile.
@@ -431,9 +439,9 @@ pub struct WifiProfiles {
 /// `1 Wi-Fi profile` or `n Wi-Fi profiles`.
 fn counted(count: usize) -> String {
     if count == 1 {
-        "1 Wi-Fi profile".to_owned()
+        tr!("wifi-profiles.1-wi-fi-profile").to_owned()
     } else {
-        format!("{count} Wi-Fi profiles")
+        tr!("wifi-profiles.wi-fi-profiles", count)
     }
 }
 
@@ -523,11 +531,13 @@ impl WifiProfiles {
                     ssid: details
                         .map(|details| details.ssid_text())
                         .unwrap_or_default(),
-                    security: details
-                        .map_or_else(|| "Unknown".to_owned(), |details| details.security_label()),
+                    security: details.map_or_else(
+                        || tr!("common.unknown").to_owned(),
+                        |details| details.security_label(),
+                    ),
                     mode: match details {
-                        Some(details) if details.auto_connect => "Automatic",
-                        Some(_) => "Manual",
+                        Some(details) if details.auto_connect => tr!("common.automatic"),
+                        Some(_) => tr!("common.manual"),
                         None => "",
                     },
                     scope: profile.scope.label(),
@@ -549,7 +559,7 @@ impl WifiProfiles {
             return Some(error.to_string());
         }
         if !self.loaded {
-            return Some("Reading the Wi-Fi profiles…".to_owned());
+            return Some(tr!("wifi-profiles.reading-the-wi-fi-profiles").to_owned());
         }
         if self.interfaces.is_empty() {
             return Some(ProfileError::NoAdapter.to_string());
@@ -557,7 +567,7 @@ impl WifiProfiles {
         self.shown()
             .next()
             .is_none()
-            .then(|| "This adapter has no Wi-Fi profiles.".to_owned())
+            .then(|| tr!("wifi-profiles.this-adapter-has-no-wi").to_owned())
     }
 
     /// Whether the message is an error.
@@ -715,9 +725,12 @@ impl WifiProfiles {
         let form = self.form.as_mut()?;
         let request = form.request()?;
         let label = if form.connects() {
-            format!("Connecting with {}…", form.effective().name)
+            tr!(
+                "wifi-profiles.connecting-with",
+                name = form.effective().name
+            )
         } else {
-            "Saving the Wi-Fi profile…".to_owned()
+            tr!("wifi-profiles.saving-the-wi-fi-profile").to_owned()
         };
         self.start(label, request)
     }
@@ -754,11 +767,11 @@ impl WifiProfiles {
         }
         match question {
             WifiQuestion::Delete(names) => self.start(
-                format!("Deleting {}…", counted(names.len())),
+                tr!("wifi-profiles.deleting", profiles = counted(names.len())),
                 WifiRequest::Delete { interface, names },
             ),
             WifiQuestion::Replace(files) => self.start(
-                format!("Replacing {}…", counted(files.len())),
+                tr!("wifi-profiles.replacing", profiles = counted(files.len())),
                 WifiRequest::Import {
                     interface,
                     files: files.into_iter().map(|(_, file)| file).collect(),
@@ -798,7 +811,10 @@ impl WifiProfiles {
             name: profile.name.clone(),
             position,
         };
-        self.start("Moving the Wi-Fi profile…".to_owned(), request)
+        self.start(
+            tr!("wifi-profiles.moving-the-wi-fi-profile").to_owned(),
+            request,
+        )
     }
 
     /// Whether the selection is one profile to connect with.
@@ -814,7 +830,10 @@ impl WifiProfiles {
             profile: profile.name.clone(),
             bssid: None,
         };
-        self.start(format!("Connecting with {}…", profile.name), request)
+        self.start(
+            tr!("wifi-profiles.connecting-with", name = profile.name),
+            request,
+        )
     }
 
     /// A double click on an access point: connects with the profile of its
@@ -831,7 +850,10 @@ impl WifiProfiles {
                 profile: profile.name.clone(),
                 bssid: Some(access_point.bssid),
             };
-            return self.start(format!("Connecting with {}…", profile.name), request);
+            return self.start(
+                tr!("wifi-profiles.connecting-with", name = profile.name),
+                request,
+            );
         }
         let settings = if access_point.ssid.is_empty() {
             // The user knows the name of a hidden network, the beacon does
@@ -858,10 +880,9 @@ impl WifiProfiles {
             }),
             None => {
                 self.notice = Some((
-                    format!(
-                        "\"{}\" asks for a sign-in with 802.1X. netmorph does not write such \
-                         profiles: create it in Windows or import its XML file, then connect here.",
-                        access_point.ssid_text()
+                    tr!(
+                        "wifi-profiles.asks-for-a-sign-in",
+                        ssid_text = access_point.ssid_text()
                     ),
                     true,
                 ));
@@ -892,7 +913,7 @@ impl WifiProfiles {
             return None;
         }
         self.start(
-            format!("Exporting {}…", counted(names.len())),
+            tr!("wifi-profiles.exporting", profiles = counted(names.len())),
             WifiRequest::Export {
                 interface,
                 names,
@@ -908,7 +929,7 @@ impl WifiProfiles {
             return None;
         }
         self.start(
-            "Importing Wi-Fi profiles…".to_owned(),
+            tr!("wifi-profiles.importing-wi-fi-profiles").to_owned(),
             WifiRequest::Import {
                 interface,
                 files,
@@ -955,11 +976,12 @@ impl WifiProfiles {
             let text = if results.len() == 1 {
                 format!("{}: {reason}", failure.name)
             } else {
-                format!(
-                    "{} of {} failed. {}: {reason}",
-                    failed.len(),
-                    counted(results.len()),
-                    failure.name
+                tr!(
+                    "wifi-profiles.of-failed",
+                    count = failed.len(),
+                    profiles = counted(results.len()),
+                    name = failure.name,
+                    reason
                 )
             };
             self.notice = Some((text, true));
@@ -972,21 +994,29 @@ impl WifiProfiles {
         let text = match &kind {
             DoneKind::Saved => {
                 self.form = None;
-                one("Saved the Wi-Fi profile")
+                one(tr!("wifi-profiles.saved-the-wi-fi-profile"))
             }
             DoneKind::Connected => {
                 self.form = None;
-                one("Connected with")
+                one(tr!("wifi-profiles.connected-with"))
             }
-            DoneKind::Deleted if succeeded == 1 => one("Deleted the Wi-Fi profile"),
-            DoneKind::Deleted => format!("Deleted {}", counted(succeeded)),
+            DoneKind::Deleted if succeeded == 1 => {
+                one(tr!("wifi-profiles.deleted-the-wi-fi-profile"))
+            }
+            DoneKind::Deleted => tr!("wifi-profiles.deleted", succeeded = counted(succeeded)),
             // The list shows where the profile is now.
             DoneKind::Moved => return,
             DoneKind::Exported(folder) => {
-                format!("Exported {} to {}", counted(succeeded), folder.display())
+                tr!(
+                    "wifi-profiles.exported-to",
+                    succeeded = counted(succeeded),
+                    folder = folder.display()
+                )
             }
-            DoneKind::Imported if succeeded == 1 => one("Imported the Wi-Fi profile"),
-            DoneKind::Imported => format!("Imported {}", counted(succeeded)),
+            DoneKind::Imported if succeeded == 1 => {
+                one(tr!("wifi-profiles.imported-the-wi-fi-profile"))
+            }
+            DoneKind::Imported => tr!("wifi-profiles.imported", succeeded = counted(succeeded)),
         };
         self.notice = Some((text, false));
     }

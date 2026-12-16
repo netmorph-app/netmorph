@@ -22,6 +22,7 @@ use netmorph_core::activation::SettingHandler;
 use netmorph_core::adapter::NetworkAdapter;
 use netmorph_core::condition::{LocalTime, Needs, Observed};
 use netmorph_core::log::{LogEntry, Logger};
+use netmorph_i18n::tr;
 use tokio::sync::watch;
 
 use crate::handler::Shared;
@@ -217,7 +218,7 @@ fn read(
                 .inspect_err(|error| {
                     logger.warning(
                         CATEGORY,
-                        format!("Changes of the network adapters are not reported: {error}"),
+                        tr!("automation.changes-of-the-network-adapters", error),
                     );
                 })
                 .ok();
@@ -309,7 +310,7 @@ pub async fn run<H>(
         if let Err(error) = thread {
             logger.error(
                 CATEGORY,
-                format!("The automatic activation before sign-in cannot start: {error}"),
+                tr!("automation.the-automatic-activation-before-sign", error),
             );
             return;
         }
@@ -355,7 +356,7 @@ pub async fn run<H>(
             Some(Err(error)) => {
                 observed
                     .problems
-                    .push(format!("The network adapters cannot be read: {error}"));
+                    .push(tr!("automation.the-network-adapters-cannot-be", error));
                 None
             }
             None => None,

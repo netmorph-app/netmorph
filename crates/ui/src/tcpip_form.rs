@@ -27,6 +27,7 @@ use netmorph_core::proxy::{ProxySetting, WinhttpProxySetting, join_server, split
 use netmorph_core::routes::{IpNetwork, Route, RoutesSetting};
 use netmorph_core::script::ScriptSetting;
 use netmorph_core::setting::{SettingIssue, SettingKind};
+use netmorph_i18n::tr;
 
 use crate::ip_form::RowKey;
 use crate::run_form::{RunField, RunForm, RunSetting};
@@ -101,21 +102,21 @@ impl TcpipSetting {
     /// Name of the row.
     pub fn label(self) -> &'static str {
         match self {
-            Self::DnsSuffix => "DNS suffix",
-            Self::Netbios => "NetBIOS over TCP/IP",
-            Self::InterfaceMetric => "Interface metric",
-            Self::Routes => "Routes",
-            Self::PrimaryDnsSuffix => "Primary DNS suffix",
-            Self::DnsSearchList => "DNS search list",
-            Self::Hosts => "Hosts file",
-            Self::NetworkDrives => "Network drives",
-            Self::DefaultPrinter => "Default printer",
-            Self::Proxy => "Proxy",
-            Self::WinhttpProxy => "WinHTTP proxy",
-            Self::ScriptBefore => "Script before",
-            Self::StopPrograms => "Stop programs",
-            Self::StartPrograms => "Start programs",
-            Self::ScriptAfter => "Script after",
+            Self::DnsSuffix => tr!("common.dns-suffix"),
+            Self::Netbios => tr!("common.netbios-over-tcp-ip"),
+            Self::InterfaceMetric => tr!("common.interface-metric"),
+            Self::Routes => tr!("common.routes"),
+            Self::PrimaryDnsSuffix => tr!("common.primary-dns-suffix"),
+            Self::DnsSearchList => tr!("common.dns-search-list"),
+            Self::Hosts => tr!("common.hosts-file"),
+            Self::NetworkDrives => tr!("common.network-drives"),
+            Self::DefaultPrinter => tr!("common.default-printer"),
+            Self::Proxy => tr!("common.proxy"),
+            Self::WinhttpProxy => tr!("common.winhttp-proxy"),
+            Self::ScriptBefore => tr!("common.script-before"),
+            Self::StopPrograms => tr!("common.stop-programs"),
+            Self::StartPrograms => tr!("common.start-programs"),
+            Self::ScriptAfter => tr!("common.script-after"),
         }
     }
 
@@ -157,9 +158,9 @@ impl TcpipSetting {
     /// adapter of the tab.
     pub fn mark(self) -> Option<&'static str> {
         if self.is_computer_wide() {
-            Some("computer")
+            Some(tr!("tcpip-form.computer"))
         } else if self.is_user_session() {
-            Some("user")
+            Some(tr!("tcpip-form.user"))
         } else {
             None
         }
@@ -323,7 +324,7 @@ impl ServerFields {
     fn port_error(&self) -> Option<String> {
         let port = self.port.trim();
         (!port.is_empty() && !port.parse::<u16>().is_ok_and(|port| port != 0))
-            .then(|| "Enter a port from 1 to 65535, or nothing".to_owned())
+            .then(|| tr!("tcpip-form.enter-a-port-from-1").to_owned())
     }
 
     fn server(&self) -> String {
@@ -893,21 +894,21 @@ impl TcpipForm {
         match field {
             TcpipField::InterfaceMetric => parse_optional::<u32>(text)
                 .err()
-                .map(|()| "Enter a number, or nothing for automatic".to_owned()),
+                .map(|()| tr!("tcpip-form.enter-a-number-or-nothing").to_owned()),
             TcpipField::RouteDestination(_) => parse_destination(text).err(),
             TcpipField::RouteGateway(_) => parse_optional::<IpAddr>(text)
                 .err()
-                .map(|()| "Not a valid IP address".to_owned()),
+                .map(|()| tr!("tcpip-form.not-a-valid-ip-address").to_owned()),
             TcpipField::RouteMetric(_) => parse_optional::<u16>(text)
                 .err()
-                .map(|()| "Enter a number, or nothing for automatic".to_owned()),
+                .map(|()| tr!("tcpip-form.enter-a-number-or-nothing").to_owned()),
             TcpipField::HostsAddress(_) => {
                 if text.is_empty() {
-                    Some("Enter an IP address".to_owned())
+                    Some(tr!("tcpip-form.enter-an-ip-address").to_owned())
                 } else {
                     text.parse::<IpAddr>()
                         .err()
-                        .map(|_| "Not a valid IP address".to_owned())
+                        .map(|_| tr!("tcpip-form.not-a-valid-ip-address").to_owned())
                 }
             }
             TcpipField::DnsSuffix
@@ -927,10 +928,10 @@ impl TcpipForm {
             TcpipField::DriveLetter(_) => text
                 .parse::<DriveLetter>()
                 .err()
-                .map(|_| "Enter a letter from A to Z".to_owned()),
+                .map(|_| tr!("tcpip-form.enter-a-letter-from-a").to_owned()),
             TcpipField::DrivePath(_) => text
                 .is_empty()
-                .then(|| r"Enter a shared folder, e.g. \\server\share".to_owned()),
+                .then(|| tr!("tcpip-form.enter-a-shared-folder-e").to_owned()),
         }
     }
 
@@ -959,12 +960,18 @@ impl TcpipForm {
                     let number = index + 1;
                     let field_error = |field: TcpipField, name: &str| {
                         self.field_error(field)
-                            .map(|message| error(format!("Route {number}, {name}: {message}")))
+                            .map(|message| error(tr!("tcpip-form.route", number, name, message)))
                     };
                     for (field, name) in [
-                        (TcpipField::RouteDestination(row.key), "destination"),
-                        (TcpipField::RouteGateway(row.key), "gateway"),
-                        (TcpipField::RouteMetric(row.key), "metric"),
+                        (
+                            TcpipField::RouteDestination(row.key),
+                            tr!("tcpip-form.destination"),
+                        ),
+                        (
+                            TcpipField::RouteGateway(row.key),
+                            tr!("common.gateway-lower"),
+                        ),
+                        (TcpipField::RouteMetric(row.key), tr!("tcpip-form.metric")),
                     ] {
                         if let Some(error) = field_error(field, name) {
                             return Err(error);
@@ -998,7 +1005,11 @@ impl TcpipForm {
                 let mut entries = Vec::with_capacity(self.hosts.len());
                 for (index, row) in self.hosts.iter().enumerate() {
                     if let Some(message) = self.field_error(TcpipField::HostsAddress(row.key)) {
-                        return Err(error(format!("Entry {}, address: {message}", index + 1)));
+                        return Err(error(tr!(
+                            "tcpip-form.entry-address",
+                            index = index + 1,
+                            message
+                        )));
                     }
                     let Ok(address) = row.address.trim().parse() else {
                         unreachable!("the address was checked");
@@ -1015,11 +1026,16 @@ impl TcpipForm {
                 let mut drives = Vec::with_capacity(self.drives.len());
                 for (index, row) in self.drives.iter().enumerate() {
                     for (field, name) in [
-                        (TcpipField::DriveLetter(row.key), "letter"),
-                        (TcpipField::DrivePath(row.key), "path"),
+                        (TcpipField::DriveLetter(row.key), tr!("tcpip-form.letter")),
+                        (TcpipField::DrivePath(row.key), tr!("common.path")),
                     ] {
                         if let Some(message) = self.field_error(field) {
-                            return Err(error(format!("Drive {}, {name}: {message}", index + 1)));
+                            return Err(error(tr!(
+                                "tcpip-form.drive",
+                                index = index + 1,
+                                name,
+                                message
+                            )));
                         }
                     }
                     let Ok(letter) = row.letter.trim().parse() else {
@@ -1039,7 +1055,7 @@ impl TcpipForm {
             ),
             TcpipSetting::Proxy => {
                 if let Some(message) = self.proxy.port_error() {
-                    return Err(error(format!("Port: {message}")));
+                    return Err(error(tr!("common.port", message)));
                 }
                 SettingKind::Proxy(ProxySetting {
                     auto_detect: self.proxy_auto_detect,
@@ -1051,7 +1067,7 @@ impl TcpipForm {
             }
             TcpipSetting::WinhttpProxy => {
                 if let Some(message) = self.winhttp.port_error() {
-                    return Err(error(format!("Port: {message}")));
+                    return Err(error(tr!("common.port", message)));
                 }
                 SettingKind::WinhttpProxy(WinhttpProxySetting {
                     server: self.winhttp.server(),
@@ -1099,39 +1115,39 @@ impl TcpipForm {
     pub fn summary(&self, setting: TcpipSetting) -> String {
         match setting {
             TcpipSetting::Routes => match self.routes.len() {
-                0 => "no routes, removes those netmorph added".to_owned(),
-                1 => "1 route".to_owned(),
-                count => format!("{count} routes"),
+                0 => tr!("tcpip-form.no-routes-removes-those-netmorph").to_owned(),
+                1 => tr!("tcpip-form.1-route").to_owned(),
+                count => tr!("tcpip-form.routes", count),
             },
             TcpipSetting::DnsSuffix => {
                 let suffix = self.dns_suffix.trim();
                 let suffix = if suffix.is_empty() {
-                    "no suffix"
+                    tr!("tcpip-form.no-suffix")
                 } else {
                     suffix
                 };
                 let registration = if self.register_addresses {
-                    "registration on"
+                    tr!("tcpip-form.registration-on")
                 } else {
-                    "registration off"
+                    tr!("tcpip-form.registration-off")
                 };
                 format!("{suffix}, {registration}")
             }
             TcpipSetting::Netbios => self.netbios.to_string(),
             TcpipSetting::InterfaceMetric => match self.interface_metric.trim() {
-                "" => "automatic".to_owned(),
+                "" => tr!("common.automatic-lower").to_owned(),
                 metric => metric.to_owned(),
             },
             TcpipSetting::PrimaryDnsSuffix => self.primary_dns_suffix.trim().to_owned(),
             TcpipSetting::DnsSearchList => self.dns_search_list.trim().to_owned(),
             TcpipSetting::Hosts => match self.hosts.len() {
-                0 => "no entries, removes those netmorph added".to_owned(),
-                1 => "1 entry".to_owned(),
-                count => format!("{count} entries"),
+                0 => tr!("tcpip-form.no-entries-removes-those-netmorph").to_owned(),
+                1 => tr!("common.1-entry").to_owned(),
+                count => tr!("common.count-entries", count),
             },
             TcpipSetting::NetworkDrives => {
                 if self.drives.is_empty() {
-                    "no drives, disconnects those netmorph connected".to_owned()
+                    tr!("tcpip-form.no-drives-disconnects-those-netmorph").to_owned()
                 } else {
                     self.drives
                         .iter()
@@ -1145,7 +1161,7 @@ impl TcpipForm {
             }
             TcpipSetting::DefaultPrinter => {
                 if self.default_printer.is_empty() {
-                    "Managed by Windows".to_owned()
+                    tr!("common.managed-by-windows").to_owned()
                 } else {
                     self.default_printer.clone()
                 }
@@ -1177,7 +1193,7 @@ fn parse_optional<T: std::str::FromStr>(text: &str) -> Result<Option<T>, ()> {
 
 fn parse_destination(text: &str) -> Result<IpNetwork, String> {
     if text.is_empty() {
-        return Err("Enter a network, e.g. 10.10.0.0/16".to_owned());
+        return Err(tr!("tcpip-form.enter-a-network-e-g").to_owned());
     }
     text.parse()
         .map_err(|message: String| upper_first(&message))

@@ -15,6 +15,7 @@ use netmorph_core::wifi_connection::{
     self, WifiConnection, WifiConnectionSetting, WifiDevice, WifiState,
 };
 use netmorph_core::wifi_profile::ProfileError;
+use netmorph_i18n::tr;
 
 use crate::{adapters, wifi_profiles};
 
@@ -43,7 +44,7 @@ pub fn read(adapter: AdapterId) -> Result<WifiState, ProfileError> {
 /// that the adapter of the subprofile is none.
 fn message(error: &ProfileError) -> String {
     match error {
-        ProfileError::NoAdapter => "the adapter is not a Wi-Fi adapter".to_owned(),
+        ProfileError::NoAdapter => tr!("wifi-connection.the-adapter-is-not-a").to_owned(),
         // The step says itself that connecting failed.
         ProfileError::Connect(reason) => reason.clone(),
         other => other.to_string(),

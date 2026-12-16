@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -36,9 +37,9 @@ impl NetbiosMode {
 impl fmt::Display for NetbiosMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Default => "From DHCP",
-            Self::Enabled => "Enabled",
-            Self::Disabled => "Disabled",
+            Self::Default => tr!("netbios.from-dhcp"),
+            Self::Enabled => tr!("netbios.enabled"),
+            Self::Disabled => tr!("common.disabled"),
         })
     }
 }
@@ -63,15 +64,15 @@ impl NetbiosSetting {
 
     /// Title of the step, e.g. `NetBIOS disabled`.
     pub fn describe(&self) -> String {
-        format!("NetBIOS {}", phrase(self.mode))
+        tr!("netbios.netbios", mode = phrase(self.mode))
     }
 }
 
 fn phrase(mode: NetbiosMode) -> &'static str {
     match mode {
-        NetbiosMode::Default => "from DHCP",
-        NetbiosMode::Enabled => "enabled",
-        NetbiosMode::Disabled => "disabled",
+        NetbiosMode::Default => tr!("netbios.from-dhcp-lower"),
+        NetbiosMode::Enabled => tr!("common.enabled-lower"),
+        NetbiosMode::Disabled => tr!("common.disabled-lower"),
     }
 }
 
@@ -87,7 +88,7 @@ pub trait NetbiosInterface {
 /// Applies the setting to an adapter; an unchanged mode is skipped.
 pub fn apply(setting: &NetbiosSetting, interface: &impl NetbiosInterface) -> StepOutcome {
     apply_changes(
-        "NetBIOS over TCP/IP",
+        tr!("common.netbios-over-tcp-ip"),
         Vec::new(),
         || interface.read(),
         |&mode| Plan {
@@ -97,9 +98,9 @@ pub fn apply(setting: &NetbiosSetting, interface: &impl NetbiosInterface) -> Ste
         |&mode| {
             let restart = interface.write(mode)?;
             Ok(Written {
-                summary: format!("NetBIOS {}", phrase(mode)),
+                summary: tr!("netbios.netbios", mode = phrase(mode)),
                 warnings: if restart {
-                    vec!["Windows applies it after a restart".to_owned()]
+                    vec![tr!("netbios.windows-applies-it-after-a").to_owned()]
                 } else {
                     Vec::new()
                 },

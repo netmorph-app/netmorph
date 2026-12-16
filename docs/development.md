@@ -22,6 +22,7 @@ Technology, license and crates: [architecture.md](architecture.md#technology).
 | [rust-toolchain.toml](../rust-toolchain.toml) | Compiler version with rustfmt and Clippy |
 | [.cargo/config.toml](../.cargo/config.toml) | Statically linked C runtime on Windows |
 | `crates/*` | One crate per component ([architecture.md](architecture.md#crates)). Unit tests in the same module, integration tests under `crates/<name>/tests/` |
+| `crates/i18n/locales/` | [Texts](#texts) in German and English |
 | [deny.toml](../deny.toml), [REUSE.toml](../REUSE.toml) | Rules for cargo-deny; license information for files without a comment header |
 | `LICENSE`, `LICENSES/` | License text GPL-2.0 |
 | `assets/` | Icon: SVG templates and generated ICO and PNG files ([user-interface.md](user-interface.md#icon)) |
@@ -74,6 +75,16 @@ Tests that need admin rights check the rights first and otherwise report themsel
 - `unsafe` only in `netmorph-platform` and the programs, where system calls require it, each block with a `// SAFETY:` justification.
 - Code, comments, documentation and commit messages in English. Documentation is sober, without first person or addressing the reader.
 - The setting types `test` and `test-user` exist only with the feature `test-kinds` of `netmorph-core` (only in `[dev-dependencies]`). A `match` over `SettingKind` outside the tests covers them with an `other` arm and `#[allow(unreachable_patterns)]`.
+
+### Texts
+
+Texts that users see are in `crates/i18n/locales/en.json` and `de.json`, never in the code ([languages](architecture.md#languages)).
+
+- A new text gets the same key in both files: the section is the module or area, the name repeats the first words. Texts used in several places are in the section `common`. The files are sorted by key.
+- Commands and arguments: the documentation in the code and the same text below `help-<program>` in `en.json`, the translation in `de.json`. The test `command_line_definition_is_valid` of the program names differences.
+- `cargo test -p netmorph-i18n` names texts that no code uses.
+- Constants cannot hold texts, because the language can change: a function takes their place.
+- Tests run in English; `netmorph_i18n::with_language` and `scope` set another language.
 
 ## License information
 

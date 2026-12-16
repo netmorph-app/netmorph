@@ -23,7 +23,7 @@ pub use unavailable::ServiceUnavailable;
 /// Version of the protocol between service and clients.
 ///
 /// Raise it with every change to a message.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Name of the service as the system knows it.
 pub const SERVICE_NAME: &str = "netmorph";

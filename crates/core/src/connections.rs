@@ -11,6 +11,8 @@
 use std::fmt;
 use std::net::SocketAddr;
 
+use netmorph_i18n::tr;
+
 /// Transport protocol of a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Protocol {
@@ -61,18 +63,18 @@ pub enum TcpState {
 impl fmt::Display for TcpState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Closed => "Closed",
-            Self::Listening => "Listening",
+            Self::Closed => tr!("connections.closed"),
+            Self::Listening => tr!("connections.listening"),
             Self::SynSent => "SYN sent",
             Self::SynReceived => "SYN received",
-            Self::Established => "Established",
+            Self::Established => tr!("connections.established"),
             Self::FinWait1 => "FIN wait 1",
             Self::FinWait2 => "FIN wait 2",
-            Self::CloseWait => "Close wait",
-            Self::Closing => "Closing",
+            Self::CloseWait => tr!("connections.close-wait"),
+            Self::Closing => tr!("connections.closing"),
             Self::LastAck => "Last ACK",
-            Self::TimeWait => "Time wait",
-            Self::Deleting => "Deleting",
+            Self::TimeWait => tr!("connections.time-wait"),
+            Self::Deleting => tr!("connections.deleting"),
         })
     }
 }
@@ -99,17 +101,19 @@ pub struct Connection {
 
 /// Header line of [`connections_text`], in the order of
 /// [`Connection::cells`].
-pub const CONNECTION_COLUMNS: [&str; 6] = [
-    "Process",
-    "PID",
-    "Protocol",
-    "Local address",
-    "Remote address",
-    "State",
-];
+pub fn connection_columns() -> [&'static str; 6] {
+    [
+        tr!("connections.process"),
+        "PID",
+        tr!("common.protocol"),
+        tr!("connections.local-address"),
+        tr!("connections.remote-address"),
+        tr!("connections.state"),
+    ]
+}
 
 impl Connection {
-    /// The values as text in the order of [`CONNECTION_COLUMNS`]; empty
+    /// The values as text in the order of [`connection_columns`]; empty
     /// where there is none.
     pub fn cells(&self) -> [String; 6] {
         let text = |value: Option<String>| value.unwrap_or_default();
@@ -154,7 +158,7 @@ pub fn sort(connections: &mut [Connection]) {
 /// The connections as a table with a header line, values separated by tabs
 /// and lines ending in CRLF, for pasting into a spreadsheet.
 pub fn connections_text<'a>(connections: impl IntoIterator<Item = &'a Connection>) -> String {
-    let mut text = CONNECTION_COLUMNS.join("\t");
+    let mut text = connection_columns().join("\t");
     text.push_str("\r\n");
     for connection in connections {
         text.push_str(&connection.cells().join("\t"));

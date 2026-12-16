@@ -13,6 +13,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use windows::Win32::NetworkManagement::IpHelper::{
     DNS_INTERFACE_SETTINGS, DNS_INTERFACE_SETTINGS_VERSION1, DNS_SETTING_DOMAIN,
@@ -39,7 +40,7 @@ pub(crate) fn read_suffix(id: AdapterId) -> io::Result<DnsSuffixState> {
         register_addresses: settings.RegistrationEnabled != 0,
         use_suffix_when_registering: settings.RegisterAdapterName != 0,
     })
-    .map_err(|error| context("reading the DNS suffix", error))
+    .map_err(|error| context(tr!("dns.reading-the-dns-suffix"), error))
 }
 
 /// Writes the parts of the suffix and the registration that change.
@@ -68,7 +69,7 @@ pub(crate) fn write_suffix(id: AdapterId, changes: &DnsSuffixChanges) -> io::Res
     // a NUL-terminated string that outlives the call; the flags select the
     // members that are set.
     win32(unsafe { SetInterfaceDnsSettings(interface.guid, &settings) })
-        .map_err(|error| context("setting the DNS suffix", error))
+        .map_err(|error| context(tr!("dns.setting-the-dns-suffix"), error))
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,7 +89,7 @@ pub(crate) fn read_system() -> io::Result<SystemDnsState> {
     // SAFETY: settings is a valid version 1 structure; on success the system
     // allocates its strings, which are freed below.
     win32(unsafe { GetDnsSettings(&mut settings) })
-        .map_err(|error| context("reading the DNS settings", error))?;
+        .map_err(|error| context(tr!("dns.reading-the-dns-settings"), error))?;
     // SAFETY: the strings belong to the settings, which are valid until
     // they are freed below.
     let (primary_suffix, search_list) = unsafe {
@@ -112,7 +113,7 @@ fn read_domain() -> io::Result<Option<String>> {
     let cim = connect(CIMV2)?;
     let rows: Vec<ComputerRow> = cim
         .raw_query("SELECT PartOfDomain, Domain FROM Win32_ComputerSystem")
-        .map_err(|error| context("reading the domain of the computer", cim_error(error)))?;
+        .map_err(|error| context(tr!("dns.reading-the-domain-of-the"), cim_error(error)))?;
     Ok(rows
         .into_iter()
         .next()
@@ -130,7 +131,7 @@ pub(crate) fn set_primary_suffix(suffix: &str) -> io::Result<()> {
         Domain: PWSTR(domain.as_mut_ptr()),
         ..Default::default()
     })
-    .map_err(|error| context("setting the primary DNS suffix", error))
+    .map_err(|error| context(tr!("dns.setting-the-primary-dns-suffix"), error))
 }
 
 /// Sets the search list; empty leaves it to the suffixes.
@@ -142,7 +143,7 @@ pub(crate) fn set_search_list(suffixes: &[String]) -> io::Result<()> {
         SearchList: PWSTR(list.as_mut_ptr()),
         ..Default::default()
     })
-    .map_err(|error| context("setting the DNS search list", error))
+    .map_err(|error| context(tr!("dns.setting-the-dns-search-list"), error))
 }
 
 fn set_system(settings: DNS_SETTINGS) -> io::Result<()> {

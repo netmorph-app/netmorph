@@ -9,6 +9,7 @@
 
 use async_channel::{Receiver, Sender};
 use netmorph_core::adapter::NetworkAdapter;
+use netmorph_i18n::tr;
 
 /// Result of reading the adapters, with the error as text.
 pub type AdapterResult = Result<Vec<NetworkAdapter>, String>;
@@ -41,7 +42,12 @@ fn run(requests: &Receiver<()>, watch_requests: &Sender<()>, results: &Sender<Ad
             let _ = watch_requests.try_send(());
         }
     })
-    .inspect_err(|error| eprintln!("netmorph-app: adapter changes are not reported: {error}"));
+    .inspect_err(|error| {
+        eprintln!(
+            "netmorph-app: {}",
+            tr!("adapters.adapter-changes-are-not-reported", error)
+        )
+    });
 
     while requests.recv_blocking().is_ok() {
         // Requests that arrived meanwhile are served by this one reading.

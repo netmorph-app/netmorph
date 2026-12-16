@@ -15,6 +15,7 @@ use netmorph_core::script::{
     DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, ScriptLanguage, ScriptSetting, ScriptTime,
 };
 use netmorph_core::setting::{MAX_DELAY_SECONDS, SettingKind};
+use netmorph_i18n::tr;
 
 use crate::ip_form::RowKey;
 
@@ -72,10 +73,10 @@ impl RunSetting {
     /// panel.
     pub fn default_time(self) -> &'static str {
         match self {
-            Self::ScriptBefore => "before all other steps",
-            Self::StopPrograms => "before the settings, after the script before",
-            Self::StartPrograms => "after the settings, before the script after",
-            Self::ScriptAfter => "after all other steps",
+            Self::ScriptBefore => tr!("run-form.before-all-other-steps"),
+            Self::StopPrograms => tr!("run-form.before-the-settings-after-the"),
+            Self::StartPrograms => tr!("run-form.after-the-settings-before-the"),
+            Self::ScriptAfter => tr!("run-form.after-all-other-steps"),
         }
     }
 }
@@ -435,32 +436,38 @@ impl RunForm {
             RunField::Script(_) | RunField::StartArguments(_) | RunField::StartFolder(_) => None,
             RunField::ScriptTimeout(_) => {
                 parse_number(text, 1..=MAX_TIMEOUT_SECONDS).err().map(|()| {
-                    format!(
-                        "Enter seconds from 1 to {MAX_TIMEOUT_SECONDS}, or nothing for \
-                         {DEFAULT_TIMEOUT_SECONDS}"
+                    tr!(
+                        "run-form.enter-seconds-from-1-to",
+                        max_timeout_seconds = MAX_TIMEOUT_SECONDS,
+                        default_timeout_seconds = DEFAULT_TIMEOUT_SECONDS
                     )
                 })
             }
             RunField::Delay(_) => parse_delay(text).err().map(|()| {
-                format!(
-                    "Enter seconds from -{MAX_DELAY_SECONDS} to {MAX_DELAY_SECONDS}, or nothing"
+                tr!(
+                    "run-form.enter-seconds-from-to-or",
+                    max_delay_seconds = MAX_DELAY_SECONDS
                 )
             }),
             RunField::StartPath(_) => text
                 .trim()
                 .is_empty()
-                .then(|| "Enter a program or a document".to_owned()),
+                .then(|| tr!("run-form.enter-a-program-or-a").to_owned()),
             RunField::StartWait(_) => parse_number(text, 1..=MAX_WAIT_SECONDS).err().map(|()| {
-                format!("Enter seconds from 1 to {MAX_WAIT_SECONDS}, or nothing for no wait")
+                tr!(
+                    "run-form.enter-seconds-from-1-to-or",
+                    max_wait_seconds = MAX_WAIT_SECONDS
+                )
             }),
             RunField::StopProcess(_) => text
                 .trim()
                 .is_empty()
-                .then(|| "Enter a file name such as tool.exe, or a path".to_owned()),
+                .then(|| tr!("run-form.enter-a-file-name-such").to_owned()),
             RunField::StopGrace(_) => parse_number(text, 0..=MAX_GRACE_SECONDS).err().map(|()| {
-                format!(
-                    "Enter seconds from 0 to {MAX_GRACE_SECONDS}, or nothing for \
-                         {DEFAULT_GRACE_SECONDS}"
+                tr!(
+                    "run-form.enter-seconds-from-0-to",
+                    max_grace_seconds = MAX_GRACE_SECONDS,
+                    default_grace_seconds = DEFAULT_GRACE_SECONDS
                 )
             }),
         }
@@ -476,7 +483,7 @@ impl RunForm {
         check(
             RunField::Delay(setting),
             &self.delays[setting.index()],
-            "Delay",
+            tr!("common.delay"),
         )?;
         Ok(match setting {
             RunSetting::ScriptBefore | RunSetting::ScriptAfter => {
@@ -486,7 +493,11 @@ impl RunForm {
                     ScriptTime::After
                 };
                 let fields = &self.scripts[script_index(time)];
-                check(RunField::ScriptTimeout(time), &fields.timeout, "Timeout")?;
+                check(
+                    RunField::ScriptTimeout(time),
+                    &fields.timeout,
+                    tr!("common.timeout"),
+                )?;
                 let script = ScriptSetting {
                     language: fields.language,
                     // Only the end is trimmed: the first line may be
@@ -509,12 +520,12 @@ impl RunForm {
                     check(
                         RunField::StartPath(row.key),
                         &row.path,
-                        &format!("Program {number}, path"),
+                        &tr!("run-form.program-path", number),
                     )?;
                     check(
                         RunField::StartWait(row.key),
                         &row.wait,
-                        &format!("Program {number}, wait"),
+                        &tr!("run-form.program-wait", number),
                     )?;
                     programs.push(ProgramStart {
                         path: row.path.trim().to_owned(),
@@ -534,12 +545,12 @@ impl RunForm {
                     check(
                         RunField::StopProcess(row.key),
                         &row.process,
-                        &format!("Program {number}, name"),
+                        &tr!("run-form.program-name", number),
                     )?;
                     check(
                         RunField::StopGrace(row.key),
                         &row.grace,
-                        &format!("Program {number}, time to close"),
+                        &tr!("run-form.program-time-to-close", number),
                     )?;
                     programs.push(ProgramStop {
                         process: row.process.trim().to_owned(),
@@ -567,8 +578,8 @@ impl RunForm {
         };
         match self.delay_seconds(setting) {
             0 => content,
-            seconds if seconds < 0 => format!("{content}, {} s earlier", -seconds),
-            seconds => format!("{content}, {seconds} s later"),
+            seconds if seconds < 0 => tr!("run-form.s-earlier", content, seconds = -seconds),
+            seconds => tr!("run-form.s-later", content, seconds),
         }
     }
 }

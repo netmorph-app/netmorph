@@ -14,6 +14,7 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::str::FromStr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -98,11 +99,7 @@ pub struct InvalidMacAddress(String);
 
 impl fmt::Display for InvalidMacAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "'{}' is not a MAC address like 00-11-22-33-44-55",
-            self.0
-        )
+        f.write_str(&tr!("adapter.is-not-a-mac-address", value = self.0))
     }
 }
 
@@ -181,9 +178,9 @@ impl fmt::Display for AdapterKind {
         f.write_str(match self {
             Self::Lan => "LAN",
             Self::Wlan => "WLAN",
-            Self::Virtual => "Virtual",
+            Self::Virtual => tr!("adapter.virtual"),
             Self::Vpn => "VPN",
-            Self::Other => "Other",
+            Self::Other => tr!("common.other"),
         })
     }
 }
@@ -225,11 +222,11 @@ impl AdapterStatus {
 impl fmt::Display for AdapterStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Connected => "Connected",
-            Self::Disconnected => "Disconnected",
-            Self::Disabled => "Disabled",
-            Self::NotPresent => "Not present",
-            Self::Unknown => "Unknown",
+            Self::Connected => tr!("adapter.connected"),
+            Self::Disconnected => tr!("common.disconnected"),
+            Self::Disabled => tr!("common.disabled"),
+            Self::NotPresent => tr!("adapter.not-present"),
+            Self::Unknown => tr!("common.unknown"),
         })
     }
 }
@@ -496,7 +493,10 @@ impl AdapterReference {
             Self::Fixed(fixed) => fixed.name.clone(),
             Self::FirstConnected(kinds) => {
                 let kinds: Vec<String> = kinds.iter().map(ToString::to_string).collect();
-                format!("first connected {} adapter", kinds.join(" or "))
+                tr!(
+                    "adapter.first-connected-adapter",
+                    kinds = kinds.join(tr!("common.or"))
+                )
             }
         }
     }
@@ -553,9 +553,9 @@ impl FoundAdapter<'_> {
         let name = &self.adapter.name;
         match self.by {
             MatchedBy::Id => name.clone(),
-            MatchedBy::MacAddress => format!("{name} (found by MAC address)"),
-            MatchedBy::Name => format!("{name} (found by name)"),
-            MatchedBy::FirstConnected(kind) => format!("{name} (first connected {kind} adapter)"),
+            MatchedBy::MacAddress => tr!("adapter.found-by-mac-address", name),
+            MatchedBy::Name => tr!("adapter.found-by-name", name),
+            MatchedBy::FirstConnected(kind) => tr!("adapter.found-as-first-connected", name, kind),
         }
     }
 }
@@ -573,7 +573,10 @@ pub fn find_usable_adapter<'a>(
 ) -> Result<FoundAdapter<'a>, String> {
     let found = find_present_adapter(reference, adapters)?;
     match found.adapter.status {
-        AdapterStatus::Disabled => Err(format!("{}: the adapter is disabled", found.label())),
+        AdapterStatus::Disabled => Err(tr!(
+            "adapter.the-adapter-is-disabled",
+            found = found.label()
+        )),
         _ => Ok(found),
     }
 }
@@ -586,30 +589,36 @@ pub fn find_present_adapter<'a>(
     adapters: &'a [NetworkAdapter],
 ) -> Result<FoundAdapter<'a>, String> {
     let Some(reference) = reference else {
-        return Err("the subprofile has no network adapter".to_owned());
+        return Err(tr!("common.the-subprofile-has-no-network").to_owned());
     };
     let found = match reference.resolve(adapters) {
         Resolution::Found { adapter, by } => FoundAdapter { adapter, by },
         Resolution::Ambiguous => {
-            return Err(format!(
-                "several network adapters match '{}'",
-                reference.describe()
+            return Err(tr!(
+                "adapter.several-network-adapters-match",
+                reference = reference.describe()
             ));
         }
         Resolution::NotFound => {
             return Err(match reference {
                 AdapterReference::Fixed(fixed) => {
-                    format!("network adapter '{}' not found", fixed.name)
+                    tr!("adapter.network-adapter-not-found", name = fixed.name)
                 }
                 AdapterReference::FirstConnected(kinds) => {
                     let kinds: Vec<String> = kinds.iter().map(ToString::to_string).collect();
-                    format!("no connected {} adapter found", kinds.join(" or "))
+                    tr!(
+                        "adapter.no-connected-adapter-found",
+                        kinds = kinds.join(tr!("common.or"))
+                    )
                 }
             });
         }
     };
     match found.adapter.status {
-        AdapterStatus::NotPresent => Err(format!("{}: the adapter is not present", found.label())),
+        AdapterStatus::NotPresent => Err(tr!(
+            "adapter.the-adapter-is-not-present",
+            found = found.label()
+        )),
         AdapterStatus::Connected
         | AdapterStatus::Disconnected
         | AdapterStatus::Disabled
@@ -652,12 +661,12 @@ fn apply_to_found(
     apply: impl FnOnce(&NetworkAdapter) -> StepOutcome,
 ) -> StepOutcome {
     if reference.is_none() {
-        return StepOutcome::failed("the subprofile has no network adapter");
+        return StepOutcome::failed(tr!("common.the-subprofile-has-no-network"));
     }
     let adapters = match adapters {
         Ok(adapters) => adapters,
         Err(error) => {
-            return StepOutcome::failed(format!("cannot read the network adapters: {error}"));
+            return StepOutcome::failed(tr!("common.cannot-read-the-network-adapters", error));
         }
     };
     let found = match find(reference, &adapters) {
@@ -702,23 +711,21 @@ impl TryFrom<AdapterReferenceFile> for AdapterReference {
                 first_connected: Some(kinds),
             } => {
                 if kinds.is_empty() {
-                    return Err("`firstConnected` needs at least one adapter kind".to_owned());
+                    return Err(tr!("adapter.firstconnected-needs-at-least-one").to_owned());
                 }
                 if kinds
                     .iter()
                     .enumerate()
                     .any(|(index, kind)| kinds[..index].contains(kind))
                 {
-                    return Err("`firstConnected` names an adapter kind twice".to_owned());
+                    return Err(tr!("adapter.firstconnected-names-an-adapter-kind").to_owned());
                 }
                 Ok(Self::FirstConnected(kinds))
             }
             AdapterReferenceFile {
                 first_connected: Some(_),
                 ..
-            } => Err(
-                "an adapter has either `firstConnected` or `id` and `name`, not both".to_owned(),
-            ),
+            } => Err(tr!("adapter.an-adapter-has-either-firstconnected").to_owned()),
             AdapterReferenceFile {
                 id: Some(id),
                 name: Some(name),
@@ -731,9 +738,7 @@ impl TryFrom<AdapterReferenceFile> for AdapterReference {
                 description,
                 mac_address,
             })),
-            AdapterReferenceFile { .. } => {
-                Err("an adapter needs `id` and `name`, or `firstConnected`".to_owned())
-            }
+            AdapterReferenceFile { .. } => Err(tr!("adapter.an-adapter-needs-id-and").to_owned()),
         }
     }
 }

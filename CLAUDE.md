@@ -16,7 +16,7 @@ netmorph switches network profiles (IP, DNS, adapters, Wi-Fi, drives, proxy …)
 
 ## Status
 
-R-01 to R-25, R-29 to R-44 and R-48 are done. Open work is in the issues, details in the reference of the topic.
+R-01 to R-25, R-29 to R-45 and R-48 are done. Open work is in the issues, details in the reference of the topic.
 
 ## Documentation
 
@@ -50,7 +50,7 @@ External versions only in `[workspace.dependencies]` of the root `Cargo.toml`. `
 
 ## Structure
 
-Seven crates, dependencies point downwards only ([crates](docs/architecture.md#crates)): `netmorph-core` (data model, profile store, activation engine, one module per setting type, no system access), `netmorph-protocol` (IPC messages), `netmorph-platform` (system access, per topic `src/<topic>.rs` with `src/windows/` and `src/unsupported.rs`), `netmorph-ui` (state and logic of the user interface, tested), `netmorph-service` (service), `netmorph-cli` (`netmorph`), `netmorph-app` (GPUI views, tray, background threads). `core`, `protocol` and `ui` carry `#![forbid(unsafe_code)]`.
+Eight crates, dependencies point downwards only ([crates](docs/architecture.md#crates)): `netmorph-i18n` (texts in German and English), `netmorph-core` (data model, profile store, activation engine, one module per setting type, no system access), `netmorph-protocol` (IPC messages), `netmorph-platform` (system access, per topic `src/<topic>.rs` with `src/windows/` and `src/unsupported.rs`), `netmorph-ui` (state and logic of the user interface, tested), `netmorph-service` (service), `netmorph-cli` (`netmorph`), `netmorph-app` (GPUI views, tray, background threads). `i18n`, `core`, `protocol` and `ui` carry `#![forbid(unsafe_code)]`.
 
 Activation is described in [activation](docs/architecture.md#activation-sequence): steps with `Context::Service` run in the service through `SystemSettings`, steps with `Context::User` in the client through `UserSettings`.
 
@@ -86,6 +86,7 @@ Activation is described in [activation](docs/architecture.md#activation-sequence
 - **Version numbers:** `PROTOCOL_VERSION` (`crates/protocol/src/lib.rs`) on every change to a message, `SCHEMA_VERSION` (`crates/core/src/format.rs`) on every change to the profile format. Reshaped content needs a `Migration` ([format change](docs/profile-store.md#format-change)).
 - **Keep the docs current:** a work package describes its behavior in the reference of its topic and adds components, setting types and commands to `architecture.md`, `development.md` and `command-line.md`. In this file only "Status" changes and what applies to all.
 - **Guard rails:** the user interface runs without administrator rights; the service makes the system changes over a named pipe with an ACL, accepts only messages from `netmorph-protocol` and runs no programs or scripts of the user. What belongs to the user profile (`HKCU`, credentials, drive letters, printers, proxy, scripts) runs in the user process. Shared resources (hosts file, routes, network drives, radios) are changed only in entries netmorph created; netmorph keeps a list per resource. Secrets live in the Credential Manager, never in plain text or an export (`SettingKind::remove_secrets`).
+- **Texts in both languages:** what users see goes into `crates/i18n/locales/en.json` and `de.json` and is used with `tr!`, never as a literal in the code ([texts](docs/development.md#texts)).
 - **Own implementation:** design features from their purpose. General interaction patterns are allowed ([boundaries](docs/user-interface.md#distinction)); layout, texts, icons, labels, colors and file formats of other programs are not. Other programs are not named in the repository.
 
 ## Workflow

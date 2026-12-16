@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 
 use netmorph_core::adapter::{AdapterId, AdapterKind, AdapterStatus, NetworkAdapter};
 use netmorph_core::addresses::{AdapterAddresses, is_link_local_v6, is_placeholder_dns};
+use netmorph_i18n::tr;
 
 /// Width of the labels in the text to copy, e.g. "Gateway  ".
 const LABEL_WIDTH: usize = 9;
@@ -124,7 +125,7 @@ impl NetworkInfo {
         for adapter in &self.adapters {
             let _ = writeln!(text, "{} ({})", adapter.name, adapter.summary);
             if !adapter.has_address() {
-                let _ = writeln!(text, "  No address");
+                let _ = writeln!(text, "{}", tr!("network-info.no-address-indented"));
             }
             for line in &adapter.lines {
                 for (index, value) in line.values.iter().enumerate() {
@@ -134,7 +135,11 @@ impl NetworkInfo {
             }
         }
         if let Some(error) = &self.error {
-            let _ = writeln!(text, "The addresses cannot be read: {error}");
+            let _ = writeln!(
+                text,
+                "{}",
+                tr!("network-info.the-addresses-cannot-be-read", error)
+            );
         }
         text
     }
@@ -153,7 +158,7 @@ impl NetworkInfo {
             );
             text.push_str("```text\n");
             if !adapter.has_address() {
-                text.push_str("No address\n");
+                text.push_str(tr!("network-info.no-address-line"));
             }
             for line in &adapter.lines {
                 for (index, value) in line.values.iter().enumerate() {
@@ -164,13 +169,16 @@ impl NetworkInfo {
             text.push_str("```\n\n");
         }
         if self.adapters.is_empty() {
-            text.push_str("No network adapters to show.\n");
+            text.push_str(tr!("network-info.no-network-adapters-to-show"));
         }
         if let Some(error) = &self.error {
             let _ = writeln!(
                 text,
-                "The addresses cannot be read: {}",
-                escape_markdown(error)
+                "{}",
+                tr!(
+                    "network-info.the-addresses-cannot-be-read",
+                    error = escape_markdown(error)
+                )
             );
         }
         text
@@ -199,7 +207,9 @@ impl NetworkInfo {
                 Some((address, count)) => {
                     format!("{}: {address} (+{})", adapter.name, count - 1)
                 }
-                None if adapter.connected => format!("{}: no address", adapter.name),
+                None if adapter.connected => {
+                    tr!("network-info.adapter-without-address", name = adapter.name)
+                }
                 None => format!(
                     "{}: {}",
                     adapter.name,
@@ -215,7 +225,11 @@ fn info_adapter(adapter: &NetworkAdapter, current: Option<&AdapterAddresses>) ->
     let mut summary = format!("{}, {}", adapter.kind, adapter.status);
     let mut lines = Vec::new();
     if let Some(current) = current {
-        summary.push_str(if current.dhcp { ", DHCP" } else { ", Static" });
+        summary.push_str(if current.dhcp {
+            tr!("network-info.dhcp")
+        } else {
+            tr!("network-info.static")
+        });
         let mut add = |label, values: Vec<String>| {
             if !values.is_empty() {
                 lines.push(InfoLine { label, values });
@@ -239,7 +253,7 @@ fn info_adapter(adapter: &NetworkAdapter, current: Option<&AdapterAddresses>) ->
                 .collect(),
         );
         add(
-            "Gateway",
+            tr!("common.gateway"),
             current.gateways.iter().map(ToString::to_string).collect(),
         );
         add(

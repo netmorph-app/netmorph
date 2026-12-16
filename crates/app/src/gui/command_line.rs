@@ -16,6 +16,7 @@ use gpui_kit::component::Theme;
 use gpui_kit::{AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, QuitMode};
 use netmorph_core::command_line::{ExitStatus, SelectedProfile};
 use netmorph_core::preferences::UserPreferences;
+use netmorph_i18n::tr;
 use netmorph_platform::client::{self, ActivationCallbacks, UserSettings};
 use netmorph_ui::{
     AUTO_CLOSE_DELAY_MS, ActivationSequence, Effect, Notice, ProfileResult, continues_after,
@@ -267,7 +268,10 @@ impl Runner {
         let mut preferences = UserPreferences::load(path);
         preferences.close_activation_on_success = close;
         if let Err(error) = preferences.save(path) {
-            eprintln!("netmorph-app: cannot save the preferences: {error}");
+            eprintln!(
+                "netmorph-app: {}",
+                tr!("common.cannot-save-the-preferences", error)
+            );
         }
     }
 
@@ -308,7 +312,7 @@ fn open_window(runner: &Entity<Runner>, position: (usize, usize), cx: &mut App) 
         return;
     }
     let Some(place) = placement::bottom_right(activation_window::SIZE, MAX_HEIGHT) else {
-        window_failed(runner, "no screen for it", cx);
+        window_failed(runner, tr!("command-line.no-screen-for-it"), cx);
         return;
     };
     let owner = runner.clone();
@@ -363,7 +367,10 @@ fn window_opened(
 
 /// Ends the program as failed: without a window nobody could end it.
 fn window_failed(runner: &Entity<Runner>, error: &str, cx: &mut App) {
-    eprintln!("netmorph-app: cannot open the activation window: {error}");
+    eprintln!(
+        "netmorph-app: {}",
+        tr!("common.cannot-open-the-activation-window", error)
+    );
     runner.update(cx, |runner, _| runner.exit.set(ExitStatus::Failed));
     cx.quit();
 }
@@ -375,7 +382,7 @@ fn runner_panel(entity: &Entity<Runner>, runner: &Runner, cx: &App) -> Option<An
     let options = PanelOptions {
         close_on_success: runner.sequence.close_on_success(),
         can_retry: true,
-        subtitle: (total > 1).then(|| format!("Profile {number} of {total}")),
+        subtitle: (total > 1).then(|| tr!("command-line.profile-of", number, total)),
     };
     let entity = entity.clone();
     let handler: OnAction = Rc::new(move |action, cx| {

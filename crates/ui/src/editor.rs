@@ -27,6 +27,7 @@ use netmorph_core::adapter_state::{AdapterAction, AdapterStateSetting};
 use netmorph_core::automation::{Automation, ConditionKind, MatchMode};
 use netmorph_core::profile::{ItemId, Profile, Subprofile};
 use netmorph_core::setting::{Setting, SettingIssue, SettingKind};
+use netmorph_i18n::tr;
 
 use crate::adapter_choice::same_choice;
 use crate::adapter_form::{AdapterForm, AdapterSetting};
@@ -37,7 +38,9 @@ use crate::tcpip_form::{TcpipForm, TcpipSetting};
 
 /// Name of a new subprofile, and of the one the editor adds to a profile
 /// without subprofile.
-pub const NEW_SUBPROFILE_NAME: &str = "Network";
+pub fn new_subprofile_name() -> &'static str {
+    tr!("common.network")
+}
 
 /// Why the working copy cannot be saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,10 +92,10 @@ impl Problem {
     /// Text for the user, e.g. `Address 2: Not a valid IPv4 address`.
     pub fn text(&self) -> String {
         match self {
-            Self::Name(message) => format!("Name: {message}"),
-            Self::SubprofileName { tab, error } => format!("Subprofile {}: {error}", tab + 1),
+            Self::Name(message) => tr!("editor.name", message),
+            Self::SubprofileName { tab, error } => tr!("editor.subprofile", tab = tab + 1, error),
             Self::Field(error) => format!("{}: {}", error.label, error.message),
-            Self::Automation(message) => format!("Automation: {message}"),
+            Self::Automation(message) => tr!("editor.automation", message),
             Self::Setting {
                 tab: None,
                 family,
@@ -141,11 +144,12 @@ pub enum SubprofileNameError {
 impl fmt::Display for SubprofileNameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => write!(f, "Enter a subprofile name"),
-            Self::TooLong => {
-                write!(f, "A subprofile name has at most {MAX_NAME_LEN} characters")
-            }
-            Self::Duplicate => write!(f, "Another subprofile has this name"),
+            Self::Empty => f.write_str(tr!("editor.enter-a-subprofile-name")),
+            Self::TooLong => f.write_str(&tr!(
+                "editor.a-subprofile-name-has-at",
+                max_name_len = MAX_NAME_LEN
+            )),
+            Self::Duplicate => f.write_str(tr!("editor.another-subprofile-has-this-name")),
         }
     }
 }
@@ -212,7 +216,7 @@ impl TabFields {
 
     /// Whether the tab holds nothing a new subprofile would not hold.
     fn is_empty(&self) -> bool {
-        self.name.trim() == NEW_SUBPROFILE_NAME
+        self.name.trim() == new_subprofile_name()
             && self.apply
             && self.adapter.is_none()
             && [&self.ipv4, &self.ipv6]
@@ -265,7 +269,7 @@ impl Panel {
         match self {
             Self::Tcpip(setting) => setting.label(),
             Self::Adapter(setting) => setting.label(),
-            Self::Automation => "Automation",
+            Self::Automation => tr!("common.automation"),
         }
     }
 }
@@ -307,7 +311,7 @@ impl ProfileEditor {
     fn ensure_tab(&mut self) {
         if self.tabs.is_empty() {
             self.tabs
-                .push(TabFields::new(Subprofile::new(NEW_SUBPROFILE_NAME)));
+                .push(TabFields::new(Subprofile::new(new_subprofile_name())));
         }
     }
 
@@ -426,7 +430,7 @@ impl ProfileEditor {
 
     /// Adds an empty subprofile after the last tab and shows it.
     pub fn add_subprofile(&mut self) {
-        let name = self.unique_tab_name(NEW_SUBPROFILE_NAME);
+        let name = self.unique_tab_name(new_subprofile_name());
         self.tabs.push(TabFields::new(Subprofile::new(name)));
         self.selected = self.tabs.len() - 1;
         self.generation += 1;
@@ -823,7 +827,7 @@ impl ProfileEditor {
     pub fn working_profile(&self) -> Result<Profile, Problem> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err(Problem::Name("Enter a profile name".to_owned()));
+            return Err(Problem::Name(tr!("editor.enter-a-profile-name").to_owned()));
         }
         let mut profile = self.saved.clone();
         name.clone_into(&mut profile.name);
@@ -1212,7 +1216,7 @@ mod tests {
     #[test]
     fn empty_profile_stays_without_subprofile_until_something_is_set() {
         let mut editor = ProfileEditor::new(Profile::new("Empty"));
-        assert_eq!(editor.tab_labels(), [NEW_SUBPROFILE_NAME]);
+        assert_eq!(editor.tab_labels(), [new_subprofile_name()]);
         assert!(!editor.is_dirty());
         assert!(editor.working_profile().unwrap().subprofiles.is_empty());
 
@@ -1220,7 +1224,7 @@ mod tests {
         assert!(editor.is_dirty());
         let profile = editor.working_profile().unwrap();
         assert_eq!(profile.subprofiles.len(), 1);
-        assert_eq!(profile.subprofiles[0].name, NEW_SUBPROFILE_NAME);
+        assert_eq!(profile.subprofiles[0].name, new_subprofile_name());
         assert!(profile.subprofiles[0].settings[0].apply);
         // The new subprofile keeps its ID between calls.
         assert_eq!(
@@ -1233,7 +1237,7 @@ mod tests {
         // Renaming or switching off the tab also makes it a subprofile.
         editor.set_subprofile_name("LAN");
         assert_eq!(names(&editor.working_profile().unwrap()), ["LAN"]);
-        editor.set_subprofile_name(NEW_SUBPROFILE_NAME);
+        editor.set_subprofile_name(new_subprofile_name());
         editor.set_subprofile_apply(false);
         assert_eq!(editor.working_profile().unwrap().subprofiles.len(), 1);
     }
@@ -1617,7 +1621,7 @@ mod tests {
         editor.add_subprofile();
         assert!(editor.generation() > generation);
         assert_eq!(editor.selected_tab(), 1);
-        assert_eq!(editor.tab_labels(), ["LAN", NEW_SUBPROFILE_NAME]);
+        assert_eq!(editor.tab_labels(), ["LAN", new_subprofile_name()]);
         editor.add_subprofile();
         assert_eq!(editor.tab_labels(), ["LAN", "Network", "Network 2"]);
         assert!(editor.is_dirty());
@@ -1647,7 +1651,7 @@ mod tests {
         let mut editor = ProfileEditor::new(profile_with_ipv4());
         let lan = editor.tab_id(0).unwrap();
         editor.remove_subprofile(0);
-        assert_eq!(editor.tab_labels(), [NEW_SUBPROFILE_NAME]);
+        assert_eq!(editor.tab_labels(), [new_subprofile_name()]);
         assert_ne!(editor.tab_id(0), Some(lan));
         assert!(editor.is_dirty());
         assert!(editor.working_profile().unwrap().subprofiles.is_empty());
@@ -1662,7 +1666,7 @@ mod tests {
         let mut profile = Profile::new("Line 1");
         profile
             .subprofiles
-            .push(Subprofile::new(NEW_SUBPROFILE_NAME));
+            .push(Subprofile::new(new_subprofile_name()));
         let editor = ProfileEditor::new(profile.clone());
         assert!(!editor.is_dirty());
         assert_eq!(editor.working_profile(), Ok(profile));

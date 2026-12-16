@@ -21,6 +21,7 @@ use netmorph_core::condition::{
     UserCondition, VpnCondition, Weekday, WifiCondition, WifiTest, category_label, host_problem,
 };
 use netmorph_core::network_category::ProfileCategory;
+use netmorph_i18n::tr;
 
 use crate::adapter_choice::same_choice;
 use crate::ip_form::RowKey;
@@ -70,16 +71,16 @@ impl ConditionField {
     /// Example shown in the empty field.
     pub fn placeholder(self) -> &'static str {
         match self {
-            Self::Ssid(_) => "name (SSID)",
-            Self::Bssid(_) => "BSSID, optional",
+            Self::Ssid(_) => tr!("automation-form.name-ssid"),
+            Self::Bssid(_) => tr!("automation-form.bssid-optional"),
             Self::Dbm(_) => "-70",
-            Self::NetworkName(_) => "name, e.g. plant.example",
+            Self::NetworkName(_) => tr!("automation-form.name-e-g-plant-example"),
             Self::Mac(_) => "00-11-22-33-44-55",
-            Self::Host(_) => "192.168.0.1 or name",
-            Self::VpnName(_) => "any VPN",
+            Self::Host(_) => tr!("automation-form.192-168-0-1-or"),
+            Self::VpnName(_) => tr!("automation-form.any-vpn"),
             Self::From(_) => "08:00",
             Self::To(_) => "17:00",
-            Self::UserName(_) => r"user or DOMAIN\user",
+            Self::UserName(_) => tr!("automation-form.user-or-domain-user"),
         }
     }
 }
@@ -343,9 +344,9 @@ impl ConditionRow {
                     Some(self.dbm.trim().parse::<i32>().map_err(|_| {
                         RowError::field(
                             ConditionField::Dbm(key),
-                            format!(
-                                "'{}' is no signal strength, expected e.g. -70",
-                                self.dbm.trim()
+                            tr!(
+                                "automation-form.is-no-signal-strength-expected",
+                                dbm = self.dbm.trim()
                             ),
                         )
                     })?)
@@ -368,7 +369,7 @@ impl ConditionRow {
             ConditionKind::Gateway if self.mac.trim().is_empty() => {
                 return Err(RowError::field(
                     ConditionField::Mac(key),
-                    "a gateway condition names no MAC address",
+                    tr!("automation-form.a-gateway-condition-names-no"),
                 ));
             }
             ConditionKind::Gateway => Condition::Gateway(GatewayCondition {
@@ -408,7 +409,7 @@ impl ConditionRow {
 /// texts.
 pub fn category_choices() -> [(Option<ProfileCategory>, &'static str); 4] {
     [
-        (None, "any category"),
+        (None, tr!("automation-form.any-category")),
         (
             Some(ProfileCategory::Private),
             category_label(ProfileCategory::Private),

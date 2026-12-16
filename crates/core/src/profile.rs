@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::str::FromStr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -211,9 +212,9 @@ pub enum ItemKind {
 impl fmt::Display for ItemKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Group => "group",
-            Self::Profile => "profile",
-            Self::Subprofile => "subprofile",
+            Self::Group => tr!("common.group-lower"),
+            Self::Profile => tr!("profile.profile"),
+            Self::Subprofile => tr!("profile.subprofile"),
         })
     }
 }
@@ -271,29 +272,35 @@ pub enum ValidationError {
 impl fmt::Display for ValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NilId { kind, name } => write!(f, "{kind} '{name}' has the nil ID"),
+            Self::NilId { kind, name } => f.write_str(&tr!("profile.has-the-nil-id", kind, name)),
             Self::DuplicateId { kind, name, id } => {
-                write!(f, "{kind} '{name}' uses the ID {id} a second time")
+                f.write_str(&tr!("profile.uses-the-id-a-second", kind, name, id))
             }
             Self::DelayOutOfRange {
                 profile,
                 subprofile,
                 seconds,
-            } => write!(
-                f,
-                "a setting of subprofile '{subprofile}' in profile '{profile}' has a delay of {seconds} s, allowed are -{MAX_DELAY_SECONDS} to {MAX_DELAY_SECONDS}"
-            ),
+            } => f.write_str(&tr!(
+                "profile.a-setting-of-subprofile-in",
+                subprofile,
+                profile,
+                seconds,
+                max_delay_seconds = MAX_DELAY_SECONDS
+            )),
             Self::InvalidSetting {
                 profile,
                 subprofile,
                 kind,
                 message,
-            } => write!(
-                f,
-                "setting '{kind}' of subprofile '{subprofile}' in profile '{profile}': {message}"
-            ),
+            } => f.write_str(&tr!(
+                "profile.setting-of-subprofile-in-profile",
+                kind,
+                subprofile,
+                profile,
+                message
+            )),
             Self::InvalidAutomation { profile, message } => {
-                write!(f, "automation of profile '{profile}': {message}")
+                f.write_str(&tr!("profile.automation-of-profile", profile, message))
             }
         }
     }

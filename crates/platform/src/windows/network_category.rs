@@ -8,6 +8,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use wmi::Variant;
 
@@ -29,7 +30,7 @@ struct ProfileRow {
 /// The networks Windows identified at the adapter, none if it is not
 /// connected.
 pub(crate) fn read(id: AdapterId) -> io::Result<Vec<NetworkProfile>> {
-    let action = "reading the network";
+    let action = tr!("network-category.reading-the-network");
     let interface = Interface::new(id).map_err(|error| context(action, error))?;
     let cim = connect(STANDARD_CIMV2)?;
     let rows: Vec<ProfileRow> = cim
@@ -43,7 +44,7 @@ pub(crate) fn read(id: AdapterId) -> io::Result<Vec<NetworkProfile>> {
 
 /// The networks Windows identified at all connected adapters.
 pub(crate) fn read_all() -> io::Result<Vec<NetworkProfile>> {
-    let action = "reading the networks";
+    let action = tr!("network-category.reading-the-networks");
     let cim = connect(STANDARD_CIMV2)?;
     let rows: Vec<ProfileRow> = cim
         .raw_query(format!("SELECT Name, NetworkCategory FROM {CLASS}"))
@@ -59,8 +60,10 @@ fn profiles(action: &str, rows: Vec<ProfileRow>) -> io::Result<Vec<NetworkProfil
                 Some(1) => ProfileCategory::Private,
                 Some(2) => ProfileCategory::Domain,
                 other => {
-                    return Err(io::Error::other(format!(
-                        "{action}: unknown network category {other:?}"
+                    return Err(io::Error::other(tr!(
+                        "network-category.unknown-network-category",
+                        action,
+                        kind = format_args!("{:?}", other)
                     )));
                 }
             };
@@ -74,7 +77,7 @@ fn profiles(action: &str, rows: Vec<ProfileRow>) -> io::Result<Vec<NetworkProfil
 
 /// Gives every network of the adapter the category.
 pub(crate) fn write(id: AdapterId, category: NetworkCategory) -> io::Result<()> {
-    let action = "setting the network category";
+    let action = tr!("network-category.setting-the-network-category");
     let interface = Interface::new(id).map_err(|error| context(action, error))?;
     let cim = connect(STANDARD_CIMV2)?;
     let query = format!(
@@ -104,7 +107,7 @@ pub(crate) fn write(id: AdapterId, category: NetworkCategory) -> io::Result<()> 
     } else {
         Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "the adapter is not connected to a network",
+            tr!("network-category.the-adapter-is-not-connected"),
         ))
     }
 }

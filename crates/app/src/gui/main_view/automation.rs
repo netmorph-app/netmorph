@@ -8,18 +8,20 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputGroup};
+use gpui_kit::component::input::InputGroup;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px};
 use netmorph_core::automation::{ConditionKind, MatchMode};
 use netmorph_core::condition::Weekday;
+use netmorph_i18n::tr;
 use netmorph_ui::{
     AutomationForm, ConditionAdapter, ConditionField, ConditionRow, Panel, ProfileEditor, RowKey,
     category_choices, condition_adapters,
 };
 
 use super::{InputKey, MainView};
+use crate::gui::text_input::text_input;
 
 /// Width of the fields for a time and a signal strength.
 const SHORT_WIDTH: f32 = 70.;
@@ -42,10 +44,10 @@ pub(super) fn condition_fields(form: &AutomationForm) -> Vec<(InputKey, String, 
 /// activated automatically.
 fn button_label(automation: &AutomationForm) -> String {
     match (automation.rows().len(), automation.apply()) {
-        (0, _) => "Automation: no conditions".to_owned(),
-        (1, true) => "Automation: 1 condition".to_owned(),
-        (count, true) => format!("Automation: {count} conditions"),
-        (_, false) => "Automation: off".to_owned(),
+        (0, _) => tr!("automation.automation-no-conditions").to_owned(),
+        (1, true) => tr!("automation.automation-1-condition").to_owned(),
+        (count, true) => tr!("automation.automation-conditions", count),
+        (_, false) => tr!("automation.automation-off").to_owned(),
     }
 }
 
@@ -85,7 +87,7 @@ impl MainView {
                     .xsmall()
                     .icon(IconName::ChevronRight)
                     .label(button_label(editor.automation()))
-                    .tooltip("Conditions that activate the profile automatically")
+                    .tooltip(tr!("automation.conditions-that-activate-the-profile"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.change_editor(cx, |editor| editor.toggle_panel(Panel::Automation));
                     })),
@@ -106,7 +108,7 @@ impl MainView {
         };
         let group = InputGroup::new(("condition-field", field_id(field)))
             .small()
-            .input(Input::new(input))
+            .input(text_input(input))
             .invalid(form.field_error(field).is_some());
         match width {
             Some(width) => div().flex_none().w(px(width)).child(group),
@@ -195,14 +197,14 @@ impl MainView {
                 vec![
                     line()
                         .child(adapter)
-                        .child(word("is"))
+                        .child(word(tr!("automation.is")))
                         .child(Self::condition_state(row, cx))
                         .into_any_element(),
                 ]
             }
             ConditionKind::Wifi => {
                 let mut test = line()
-                    .child(word("is"))
+                    .child(word(tr!("automation.is")))
                     .child(Self::condition_state(row, cx));
                 if row.wifi.needs_dbm() {
                     test = test
@@ -247,7 +249,7 @@ impl MainView {
                         .child(category)
                         .into_any_element(),
                     line()
-                        .child(word("is"))
+                        .child(word(tr!("automation.is")))
                         .child(Self::condition_state(row, cx))
                         .into_any_element(),
                 ]
@@ -261,7 +263,7 @@ impl MainView {
                 vec![
                     line()
                         .child(self.condition_input(form, field, None))
-                        .child(word("is"))
+                        .child(word(tr!("automation.is")))
                         .child(Self::condition_state(row, cx))
                         .into_any_element(),
                 ]
@@ -297,13 +299,13 @@ impl MainView {
                         .children(days)
                         .into_any_element(),
                     line()
-                        .child(word("from"))
+                        .child(word(tr!("automation.from")))
                         .child(self.condition_input(
                             form,
                             ConditionField::From(key),
                             Some(SHORT_WIDTH),
                         ))
-                        .child(word("to"))
+                        .child(word(tr!("automation.to")))
                         .child(self.condition_input(
                             form,
                             ConditionField::To(key),
@@ -315,7 +317,7 @@ impl MainView {
             ConditionKind::User => vec![
                 line()
                     .child(self.condition_input(form, ConditionField::UserName(key), None))
-                    .child(word("is signed in"))
+                    .child(word(tr!("automation.is-signed-in")))
                     .into_any_element(),
             ],
         }
@@ -333,11 +335,7 @@ impl MainView {
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(
-                    "While \"Activate automatically\" is on, netmorph activates the first \
-                     profile in the order of the profile list whose conditions are met. The \
-                     conditions have to last for 5 seconds.",
-                )
+                .child(tr!("automation.while-activate-automatically-is-on"))
                 .into_any_element(),
         ];
         let mode = form.match_mode();
@@ -346,7 +344,7 @@ impl MainView {
                 .w_full()
                 .gap_3()
                 .items_center()
-                .child(div().child("Met with"))
+                .child(div().child(tr!("automation.met-with")))
                 .child(Self::condition_choice(
                     ("match-mode", 0),
                     MatchMode::ALL
@@ -405,7 +403,7 @@ impl MainView {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::Close)
-                                    .tooltip("Remove")
+                                    .tooltip(tr!("common.remove"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.change_editor(cx, |editor| {
                                             editor.automation_mut().remove(key);
@@ -429,7 +427,7 @@ impl MainView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::Plus)
-                        .label("Condition")
+                        .label(tr!("automation.condition"))
                         .disabled(!form.can_add())
                         .dropdown_menu(move |menu, _, _| {
                             ConditionKind::ALL.iter().fold(menu, |menu, &kind| {
@@ -453,7 +451,7 @@ impl MainView {
                 div()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child("Without a condition the profile is only activated by hand.")
+                    .child(tr!("automation.without-a-condition-the-profile"))
                     .into_any_element(),
             );
         }

@@ -22,6 +22,7 @@ use std::net::IpAddr;
 use std::path::Path;
 use std::str::FromStr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -97,18 +98,19 @@ impl FromStr for IpNetwork {
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         let (address, prefix) = text
             .split_once('/')
-            .ok_or_else(|| format!("{text} has no prefix length, e.g. /24"))?;
+            .ok_or_else(|| tr!("routes.has-no-prefix-length-e", text))?;
         let address: IpAddr = address
             .parse()
-            .map_err(|_| format!("{address} is not an IP address"))?;
+            .map_err(|_| tr!("routes.is-not-an-ip-address", address))?;
         let prefix_length: u8 = prefix
             .parse()
-            .map_err(|_| format!("{prefix} is not a prefix length"))?;
+            .map_err(|_| tr!("routes.is-not-a-prefix-length", prefix))?;
         let network = Self::new(address, prefix_length);
         if prefix_length > network.max_prefix_length() {
-            return Err(format!(
-                "the prefix length of {text} is above {}",
-                network.max_prefix_length()
+            return Err(tr!(
+                "routes.the-prefix-length-of-is",
+                text,
+                max_prefix_length = network.max_prefix_length()
             ));
         }
         Ok(network)
@@ -140,8 +142,10 @@ pub struct RouteKey {
 impl fmt::Display for RouteKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.gateway {
-            Some(gateway) => write!(f, "{} via {gateway}", self.destination),
-            None => write!(f, "{} on-link", self.destination),
+            Some(gateway) => {
+                f.write_str(&tr!("routes.via", destination = self.destination, gateway))
+            }
+            None => f.write_str(&tr!("routes.on-link", destination = self.destination)),
         }
     }
 }
@@ -207,40 +211,39 @@ impl Route {
         let mut errors = Vec::new();
         let destination = self.destination;
         if destination.prefix_length > destination.max_prefix_length() {
-            errors.push(format!(
-                "{destination}: the prefix length must be at most {}",
-                destination.max_prefix_length()
+            errors.push(tr!(
+                "routes.the-prefix-length-must-be",
+                destination,
+                max_prefix_length = destination.max_prefix_length()
             ));
         } else if destination.is_default() {
-            errors.push(format!(
-                "{destination} is a default route; set it as a gateway of the IP settings"
-            ));
+            errors.push(tr!("routes.is-a-default-route-set", destination));
         } else if let Some(network) = destination.normalized()
             && network != destination
         {
-            errors.push(format!(
-                "{destination} is not the start of its network, that is {network}"
-            ));
+            errors.push(tr!("routes.is-not-the-start-of", destination, network));
         }
         if destination.address.is_loopback() {
-            errors.push(format!("{destination} is a loopback network"));
+            errors.push(tr!("routes.is-a-loopback-network", destination));
         }
         if let Some(gateway) = self.gateway {
             if gateway.is_ipv4() != destination.address.is_ipv4() {
-                errors.push(format!(
-                    "{}: gateway {gateway} is not of the family of the destination",
-                    self.key()
+                errors.push(tr!(
+                    "routes.gateway-is-not-of-the",
+                    key = self.key(),
+                    gateway
                 ));
             } else if !is_gateway(gateway) {
-                errors.push(format!("{}: {gateway} cannot be a gateway", self.key()));
+                errors.push(tr!("routes.cannot-be-a-gateway", key = self.key(), gateway));
             }
         }
         if let Some(metric) = self.metric
             && !(1..=MAX_GATEWAY_METRIC).contains(&metric)
         {
-            errors.push(format!(
-                "{}: the metric must be 1 to {MAX_GATEWAY_METRIC}",
-                self.key()
+            errors.push(tr!(
+                "routes.the-metric-must-be-1",
+                key = self.key(),
+                max_gateway_metric = MAX_GATEWAY_METRIC
             ));
         }
         errors
@@ -251,9 +254,9 @@ impl fmt::Display for Route {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.key())?;
         match (self.metric, self.persistent) {
-            (Some(metric), true) => write!(f, " (metric {metric})"),
-            (Some(metric), false) => write!(f, " (metric {metric}, temporary)"),
-            (None, false) => write!(f, " (temporary)"),
+            (Some(metric), true) => f.write_str(&tr!("routes.metric", metric)),
+            (Some(metric), false) => f.write_str(&tr!("routes.metric-temporary", metric)),
+            (None, false) => f.write_str(tr!("routes.temporary")),
             (None, true) => Ok(()),
         }
     }
@@ -300,9 +303,13 @@ impl RoutesSetting {
     /// Title of the step, e.g. `Routes 10.10.0.0/16 via 192.168.0.1 +1`.
     pub fn describe(&self) -> String {
         match self.routes.as_slice() {
-            [] => "Routes none".to_owned(),
-            [first] => format!("Routes {}", first.key()),
-            [first, rest @ ..] => format!("Routes {} +{}", first.key(), rest.len()),
+            [] => tr!("routes.routes-none").to_owned(),
+            [first] => tr!("routes.first", key = first.key()),
+            [first, rest @ ..] => tr!(
+                "routes.first-and-more",
+                key = first.key(),
+                count = rest.len()
+            ),
         }
     }
 
@@ -322,7 +329,10 @@ impl RoutesSetting {
                     .iter()
                     .any(|other| other.key() == key)
             {
-                issues.push(SettingIssue::error(format!("route {key} is listed twice")));
+                issues.push(SettingIssue::error(tr!(
+                    "routes.route-is-listed-twice",
+                    key
+                )));
             }
         }
         issues
@@ -338,19 +348,21 @@ impl RoutesSetting {
             if let Some(metric) = route.metric
                 && metric > MAX_GATEWAY_METRIC
             {
-                dropped.push(format!(
-                    "route {}: metric {metric} is above {MAX_GATEWAY_METRIC}, captured as automatic",
-                    route.key()
+                dropped.push(tr!(
+                    "routes.route-metric-is-above-captured",
+                    key = route.key(),
+                    metric,
+                    max_gateway_metric = MAX_GATEWAY_METRIC
                 ));
                 route.metric = None;
             }
             let errors = route.check();
             if let Some(error) = errors.first() {
-                dropped.push(format!("route left out: {error}"));
+                dropped.push(tr!("routes.route-left-out", error));
             } else if captured.iter().any(|known| known.key() == route.key()) {
-                dropped.push(format!(
-                    "route {} listed twice, second left out",
-                    route.key()
+                dropped.push(tr!(
+                    "routes.route-listed-twice-second-left",
+                    key = route.key()
                 ));
             } else {
                 captured.push(route);
@@ -480,7 +492,7 @@ pub fn apply(
     }
     let state = match table.read() {
         Ok(state) => state,
-        Err(error) => return StepOutcome::failed(format!("cannot read the routes: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("common.cannot-read-the-routes", error)),
     };
     let find = |key: &RouteKey| state.iter().find(|route| route.key() == *key);
     let owned: Vec<RouteKey> = ledger
@@ -509,9 +521,9 @@ pub fn apply(
             None => add.push(*wanted),
             Some(_) if remove.contains(&wanted.key()) => add.push(*wanted),
             Some(state) if !ledger.owns(adapter, &wanted.key()) && !matches(state, wanted) => {
-                warnings.push(format!(
-                    "route {} exists as {} and was not created by netmorph, left as it is",
-                    wanted.key(),
+                warnings.push(tr!(
+                    "routes.route-exists-as-and-was",
+                    key = wanted.key(),
                     state
                 ));
             }
@@ -523,7 +535,7 @@ pub fn apply(
     let mut removed = Vec::new();
     for key in &remove {
         if let Err(error) = table.remove(key) {
-            done.push(format!("removing route {key} failed: {error}"));
+            done.push(tr!("routes.removing-route-failed", key, error));
             return finish(StepStatus::Failed, &removed, &[], done, warnings);
         }
         ledger.forget(adapter, key);
@@ -532,7 +544,7 @@ pub fn apply(
     let mut added = Vec::new();
     for route in &add {
         if let Err(error) = table.add(route) {
-            done.push(format!("adding route {route} failed: {error}"));
+            done.push(tr!("routes.adding-route-failed", route, error));
             return finish(StepStatus::Failed, &removed, &added, done, warnings);
         }
         ledger.record(adapter, route.key());
@@ -570,11 +582,11 @@ fn finish(
             .map(ToString::to_string),
     );
     if !removed.is_empty() {
-        parts.push(format!("removed {removed}"));
+        parts.push(tr!("common.removed", removed));
     }
     let changed_text = list(changed.iter().map(ToString::to_string));
     if !changed_text.is_empty() {
-        parts.push(format!("changed {changed_text}"));
+        parts.push(tr!("routes.changed", changed = changed_text));
     }
     let added = list(
         added
@@ -583,7 +595,7 @@ fn finish(
             .map(ToString::to_string),
     );
     if !added.is_empty() {
-        parts.push(format!("added {added}"));
+        parts.push(tr!("common.added", added));
     }
     parts.extend(failure);
     parts.extend(warnings);

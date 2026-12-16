@@ -20,6 +20,7 @@
 
 use std::time::Duration;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -63,10 +64,10 @@ impl WindowState {
     /// Name for the user.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Normal => "Normal window",
-            Self::Minimized => "Minimized",
-            Self::Maximized => "Maximized",
-            Self::Hidden => "Hidden",
+            Self::Normal => tr!("programs.normal-window"),
+            Self::Minimized => tr!("programs.minimized"),
+            Self::Maximized => tr!("programs.maximized"),
+            Self::Hidden => tr!("programs.hidden"),
         }
     }
 }
@@ -155,7 +156,13 @@ pub struct StartProgramsSetting {
 impl StartProgramsSetting {
     /// Title of the step, e.g. `Start monitor.exe, check.exe`.
     pub fn describe(&self) -> String {
-        describe("Start", self.programs.iter().map(ProgramStart::name))
+        match Names::new(self.programs.iter().map(ProgramStart::name)) {
+            Names::None => tr!("programs.start-programs").to_owned(),
+            Names::All(names) => tr!("programs.start-names", names),
+            Names::Many(first, second, count) => {
+                tr!("programs.start-names-and-more", first, second, count)
+            }
+        }
     }
 
     /// Short text for the row of the editor.
@@ -170,16 +177,22 @@ impl StartProgramsSetting {
         for (index, program) in self.programs.iter().enumerate() {
             let number = index + 1;
             if program.path.trim().is_empty() {
-                issues.push(SettingIssue::error(format!("program {number} has no path")));
+                issues.push(SettingIssue::error(tr!(
+                    "programs.program-has-no-path",
+                    number
+                )));
             }
             for (name, text) in [
-                ("path", &program.path),
-                ("arguments", &program.arguments),
-                ("folder", &program.working_directory),
+                (tr!("common.path"), &program.path),
+                (tr!("programs.arguments"), &program.arguments),
+                (tr!("programs.folder"), &program.working_directory),
             ] {
                 if let Some(problem) = text_problem(text) {
-                    issues.push(SettingIssue::error(format!(
-                        "the {name} of program {number} {problem}"
+                    issues.push(SettingIssue::error(tr!(
+                        "programs.the-of-program",
+                        name,
+                        number,
+                        problem
                     )));
                 }
             }
@@ -187,8 +200,10 @@ impl StartProgramsSetting {
                 .wait_seconds
                 .is_some_and(|seconds| !(1..=MAX_WAIT_SECONDS).contains(&seconds))
             {
-                issues.push(SettingIssue::error(format!(
-                    "the wait for program {number} must be 1 to {MAX_WAIT_SECONDS} seconds"
+                issues.push(SettingIssue::error(tr!(
+                    "programs.the-wait-for-program-must",
+                    number,
+                    max_wait_seconds = MAX_WAIT_SECONDS
                 )));
             }
         }
@@ -267,7 +282,13 @@ pub struct StopProgramsSetting {
 impl StopProgramsSetting {
     /// Title of the step, e.g. `Stop monitor.exe, sync.exe`.
     pub fn describe(&self) -> String {
-        describe("Stop", self.programs.iter().map(ProgramStop::name))
+        match Names::new(self.programs.iter().map(ProgramStop::name)) {
+            Names::None => tr!("programs.stop-programs").to_owned(),
+            Names::All(names) => tr!("programs.stop-names", names),
+            Names::Many(first, second, count) => {
+                tr!("programs.stop-names-and-more", first, second, count)
+            }
+        }
     }
 
     /// Short text for the row of the editor.
@@ -282,17 +303,23 @@ impl StopProgramsSetting {
         for (index, program) in self.programs.iter().enumerate() {
             let number = index + 1;
             if program.process.trim().is_empty() {
-                issues.push(SettingIssue::error(format!("program {number} has no name")));
+                issues.push(SettingIssue::error(tr!(
+                    "programs.program-has-no-name",
+                    number
+                )));
             }
             if let Some(problem) = text_problem(&program.process) {
-                issues.push(SettingIssue::error(format!(
-                    "the name of program {number} {problem}"
+                issues.push(SettingIssue::error(tr!(
+                    "programs.the-name-of-program",
+                    number,
+                    problem
                 )));
             }
             if program.grace_seconds > MAX_GRACE_SECONDS {
-                issues.push(SettingIssue::error(format!(
-                    "the time to close of program {number} must be 0 to {MAX_GRACE_SECONDS} \
-                     seconds"
+                issues.push(SettingIssue::error(tr!(
+                    "programs.the-time-to-close-of",
+                    number,
+                    max_grace_seconds = MAX_GRACE_SECONDS
                 )));
             }
         }
@@ -302,8 +329,9 @@ impl StopProgramsSetting {
 
 fn too_many(count: usize) -> Vec<SettingIssue> {
     if count > MAX_PROGRAMS {
-        vec![SettingIssue::error(format!(
-            "more than {MAX_PROGRAMS} programs"
+        vec![SettingIssue::error(tr!(
+            "programs.more-than-programs",
+            max_programs = MAX_PROGRAMS
         ))]
     } else {
         Vec::new()
@@ -312,29 +340,41 @@ fn too_many(count: usize) -> Vec<SettingIssue> {
 
 fn text_problem(text: &str) -> Option<&'static str> {
     if text.chars().any(char::is_control) {
-        Some("contains a control character")
+        Some(tr!("programs.contains-a-control-character"))
     } else if text.chars().count() > MAX_TEXT_LEN {
-        Some("is too long")
+        Some(tr!("programs.is-too-long"))
     } else {
         None
     }
 }
 
-fn describe<'a>(verb: &str, names: impl Iterator<Item = &'a str>) -> String {
-    let names: Vec<&str> = names.filter(|name| !name.is_empty()).collect();
-    match names.len() {
-        0 => format!("{verb} programs"),
-        1..=3 => format!("{verb} {}", names.join(", ")),
-        count => format!("{verb} {}, {} and {} more", names[0], names[1], count - 2),
+/// Names of programs for the title of a step.
+enum Names {
+    /// No program has a name.
+    None,
+    /// All names in one text.
+    All(String),
+    /// The first two names and the number of the others.
+    Many(String, String, usize),
+}
+
+impl Names {
+    fn new<'a>(names: impl Iterator<Item = &'a str>) -> Self {
+        let names: Vec<&str> = names.filter(|name| !name.is_empty()).collect();
+        match names.len() {
+            0 => Self::None,
+            1..=3 => Self::All(names.join(", ")),
+            count => Self::Many(names[0].to_owned(), names[1].to_owned(), count - 2),
+        }
     }
 }
 
 fn summary<'a>(names: impl Iterator<Item = &'a str>) -> String {
     let names: Vec<&str> = names.collect();
     match names.len() {
-        0 => "no programs".to_owned(),
+        0 => tr!("programs.no-programs").to_owned(),
         1..=3 => names.join(", "),
-        count => format!("{count} programs"),
+        count => tr!("programs.count-programs", count),
     }
 }
 
@@ -413,15 +453,11 @@ pub fn stop(setting: &StopProgramsSetting, processes: &impl Processes) -> StepOu
             }) => {}
             Ok(stopped) => {
                 let count = stopped.closed + stopped.ended;
-                let verb = if stopped.ended == 0 {
-                    "closed"
-                } else {
-                    "ended"
-                };
-                parts.done(if count == 1 {
-                    format!("{name} {verb}")
-                } else {
-                    format!("{name} {verb} ({count} processes)")
+                parts.done(match (stopped.ended == 0, count) {
+                    (true, 1) => tr!("programs.closed", name),
+                    (true, _) => tr!("programs.closed-processes", name, count),
+                    (false, 1) => tr!("programs.ended", name),
+                    (false, _) => tr!("programs.ended-processes", name, count),
                 });
             }
             Err(error) => parts.failed(format!("{name}: {error}")),
@@ -466,18 +502,19 @@ pub fn start(setting: &StartProgramsSetting, launcher: &impl ProgramLauncher) ->
     for program in &setting.programs {
         let name = program.name();
         match launcher.start(program) {
-            Ok(Launch::Started) => parts.done(format!("{name} started")),
-            Ok(Launch::Exited(0)) => parts.done(format!("{name} exit code 0")),
+            Ok(Launch::Started) => parts.done(tr!("programs.started", name)),
+            Ok(Launch::Exited(0)) => parts.done(tr!("programs.succeeded", name)),
             Ok(Launch::Exited(code)) => {
-                parts.failed(format!("{name}: exit code {}", exit_code(code)));
+                parts.failed(tr!("programs.exit-code", name, code = exit_code(code)));
             }
-            Ok(Launch::StillRunning) => parts.warning(format!(
-                "{name} still runs after {} s",
-                program.wait_seconds.unwrap_or_default()
+            Ok(Launch::StillRunning) => parts.warning(tr!(
+                "programs.still-runs-after-s",
+                name,
+                seconds = program.wait_seconds.unwrap_or_default()
             )),
-            Ok(Launch::NotWaitable) => parts.warning(format!(
-                "{name} started, but Windows gave no process to wait for"
-            )),
+            Ok(Launch::NotWaitable) => {
+                parts.warning(tr!("programs.started-but-windows-gave-no", name))
+            }
             Err(error) => parts.failed(format!("{name}: {error}")),
         }
     }

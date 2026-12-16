@@ -10,13 +10,14 @@ use netmorph_core::command_line::ExitStatus;
 use netmorph_core::condition::{LocalTime, Needs, Observed};
 use netmorph_core::preferences::UserPreferences;
 use netmorph_core::profile::ProfileDocument;
+use netmorph_i18n::tr;
 use netmorph_platform::conditions;
 
 fn verdict_text(verdict: Verdict) -> &'static str {
     match verdict {
-        Verdict::Met => "met",
-        Verdict::NotMet => "not met",
-        Verdict::Unknown => "unknown",
+        Verdict::Met => tr!("automation.met"),
+        Verdict::NotMet => tr!("common.not-met"),
+        Verdict::Unknown => tr!("automation.unknown"),
     }
 }
 
@@ -37,21 +38,21 @@ fn needs_of(document: &ProfileDocument) -> Needs {
 /// the profile the automation would choose.
 pub fn check_lines(document: &ProfileDocument, facts: &Facts<'_>) -> Vec<String> {
     let time = facts.time.map_or_else(
-        || "unknown".to_owned(),
+        || tr!("automation.unknown").to_owned(),
         |LocalTime { weekday, time }| format!("{} {time}", weekday.label()),
     );
     let user = match facts.user {
         SignedIn::User(user) => user,
-        SignedIn::Nobody => "nobody",
-        SignedIn::Unknown => "unknown",
+        SignedIn::Nobody => tr!("automation.nobody"),
+        SignedIn::Unknown => tr!("automation.unknown"),
     };
-    let mut lines = vec![format!("Time: {time}   User: {user}")];
+    let mut lines = vec![tr!("automation.time-user", time, user)];
     lines.extend(
         facts
             .observed
             .problems
             .iter()
-            .map(|problem| format!("Warning: {problem}")),
+            .map(|problem| tr!("automation.warning", problem)),
     );
     let mut any = false;
     for profile in document.all_profiles() {
@@ -60,13 +61,13 @@ pub fn check_lines(document: &ProfileDocument, facts: &Facts<'_>) -> Vec<String>
         };
         any = true;
         let mode = match automation.match_mode {
-            automation::MatchMode::All => "all",
-            automation::MatchMode::Any => "any",
+            automation::MatchMode::All => tr!("automation.all"),
+            automation::MatchMode::Any => tr!("automation.any"),
         };
         let result = if automation.apply {
             verdict_text(automation.evaluate(facts))
         } else {
-            "switched off"
+            tr!("common.switched-off")
         };
         lines.push(String::new());
         lines.push(format!("{} ({mode}): {result}", profile.name));
@@ -78,26 +79,24 @@ pub fn check_lines(document: &ProfileDocument, facts: &Facts<'_>) -> Vec<String>
             ));
         }
         if automation.conditions.is_empty() {
-            lines.push("  no conditions".to_owned());
+            lines.push(tr!("automation.no-conditions").to_owned());
         }
     }
     if !any {
-        lines.push("No profile has conditions.".to_owned());
+        lines.push(tr!("automation.no-profile-has-conditions").to_owned());
         return lines;
     }
     lines.push(String::new());
     lines.push(match automation::choose(document, facts) {
-        Choice::Profile(id) => format!(
-            "The automation would choose: {}",
-            document
+        Choice::Profile(id) => tr!(
+            "automation.the-automation-would-choose",
+            id = document
                 .find_profile(id)
                 .map(|profile| profile.name.as_str())
                 .unwrap_or_default()
         ),
-        Choice::None => "The automation would choose no profile.".to_owned(),
-        Choice::Unknown => "The automation would wait: conditions of a profile that comes \
-                            first cannot be checked."
-            .to_owned(),
+        Choice::None => tr!("automation.the-automation-would-choose-no").to_owned(),
+        Choice::Unknown => tr!("automation.the-automation-would-wait-conditions").to_owned(),
     });
     lines
 }

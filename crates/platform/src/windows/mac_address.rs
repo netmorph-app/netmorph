@@ -10,6 +10,7 @@ use std::io;
 
 use netmorph_core::adapter::{AdapterId, MacAddress};
 use netmorph_core::mac_address::MacAddressState;
+use netmorph_i18n::tr;
 
 use super::driver_key;
 
@@ -23,7 +24,12 @@ pub(crate) fn read(id: AdapterId) -> io::Result<MacAddressState> {
     let adapter = crate::adapters::list()?
         .into_iter()
         .find(|adapter| adapter.id == id)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the adapter is not installed"))?;
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                tr!("mac-address.the-adapter-is-not-installed"),
+            )
+        })?;
     Ok(MacAddressState {
         configured,
         current: adapter.mac_address,

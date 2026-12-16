@@ -10,6 +10,7 @@ use netmorph_core::adapter::{AdapterId, MacAddress};
 use netmorph_core::wifi::{
     self, AccessPoint, ExportFormat, MarkColor, Notes, Protocol, ScanError, sort_by_signal,
 };
+use netmorph_i18n::tr;
 
 /// An access point as one adapter received it. Two adapters list the same
 /// access point twice.
@@ -44,14 +45,14 @@ impl WifiColumn {
     ];
 
     /// Heading of the column.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Ssid => "SSID",
             Self::Bssid => "BSSID",
-            Self::Signal => "Signal",
-            Self::Channel => "Channel",
-            Self::Standard => "Standard",
-            Self::Security => "Security",
+            Self::Signal => tr!("wifi-list.signal"),
+            Self::Channel => tr!("common.channel"),
+            Self::Standard => tr!("common.standard"),
+            Self::Security => tr!("common.security"),
         }
     }
 
@@ -258,7 +259,8 @@ impl WifiList {
         }
         let mut text = wifi::columns(access_point, self.notes.get(access_point.bssid)).join("\n");
         if access_point.connected {
-            text.push_str("\nconnected");
+            text.push('\n');
+            text.push_str(tr!("common.connected-lower"));
         }
         let text = text.to_lowercase();
         self.search
@@ -345,14 +347,14 @@ impl WifiList {
         let all = self.access_points.len();
         let shown = self.shown().len();
         let unit = if all == 1 {
-            "access point"
+            tr!("wifi-list.access-point")
         } else {
-            "access points"
+            tr!("wifi-list.access-points")
         };
         if shown == all {
             format!("{all} {unit}")
         } else {
-            format!("{shown} of {all} {unit}")
+            tr!("wifi-list.of", shown, all, unit)
         }
     }
 
@@ -404,7 +406,7 @@ impl WifiList {
     pub fn notes_saved(&mut self, result: Result<(), String>) {
         self.save_error = result
             .err()
-            .map(|error| format!("The notes were not saved: {error}"));
+            .map(|error| tr!("wifi-list.the-notes-were-not-saved", error));
     }
 
     /// Text for the clipboard, with tabs between the values: the selected
@@ -441,13 +443,13 @@ impl WifiList {
             return Some(error.to_string());
         }
         if !self.loaded {
-            return Some("Scanning for access points…".to_owned());
+            return Some(tr!("wifi-list.scanning-for-access-points").to_owned());
         }
         if self.access_points.is_empty() {
-            return Some("No access points found.".to_owned());
+            return Some(tr!("wifi-list.no-access-points-found").to_owned());
         }
         if self.shown().is_empty() {
-            return Some("No access point matches the search.".to_owned());
+            return Some(tr!("wifi-list.no-access-point-matches-the").to_owned());
         }
         None
     }

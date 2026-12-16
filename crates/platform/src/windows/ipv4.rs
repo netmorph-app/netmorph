@@ -17,6 +17,7 @@ use std::net::Ipv4Addr;
 
 use netmorph_core::adapter::AdapterId;
 use netmorph_core::ipv4::{AddressEntry, Gateway, Ipv4Changes, Ipv4State};
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use windows::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, NO_ERROR, SysAllocStringLen,
@@ -79,7 +80,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv4Changes) -> io::Result<()> {
             "NextHop",
             &gateway.address,
         )
-        .map_err(|error| context(&format!("removing gateway {gateway}"), error))?;
+        .map_err(|error| context(&tr!("common.removing-gateway", gateway), error))?;
     }
     for address in &changes.remove_addresses {
         delete_everywhere(
@@ -89,7 +90,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv4Changes) -> io::Result<()> {
             "IPAddress",
             &address.address,
         )
-        .map_err(|error| context(&format!("removing {address}"), error))?;
+        .map_err(|error| context(&tr!("common.removing", address), error))?;
     }
     for address in &changes.add_addresses {
         invoke(
@@ -102,7 +103,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv4Changes) -> io::Result<()> {
                 ("PrefixLength", Variant::UI1(address.prefix_length)),
             ],
         )
-        .map_err(|error| context(&format!("adding {address}"), error))?;
+        .map_err(|error| context(&tr!("common.adding", address), error))?;
     }
     for gateway in &changes.add_gateways {
         invoke(
@@ -124,7 +125,7 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv4Changes) -> io::Result<()> {
                 ),
             ],
         )
-        .map_err(|error| context(&format!("adding gateway {gateway}"), error))?;
+        .map_err(|error| context(&tr!("common.adding-gateway", gateway), error))?;
     }
     if changes.dhcp == Some(true) {
         set_dhcp(&mut cim, &interface, true)?;
@@ -140,9 +141,9 @@ pub(crate) fn write(id: AdapterId, changes: &Ipv4Changes) -> io::Result<()> {
 
 fn set_dhcp(cim: &mut wmi::WMIConnection, interface: &Interface, enabled: bool) -> io::Result<()> {
     let action = if enabled {
-        "switching DHCP on"
+        tr!("ipv4.switching-dhcp-on")
     } else {
-        "switching DHCP off"
+        tr!("ipv4.switching-dhcp-off")
     };
     set_switches(cim, interface, Family::Ipv4, &[("Dhcp", enabled)], action)
 }
@@ -174,7 +175,10 @@ fn read_wins_servers(interface: &Interface) -> io::Result<Vec<Ipv4Addr>> {
         match read(None, &mut size) {
             ERROR_FILE_NOT_FOUND => return Ok(Vec::new()),
             error if error != NO_ERROR => {
-                return Err(context("reading the WINS servers", win32_error(error)));
+                return Err(context(
+                    tr!("ipv4.reading-the-wins-servers"),
+                    win32_error(error),
+                ));
             }
             _ => {}
         }
@@ -183,7 +187,10 @@ fn read_wins_servers(interface: &Interface) -> io::Result<Vec<Ipv4Addr>> {
             // The value grew in between.
             ERROR_MORE_DATA => continue,
             error if error != NO_ERROR => {
-                return Err(context("reading the WINS servers", win32_error(error)));
+                return Err(context(
+                    tr!("ipv4.reading-the-wins-servers"),
+                    win32_error(error),
+                ));
             }
             _ => {}
         }
@@ -201,7 +208,7 @@ struct AdapterConfigurationRow {
 }
 
 fn write_wins_servers(interface: &Interface, servers: &[Ipv4Addr]) -> io::Result<()> {
-    let action = "setting the WINS servers";
+    let action = tr!("ipv4.setting-the-wins-servers");
     let cim = connect(CIMV2)?;
     let rows: Vec<AdapterConfigurationRow> = cim
         .raw_query(format!(
@@ -212,7 +219,7 @@ fn write_wins_servers(interface: &Interface, servers: &[Ipv4Addr]) -> io::Result
     let row = rows.first().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
-            format!("{action}: the adapter has no TCP/IP configuration"),
+            tr!("ipv4.the-adapter-has-no-tcp", action),
         )
     })?;
     let server = |index: usize| {
@@ -225,7 +232,7 @@ fn write_wins_servers(interface: &Interface, servers: &[Ipv4Addr]) -> io::Result
         .get_object("Win32_NetworkAdapterConfiguration")
         .and_then(|class| class.get_method("SetWINSServer"))
         .map_err(|error| context(action, cim_error(error)))?
-        .ok_or_else(|| io::Error::other(format!("{action}: SetWINSServer has no parameters")))?
+        .ok_or_else(|| io::Error::other(tr!("ipv4.setwinsserver-has-no-parameters", action)))?
         .spawn_instance()
         .map_err(|error| context(action, cim_error(error)))?;
     put_string(&parameters, "WINSPrimaryServer", &server(0))
@@ -237,8 +244,10 @@ fn write_wins_servers(interface: &Interface, servers: &[Ipv4Addr]) -> io::Result
     match output.map(|output| output.get_property("ReturnValue")) {
         // 1: done, a restart is needed for it to take effect.
         Some(Ok(Variant::UI4(0 | 1) | Variant::I4(0 | 1))) | None => Ok(()),
-        Some(Ok(code)) => Err(io::Error::other(format!(
-            "{action}: SetWINSServer returned {code:?}"
+        Some(Ok(code)) => Err(io::Error::other(tr!(
+            "ipv4.setwinsserver-returned",
+            action,
+            code = format_args!("{:?}", code)
         ))),
         Some(Err(error)) => Err(context(action, cim_error(error))),
     }

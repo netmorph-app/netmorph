@@ -20,6 +20,7 @@ use netmorph_core::condition::{LocalTime, Needs, Observed, WifiSeen};
 use netmorph_core::network_category::NetworkProfile;
 use netmorph_core::wifi::ScanError;
 use netmorph_core::wifi_profile::ProfileError;
+use netmorph_i18n::tr;
 
 use crate::imp;
 
@@ -101,14 +102,15 @@ pub fn observe(needs: &Needs, scan: bool) -> Observed {
             Ok(seen) => observed.wifi = Some(seen),
             Err(reason) => observed
                 .problems
-                .push(format!("Wi-Fi networks cannot be read: {reason}")),
+                .push(tr!("conditions.wi-fi-networks-cannot-be", reason)),
         }
     }
     if needs.networks {
         match networks() {
             Ok(networks) => observed.networks = Some(networks),
-            Err(error) => observed.problems.push(format!(
-                "The networks Windows identified cannot be read: {error}"
+            Err(error) => observed.problems.push(tr!(
+                "conditions.the-networks-windows-identified-cannot",
+                error
             )),
         }
     }
@@ -117,7 +119,7 @@ pub fn observe(needs: &Needs, scan: bool) -> Observed {
             Ok(gateways) => observed.gateways = Some(gateways),
             Err(error) => observed
                 .problems
-                .push(format!("The gateways cannot be read: {error}")),
+                .push(tr!("conditions.the-gateways-cannot-be-read", error)),
         }
     }
     if needs.vpn {
@@ -125,7 +127,7 @@ pub fn observe(needs: &Needs, scan: bool) -> Observed {
             Ok(connections) => observed.vpn = Some(connections),
             Err(error) => observed
                 .problems
-                .push(format!("The VPN connections cannot be read: {error}")),
+                .push(tr!("conditions.the-vpn-connections-cannot-be", error)),
         }
     }
     observed

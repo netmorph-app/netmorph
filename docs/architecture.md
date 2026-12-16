@@ -55,6 +55,7 @@ The IP Helper API does not create addresses persistently, so IPv4 and IPv6 are w
 | Crate | Platform | Content |
 |---|---|---|
 | `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), rules of the administration mode (`administration`), central profiles (`central`), settings file of the deployment (`deployment`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), connections of the computer (`connections`), pages of the Windows settings (`windows_pages`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
+| `netmorph-i18n` | neutral | Texts in German and English, language of the process and of a task, help of the command lines ([languages](#languages)) |
 | `netmorph-protocol` | neutral | Messages, protocol version, handshake and framing, both ends over any byte stream (`Connection` for the client, `accept` and `serve` for the service), `ServiceUnavailable` |
 | `netmorph-platform` | one module per system | System access: one facade `src/<topic>.rs` per topic, implementation in `src/windows/`, otherwise `src/unsupported.rs` with "not supported". In addition data folder, encryption of the profile file (`data_protection`), policies of the computer (`policy`), connection to the service and user steps (`client`); on Windows pipe with ACL, caller identification, server verification, service control, securing of the data folder and start with UAC |
 | `netmorph-service` | Windows | Program `netmorph-service` ([service.md](service.md)): pipe server, operations (`handler`, tested platform-neutrally), activation, system steps (`system`), automatic activation before sign-in (`prelogon`, `automation`), reading of the central profiles (`central`), administration mode with password hash (`administration`, crate `argon2`), log |
@@ -62,8 +63,8 @@ The IP Helper API does not create addresses persistently, so IPv4 and IPv6 are w
 | `netmorph-ui` | neutral | State and logic of the user interface without GPUI ([user-interface.md](user-interface.md)), automatic activation sequence (`AutomationRunner`), service notice (`ServiceStatus`), activation sequence of the command line |
 | `netmorph-app` | Windows | Program `netmorph-app`: GPUI views, tray, single instance, notifications, background threads, `--activate`; on other systems a placeholder that reports "not supported" |
 
-- Path `crates/<short name>`. Dependencies only point downwards: programs use `core`, `protocol` and `platform`; `platform` and `ui` use `core` and `protocol`; `core` and `protocol` depend on no other crate of the workspace. `netmorph-app` additionally uses `ui`.
-- `core`, `protocol` and `ui` contain no `unsafe` (`#![forbid(unsafe_code)]`).
+- Path `crates/<short name>`. Dependencies only point downwards: programs use `core`, `protocol` and `platform`; `platform` and `ui` use `core` and `protocol`; `core` and `protocol` depend on no other crate of the workspace but `netmorph-i18n`, which every crate uses. `netmorph-app` additionally uses `ui`.
+- `i18n`, `core`, `protocol` and `ui` contain no `unsafe` (`#![forbid(unsafe_code)]`).
 - Platform code lives only in `netmorph-platform` and the programs, each behind `#[cfg(windows)]`. Everything else also compiles and tests on Linux; the CI checks this. GPUI, `tray-icon` and the Windows bindings are included only for Windows.
 
 ## Processes and threads
@@ -128,11 +129,11 @@ Before sending, the client checks that the pipe belongs to the service ([server 
 
 ### Handshake
 
-The client sends `NMPH` and its protocol version (32 bit, little endian, 8 bytes in total); the service answers with `NMPH`, its own protocol version and the status `Accepted` (0), `ProtocolMismatch` (1) or `Rejected` (2), 9 bytes.
+The client sends `NMPH` and its protocol version (32 bit, little endian, 8 bytes in total), then one byte with the number of its [language](#languages); the service answers with `NMPH`, its own protocol version and the status `Accepted` (0), `ProtocolMismatch` (1) or `Rejected` (2), 9 bytes.
 
 - The service must have read from the pipe before it may impersonate the client. The fixed message can be checked without a JSON parser.
 - Foreign data or no handshake within 5 s closes the connection without an answer. If the service does not answer within 5 s, the client reports `NotResponding`.
-- Only the same version is compatible (`PROTOCOL_VERSION` in `crates/protocol/src/lib.rs`, raised on every change to a message), because service and clients are installed together. Otherwise the service answers with `ProtocolMismatch` and closes.
+- Only the same version is compatible (`PROTOCOL_VERSION` in `crates/protocol/src/lib.rs`, raised on every change to a message), because service and clients are installed together. Otherwise the service answers with `ProtocolMismatch` and closes, before it reads the language: a client of any version learns why it is refused.
 
 ### Caller identification
 
@@ -288,7 +289,23 @@ File log of the service in `netmorph-core::log`, JSON Lines, one line per entry 
 
 App and command line use the same library to write the logs of Wi-Fi and automatic activation under `%LocalAppData%\netmorph\logs` ([wifi.md](wifi.md), [automation.md](automation.md)).
 
+Texts are in the language of the client whose request caused the entry, otherwise in that of Windows; level, category, status words and the names of the fields are always English.
+
 **Not chosen:** log in memory as a ring buffer (after a restart of the service the log view would be empty).
+
+## Languages
+
+The app, the command line and the service have all texts in German and English. `netmorph-i18n` holds them in `crates/i18n/locales/en.json` and `de.json`, `{"<section>": {"<name>": "<text>"}}`; adding texts: [development.md](development.md#texts).
+
+- `tr!("section.name")` gives a `&'static str`, `tr!("section.name", error, count = list.len())` fills placeholders like `{error}` and gives a `String`. `build.rs` puts the texts into sorted tables. A key only one file has and different placeholders in the two texts fail the build, an unknown key and a missing or superfluous placeholder do not compile; nothing is read at run time.
+- **Choice** (`netmorph-platform::language`), in this order: environment variable `NETMORPH_LANGUAGE` (`de` or `en`), `language` in the [user preferences](user-interface.md#user-preferences), display language of Windows. Every language other than German is English. The service takes the display language of the computer, its commands that of the user.
+- **Service:** the client sends its language in the [handshake](#handshake). `scope` sets it for the task of the connection, so that answers, messages of the steps and log entries are in it; tasks and threads started in it take it over with `scope` and `inherit`. Whatever no client asked for, such as the activation before sign-in, is in the language of Windows.
+- **Command lines** (`netmorph-i18n::help`, feature `clap`): the English help is the documentation of the commands and arguments in the code, the locale files hold it for both languages below `help-<program>`; a test of each program compares the two. Headings and error messages of `clap` have texts of their own.
+- Plural forms are separate texts. Decimal numbers get the separator of the language.
+- **Always English:** names of commands, options and values, log levels and status words of the log, TCP states, names of standards and protocols, the license notice, messages for systems other than Windows and panics. Messages of Windows and output of its programs come in the language of Windows.
+- Text fields have their own context menu (`gui/text_input.rs`), because gpui-component has no German. Its names for screen readers on the buttons within a field stay English.
+
+**Not chosen:** Fluent or gettext (files read at run time, errors only then), `rust-i18n` (keys not checked when building), error codes instead of texts in the protocol (every message of the service would exist twice).
 
 ## Execution context of the settings
 

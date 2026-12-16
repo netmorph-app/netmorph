@@ -8,6 +8,7 @@
 use netmorph_core::adapter::{AdapterId, NetworkAdapter};
 use netmorph_core::adapter_details::{self, AdapterDetails, DetailSection};
 use netmorph_core::preferences::UserPreferences;
+use netmorph_i18n::tr;
 
 /// A line of the adapter list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,7 +31,11 @@ impl AdapterRow<'_> {
 
     /// Text of the button that hides or shows the adapter.
     pub fn toggle_label(&self) -> &'static str {
-        if self.hidden { "Show" } else { "Hide" }
+        if self.hidden {
+            tr!("common.show")
+        } else {
+            tr!("adapter-list.hide")
+        }
     }
 }
 
@@ -161,12 +166,18 @@ impl AdapterList {
             .iter()
             .find(|details| details.adapter.id == adapter.id);
         let (message, failed) = match (&self.details_error, details) {
-            (Some(error), _) => (Some(format!("The details cannot be read: {error}")), true),
+            (Some(error), _) => (
+                Some(tr!("adapter-list.the-details-cannot-be-read", error)),
+                true,
+            ),
             (None, None) if self.details_loaded => (
-                Some("The system reports no details for this adapter.".to_owned()),
+                Some(tr!("adapter-list.the-system-reports-no-details").to_owned()),
                 false,
             ),
-            (None, None) => (Some("Reading the details…".to_owned()), false),
+            (None, None) => (
+                Some(tr!("adapter-list.reading-the-details").to_owned()),
+                false,
+            ),
             (None, Some(_)) => (None, false),
         };
         Some(DetailsPanel {
@@ -209,9 +220,9 @@ impl AdapterList {
     /// What "Copy" would copy, for its tooltip.
     pub fn copy_tooltip(&self) -> &'static str {
         if self.selected().is_some() {
-            "Copy the details of the selected adapter as text"
+            tr!("adapter-list.copy-the-details-of-the")
         } else {
-            "Copy the details of the adapters shown as text"
+            tr!("adapter-list.copy-the-details-of-the-adapters")
         }
     }
 
@@ -232,7 +243,7 @@ impl AdapterList {
             .iter()
             .filter(|adapter| self.preferences.hidden_adapters.contains(&adapter.id))
             .count();
-        format!("Show hidden adapters ({hidden})")
+        tr!("adapter-list.show-hidden-adapters", hidden)
     }
 
     /// Hides or shows an adapter. Returns the preferences to save, or `None`
@@ -245,7 +256,7 @@ impl AdapterList {
 
     /// Reports that saving the preferences failed.
     pub fn set_save_error(&mut self, error: String) {
-        self.error = Some(format!("The hidden adapters were not saved: {error}"));
+        self.error = Some(tr!("adapter-list.the-hidden-adapters-were-not", error));
     }
 
     /// Message instead of or below the list: reading, error or empty list.
@@ -254,13 +265,13 @@ impl AdapterList {
             return Some(error.clone());
         }
         if !self.loaded {
-            return Some("Reading the network adapters…".to_owned());
+            return Some(tr!("adapter-list.reading-the-network-adapters").to_owned());
         }
         if self.adapters.is_empty() {
-            return Some("No network adapters found.".to_owned());
+            return Some(tr!("adapter-list.no-network-adapters-found").to_owned());
         }
         if self.rows().is_empty() {
-            return Some("All network adapters are hidden.".to_owned());
+            return Some(tr!("adapter-list.all-network-adapters-are-hidden").to_owned());
         }
         None
     }

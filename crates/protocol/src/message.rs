@@ -16,6 +16,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use netmorph_i18n::tr;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -605,6 +607,36 @@ pub enum StepStatus {
     Failed,
     /// Not run because the activation was canceled.
     Canceled,
+}
+
+impl StepStatus {
+    /// Every status.
+    pub const ALL: [Self; 5] = [
+        Self::Succeeded,
+        Self::Skipped,
+        Self::Warning,
+        Self::Failed,
+        Self::Canceled,
+    ];
+
+    /// The status with the name in a log field, e.g. `succeeded`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|status| status.to_string() == name)
+    }
+
+    /// Word for the user. [`fmt::Display`] gives the name in log fields,
+    /// which is the same in every language.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Succeeded => tr!("activation.status-succeeded"),
+            Self::Skipped => tr!("activation.status-skipped"),
+            Self::Warning => tr!("activation.status-warning"),
+            Self::Failed => tr!("activation.status-failed"),
+            Self::Canceled => tr!("activation.status-canceled"),
+        }
+    }
 }
 
 impl fmt::Display for StepStatus {

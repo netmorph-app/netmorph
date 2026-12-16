@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use netmorph_core::condition::{Needs, Observed};
+use netmorph_i18n::tr;
 use netmorph_platform::conditions;
 
 /// Time between two readings.
@@ -68,7 +69,10 @@ pub fn spawn() -> (Requests, Receiver<Report>) {
             .spawn(move || ping(&pinger_queue, &reports)),
     ] {
         if let Err(error) = spawned {
-            eprintln!("netmorph-app: cannot watch the conditions: {error}");
+            eprintln!(
+                "netmorph-app: {}",
+                tr!("conditions-watch.cannot-watch-the-conditions", error)
+            );
         }
     }
     (Requests { reader, pinger }, results)

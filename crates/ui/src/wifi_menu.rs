@@ -8,6 +8,7 @@ use netmorph_core::adapter::AdapterId;
 use netmorph_core::wifi::AccessPoint;
 use netmorph_core::wifi_options::{Radio, WifiLink};
 use netmorph_core::wifi_profile::WlanProfile;
+use netmorph_i18n::tr;
 
 use crate::command::AppCommand;
 use crate::tray::TrayItem;
@@ -122,7 +123,7 @@ impl WifiMenu {
     pub fn items(&self) -> Vec<TrayItem> {
         let mut items = Vec::new();
         if let Some(profile) = &self.connecting {
-            items.push(TrayItem::Note(format!("Connecting with \"{profile}\"…")));
+            items.push(TrayItem::Note(tr!("wifi-menu.connecting-with", profile)));
             items.push(TrayItem::Separator);
         }
         let enabled = self.connecting.is_none();
@@ -138,19 +139,23 @@ impl WifiMenu {
             index = index.saturating_add(u16::try_from(adapter.profiles.len()).unwrap_or(u16::MAX));
             match adapter.radio {
                 Radio::Off => {
-                    items.push(TrayItem::Note("Wi-Fi is switched off".to_owned()));
+                    items.push(TrayItem::Note(
+                        tr!("wifi-menu.wi-fi-is-switched-off").to_owned(),
+                    ));
                     continue;
                 }
                 Radio::HardwareOff => {
                     items.push(TrayItem::Note(
-                        "Wi-Fi is switched off at the device".to_owned(),
+                        tr!("wifi-menu.wi-fi-is-switched-off-at").to_owned(),
                     ));
                     continue;
                 }
                 Radio::On => {}
             }
             if adapter.profiles.is_empty() {
-                items.push(TrayItem::Note("No Wi-Fi profiles".to_owned()));
+                items.push(TrayItem::Note(
+                    tr!("wifi-menu.no-wi-fi-profiles").to_owned(),
+                ));
             }
             let mut in_range = adapter.profiles.first().is_some_and(|p| p.signal.is_some());
             for (offset, profile) in adapter.profiles.iter().enumerate() {
@@ -180,7 +185,7 @@ impl WifiMenu {
                 items.push(TrayItem::Separator);
                 items.push(TrayItem::Command {
                     command: AppCommand::DisconnectWifi(number),
-                    label: "Disconnect",
+                    label: tr!("common.disconnect"),
                     enabled,
                 });
             }
@@ -257,7 +262,7 @@ pub fn with_wifi(mut items: Vec<TrayItem>, wifi: Vec<TrayItem>) -> Vec<TrayItem>
         place..place,
         [
             TrayItem::Group {
-                name: "Wi-Fi".to_owned(),
+                name: tr!("common.wi-fi").to_owned(),
                 items: wifi,
             },
             TrayItem::Separator,

@@ -8,6 +8,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use netmorph_i18n::tr;
 use windows_service::service::{
     ServiceAccess, ServiceAction, ServiceActionType, ServiceErrorControl, ServiceFailureActions,
     ServiceFailureResetPeriod, ServiceInfo, ServiceStartType, ServiceState as ScmState,
@@ -215,7 +216,7 @@ fn open(name: &str, access: ServiceAccess) -> io::Result<windows_service::servic
         if is_code(&error, ERROR_SERVICE_DOES_NOT_EXIST) {
             io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("the service {name} is not installed"),
+                tr!("scm.the-service-is-not-installed", name),
             )
         } else {
             error
@@ -265,16 +266,15 @@ fn wait_for(
         }
         // A service that ends right after its start never reaches Running.
         if target == ScmState::Running && state == ScmState::Stopped {
-            return Err(io::Error::other(
-                "the service stopped right after its start",
-            ));
+            return Err(io::Error::other(tr!("scm.the-service-stopped-right-after")));
         }
         if Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!(
-                    "the service did not reach the state {target:?} within {} s",
-                    timeout.as_secs()
+                tr!(
+                    "scm.the-service-did-not-reach",
+                    target = format_args!("{:?}", target),
+                    timeout = timeout.as_secs()
                 ),
             ));
         }

@@ -6,6 +6,7 @@
 use std::io;
 use std::os::windows::io::AsRawHandle as _;
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{HANDLE, WAIT_FAILED};
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
 use windows::Win32::UI::Shell::{
@@ -43,7 +44,7 @@ pub(crate) fn start_service(name: &str) -> io::Result<()> {
     // declined UAC prompt returns ERROR_CANCELLED.
     unsafe { ShellExecuteExW(&mut info) }.map_err(io_error)?;
     if info.hProcess.is_invalid() {
-        return Err(io::Error::other("no process was started"));
+        return Err(io::Error::other(tr!("elevation.no-process-was-started")));
     }
     let process = owned(info.hProcess);
     let process = HANDLE(process.as_raw_handle());
@@ -58,10 +59,11 @@ pub(crate) fn start_service(name: &str) -> io::Result<()> {
         0 => Ok(()),
         NOT_ADMIN => Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "the start did not get administrator rights.",
+            tr!("elevation.the-start-did-not-get"),
         )),
-        _ => Err(io::Error::other(format!(
-            "netmorph-service start ended with exit code {code}."
+        _ => Err(io::Error::other(tr!(
+            "elevation.netmorph-service-start-ended-with",
+            code
         ))),
     }
 }

@@ -18,6 +18,7 @@ use netmorph_core::activation::{StepOutcome, StepStatus};
 use netmorph_core::network_drives::{
     self, DriveLedger, DriveLetter, DriveSession, MappedDrive, NetworkDrive, NetworkDrivesSetting,
 };
+use netmorph_i18n::tr;
 
 use crate::imp;
 
@@ -84,14 +85,13 @@ impl DriveSession for SessionDrives {
         connect(drive).map_err(|error| {
             let hint = match error.raw_os_error() {
                 Some(ERROR_SESSION_CREDENTIAL_CONFLICT) => {
-                    "; Windows allows one user per server at a time, disconnect the other \
-                     connections to the server first"
+                    tr!("network-drives.windows-allows-one-user-per")
                 }
                 Some(ERROR_ACCESS_DENIED | ERROR_INVALID_PASSWORD | ERROR_LOGON_FAILURE)
                     if !drive.user_name.is_empty()
                         && !has_password(&drive.path, &drive.user_name).unwrap_or(true) =>
                 {
-                    "; no password is stored for this user name, set it in the editor"
+                    tr!("network-drives.no-password-is-stored-for")
                 }
                 _ => "",
             };
@@ -120,9 +120,10 @@ pub fn apply(setting: &NetworkDrivesSetting) -> StepOutcome {
     let mut ledger = match DriveLedger::load(&path) {
         Ok(ledger) => ledger,
         Err(error) => {
-            return StepOutcome::failed(format!(
-                "cannot read the list of the drives of netmorph {}: {error}",
-                path.display()
+            return StepOutcome::failed(tr!(
+                "network-drives.cannot-read-the-list-of",
+                path = path.display(),
+                error
             ));
         }
     };
@@ -131,9 +132,10 @@ pub fn apply(setting: &NetworkDrivesSetting) -> StepOutcome {
     if ledger != before
         && let Err(error) = ledger.save(&path)
     {
-        let problem = format!(
-            "cannot write the list of the drives of netmorph {}: {error}",
-            path.display()
+        let problem = tr!(
+            "network-drives.cannot-write-the-list-of",
+            path = path.display(),
+            error
         );
         outcome.message = Some(match outcome.message.take() {
             Some(message) => format!("{message}; {problem}"),

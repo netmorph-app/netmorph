@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 # User interface
 
-Main window, profile tree, editor, activation dialog, tray and icon of `netmorph-app`. Processes, threads, `Shell` and `Effect`: [architecture.md](architecture.md). The texts of the user interface are English.
+Main window, profile tree, editor, activation dialog, tray and icon of `netmorph-app`. Processes, threads, `Shell` and `Effect`: [architecture.md](architecture.md). The texts are in German and English ([languages](architecture.md#languages)).
 
 ## Main window
 
@@ -289,7 +289,11 @@ Not hidden adapters: all connected ones (at the top), LAN and Wi-Fi also when di
 
 ## Settings area
 
-Groups "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Profiles" ("Encrypt profiles", [profile-store.md](profile-store.md#encryption)), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
+Groups "Display" ([language](#language)), "Tray icon" (click, double click), "Start" ("Start with Windows"), "Automation" ([automation.md](automation.md)), "Wi-Fi" ([wifi.md](wifi.md)), "Profiles" ("Encrypt profiles", [profile-store.md](profile-store.md#encryption)), "Administration" (password, unlocking, a switch per protected action and restricted category, [service.md](service.md#administration-mode)). If the settings are protected, all groups but the last are locked until "Unlock…". Changes take effect and are saved immediately, otherwise "The setting was not saved: …".
+
+### Language
+
+"Language of Windows" (default), "Deutsch" or "English", for the app, the command line and what the service reports to them. Takes effect at once, also in the tray menu. Placeholders of the fields are set anew, profiles and adapters are read again; results already shown, such as the output of a tool or an error message, keep their language. Log entries stay as they were written.
 
 ### Autostart
 
@@ -308,6 +312,7 @@ Task Manager and Settings disable an entry without deleting it: the first byte o
 | `closeActivationOnSuccess` | activation dialog closes after success | off |
 | `trayClick`, `trayDoubleClick` | `networkInfo`, `mainWindow`, `profileMenu`, `nothing` | `networkInfo`, `mainWindow` |
 | `keepNetworkInfoOpen` | info window stays open | off |
+| `language` | language of the texts, `de` or `en` | that of Windows |
 | `profileSort` | sorting of the profile tree | order of the file |
 | `collapsedGroups` | collapsed groups | none |
 | `scannerFavorites` | favorites of the network scanner, each with `address`, optionally `mac` and `name` ([tools.md](tools.md#list)) | none |
@@ -371,4 +376,4 @@ General interaction patterns are allowed (area bar, tree with editor, tab per su
 - Local time in the log with the current offset from UTC: entries from the other half of the year are off by one hour.
 - Activation dialog without keyboard operation (Escape, Enter), message of a step not copyable, no time limit for user steps.
 - Tray icon without keyboard operation (Enter, Shift+F10), because `tray-icon` does not set `NOTIFYICON_VERSION_4`. Double-click entry not bold, because `muda` has no default entry. If the system scaling changes, Windows scales the icon until restart.
-- Open: compact mode (R-47), translation (R-45), logo with lettering.
+- Open: compact mode (R-47), logo with lettering.

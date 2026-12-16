@@ -9,6 +9,7 @@ use std::io;
 use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
 
+use netmorph_i18n::tr;
 use windows::Win32::Foundation::{ERROR_NOT_ALL_ASSIGNED, GetLastError, HANDLE, LUID};
 use windows::Win32::Security::{
     AdjustTokenPrivileges, CheckTokenMembership, CreateWellKnownSid, DACL_SECURITY_INFORMATION,
@@ -120,9 +121,9 @@ fn open_root(dir: &Path, removed: &mut Vec<PathBuf>) -> io::Result<FsObject> {
         object.delete()?;
         removed.push(dir.to_owned());
     }
-    Err(io::Error::other(format!(
-        "{} is replaced again and again by a link or file",
-        dir.display()
+    Err(io::Error::other(tr!(
+        "security.is-replaced-again-and-again",
+        dir = dir.display()
     )))
 }
 
@@ -186,13 +187,11 @@ fn enable_privileges(names: &[PCWSTR]) -> io::Result<()> {
         // privilege and reports that through the last error.
         // SAFETY: GetLastError has no preconditions.
         if unsafe { GetLastError() } == ERROR_NOT_ALL_ASSIGNED {
+            // SAFETY: name is a valid static string.
+            let privilege = String::from_utf16_lossy(unsafe { name.as_wide() });
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!(
-                    "the process does not hold the privilege {}",
-                    // SAFETY: name is a valid static string.
-                    String::from_utf16_lossy(unsafe { name.as_wide() })
-                ),
+                tr!("security.the-process-does-not-hold", privilege),
             ));
         }
     }

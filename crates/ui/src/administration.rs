@@ -11,31 +11,34 @@
 
 use netmorph_core::administration::{Category, Protection, Rules, password_problem};
 use netmorph_core::profile::ItemId;
+use netmorph_i18n::tr;
 use netmorph_protocol::message::{AdministrationState, Password};
 
 use crate::main_window::Effect;
 
 /// What the administration mode does, above its settings.
-pub const ADMINISTRATION_HINT: &str = "An administrator password protects parts of netmorph for \
-    all users of this computer. Nothing is protected until a password is set.";
+pub fn administration_hint() -> &'static str {
+    tr!("administration.an-administrator-password-protects-parts")
+}
 
 /// What the locked profiles are, below the switches.
-pub const LOCKED_PROFILES_HINT: &str = "A locked profile can be activated but neither changed nor \
-    deleted. Lock and unlock profiles with a right click in the profile list.";
+pub fn locked_profiles_hint() -> &'static str {
+    tr!("administration.a-locked-profile-can-be")
+}
 
 /// What a protected action covers, below its switch.
 pub fn protection_hint(protection: Protection) -> &'static str {
     match protection {
         Protection::Exit => {
-            "\"Exit\" in the tray menu asks for the password. Windows can still end the program."
+            tr!("administration.exit-in-the-tray-menu")
         }
         Protection::Activate => {
-            "Also holds back the automatic activation of the app, not the one before sign-in."
+            tr!("administration.also-holds-back-the-automatic")
         }
-        Protection::EditProfiles => "Adding, changing, moving, importing and deleting.",
-        Protection::Settings => "This area and the switch for the automation in the tray menu.",
+        Protection::EditProfiles => tr!("administration.adding-changing-moving-importing-and"),
+        Protection::Settings => tr!("administration.this-area-and-the-switch"),
         Protection::Updates => {
-            "Kept for the updates within netmorph, which this version does not have yet."
+            tr!("administration.kept-for-the-updates-within")
         }
     }
 }
@@ -127,9 +130,9 @@ impl AdministrationMode {
     /// Note of the settings: a damaged file or the last error.
     pub fn note(&self) -> Option<String> {
         match self.state() {
-            Some(AdministrationState::Damaged { reason }) => Some(format!(
-                "Everything is protected because the file with the password cannot be read: \
-                 {reason}. An administrator can reset it with \"netmorph admin remove-password\"."
+            Some(AdministrationState::Damaged { reason }) => Some(tr!(
+                "administration.everything-is-protected-because-the",
+                reason
             )),
             _ => self.error.clone(),
         }
@@ -140,12 +143,10 @@ impl AdministrationMode {
     pub(crate) fn profile_note(&self, profile: ItemId) -> Option<String> {
         let rules = self.rules().filter(|_| self.is_locked())?;
         if rules.protected.contains(&Protection::EditProfiles) {
-            return Some("Changes of profiles need the administrator password.".to_owned());
+            return Some(tr!("administration.changes-of-profiles-need-the").to_owned());
         }
         if rules.locked_profiles.contains(&profile) {
-            return Some(
-                "This profile is locked. Changes need the administrator password.".to_owned(),
-            );
+            return Some(tr!("administration.this-profile-is-locked-changes").to_owned());
         }
         let categories: Vec<&str> = rules
             .restricted_categories
@@ -153,9 +154,9 @@ impl AdministrationMode {
             .map(|category| category.label())
             .collect();
         (!categories.is_empty()).then(|| {
-            format!(
-                "Changes of these settings need the administrator password: {}.",
-                categories.join(", ")
+            tr!(
+                "administration.changes-of-these-settings-need",
+                categories = categories.join(", ")
             )
         })
     }
@@ -235,9 +236,13 @@ impl PasswordDialog {
     /// Headline.
     pub fn title(&self) -> &'static str {
         match self.purpose {
-            PasswordPurpose::Unlock { .. } => "Administrator password",
-            PasswordPurpose::New { change: false } => "Set the administrator password",
-            PasswordPurpose::New { change: true } => "Change the administrator password",
+            PasswordPurpose::Unlock { .. } => tr!("common.administrator-password"),
+            PasswordPurpose::New { change: false } => {
+                tr!("administration.set-the-administrator-password")
+            }
+            PasswordPurpose::New { change: true } => {
+                tr!("administration.change-the-administrator-password")
+            }
         }
     }
 
@@ -246,7 +251,7 @@ impl PasswordDialog {
         match &self.purpose {
             PasswordPurpose::Unlock { reason, .. } => reason,
             PasswordPurpose::New { .. } => {
-                "A forgotten password can be removed only with administrator rights."
+                tr!("administration.a-forgotten-password-can-be")
             }
         }
     }
@@ -259,8 +264,8 @@ impl PasswordDialog {
     /// Text of the button that goes on.
     pub fn confirm_label(&self) -> &'static str {
         match self.purpose {
-            PasswordPurpose::Unlock { .. } => "Unlock",
-            PasswordPurpose::New { .. } => "Set password",
+            PasswordPurpose::Unlock { .. } => tr!("administration.unlock"),
+            PasswordPurpose::New { .. } => tr!("administration.set-password"),
         }
     }
 
@@ -282,7 +287,7 @@ impl PasswordDialog {
     ) -> Result<AdministrationRequest, String> {
         match self.purpose {
             PasswordPurpose::Unlock { .. } if password.is_empty() => {
-                Err("Type the password".to_owned())
+                Err(tr!("administration.type-the-password").to_owned())
             }
             PasswordPurpose::Unlock { .. } => {
                 Ok(AdministrationRequest::Unlock(Password::new(password)))
@@ -291,7 +296,7 @@ impl PasswordDialog {
                 if let Some(problem) = password_problem(password) {
                     Err(problem)
                 } else if password != repeated {
-                    Err("The passwords differ".to_owned())
+                    Err(tr!("common.the-passwords-differ").to_owned())
                 } else {
                     Ok(AdministrationRequest::SetPassword(Password::new(password)))
                 }

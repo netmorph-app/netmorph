@@ -13,6 +13,7 @@
 //! many computers. What it leaves out stays as it is. Details in
 //! `docs/deployment.md#settings-file`.
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -49,7 +50,7 @@ impl DeploymentSettings {
     /// Reads the settings from the properties of the file.
     pub fn from_map(settings: Map<String, Value>) -> Result<Self, String> {
         serde_json::from_value(Value::Object(settings))
-            .map_err(|error| format!("the settings file is invalid: {error}"))
+            .map_err(|error| tr!("deployment.the-settings-file-is-invalid", error))
     }
 
     /// The properties of the file.
@@ -64,12 +65,12 @@ impl DeploymentSettings {
 /// Reads the text of a settings file. The service checks the settings.
 pub fn read_settings(bytes: &[u8]) -> Result<Map<String, Value>, String> {
     let text = std::str::from_utf8(bytes)
-        .map_err(|_| "the settings file is not valid UTF-8".to_owned())?
+        .map_err(|_| tr!("deployment.the-settings-file-is-not").to_owned())?
         .trim_start_matches('\u{feff}');
     match serde_json::from_str(text) {
         Ok(Value::Object(settings)) => Ok(settings),
-        Ok(_) => Err("the settings file is no JSON object".to_owned()),
-        Err(error) => Err(format!("the settings file is invalid: {error}")),
+        Ok(_) => Err(tr!("deployment.the-settings-file-is-no").to_owned()),
+        Err(error) => Err(tr!("deployment.the-settings-file-is-invalid", error)),
     }
 }
 

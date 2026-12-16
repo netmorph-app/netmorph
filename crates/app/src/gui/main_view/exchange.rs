@@ -15,6 +15,7 @@ use gpui_kit::{
     PathPromptOptions, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use netmorph_core::exchange::{self, Decision};
+use netmorph_i18n::tr;
 use netmorph_ui::decision_labels;
 
 use super::MainView;
@@ -29,7 +30,7 @@ pub(super) const EXTENSION: &str = "json";
 /// user, else the home folder.
 fn start_folder() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    let documents = home.join("Documents");
+    let documents = home.join(tr!("exchange.documents"));
     if documents.is_dir() { documents } else { home }
 }
 
@@ -86,7 +87,11 @@ impl MainView {
                 }
                 // The name first: the status line cuts a long path off.
                 let place = result.map(|path| match path.parent() {
-                    Some(folder) => format!("\"{}\" in {}", file_name(&path), folder.display()),
+                    Some(folder) => tr!(
+                        "exchange.file-in-folder",
+                        path = file_name(&path),
+                        folder = folder.display()
+                    ),
                     None => path.display().to_string(),
                 });
                 view.state.export_written(&done, place);
@@ -102,7 +107,7 @@ impl MainView {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import".into()),
+            prompt: Some(tr!("common.import").into()),
         });
         cx.spawn(async move |this, cx| {
             let (name, result) = match chosen.await {
@@ -151,13 +156,13 @@ impl MainView {
                     .flex_1()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("For all"),
+                    .child(tr!("exchange.for-all")),
             )
             .children(
                 [
-                    (Decision::Replace, "Replace or merge"),
-                    (Decision::KeepBoth, "Keep both"),
-                    (Decision::Skip, "Skip"),
+                    (Decision::Replace, tr!("exchange.replace-or-merge")),
+                    (Decision::KeepBoth, tr!("common.keep-both")),
+                    (Decision::Skip, tr!("common.skip")),
                 ]
                 .into_iter()
                 .enumerate()
@@ -176,7 +181,11 @@ impl MainView {
             .into_iter()
             .map(|row| {
                 let index = row.index;
-                let kind = if row.is_group { "Group" } else { "Profile" };
+                let kind = if row.is_group {
+                    tr!("common.group")
+                } else {
+                    tr!("common.profile")
+                };
                 h_flex()
                     .w_full()
                     .gap_1()
@@ -196,7 +205,7 @@ impl MainView {
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child(if row.central {
-                                        format!("{}, provided centrally", row.place)
+                                        tr!("exchange.provided-centrally", place = row.place)
                                     } else {
                                         row.place.clone()
                                     }),
@@ -250,7 +259,7 @@ impl MainView {
                             div()
                                 .text_lg()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child("Import profiles"),
+                                .child(tr!("exchange.import-profiles")),
                         )
                         .child(dialog.text())
                         .child(for_all)
@@ -273,7 +282,7 @@ impl MainView {
                                 .child(
                                     Button::new("import-confirm")
                                         .primary()
-                                        .label("Import")
+                                        .label(tr!("common.import"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.state.confirm_import();
                                             this.flush(cx);
@@ -282,7 +291,7 @@ impl MainView {
                                 .child(
                                     Button::new("import-cancel")
                                         .ghost()
-                                        .label("Cancel")
+                                        .label(tr!("common.cancel"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.state.cancel_import();
                                             this.flush(cx);

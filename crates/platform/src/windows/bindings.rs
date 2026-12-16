@@ -9,6 +9,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 use wmi::Variant;
 
@@ -49,7 +50,7 @@ fn of_adapter(id: AdapterId) -> String {
 /// The bindings of the adapter; with `hidden` also those of hidden
 /// components.
 pub(crate) fn read(id: AdapterId, hidden: bool) -> io::Result<Vec<Binding>> {
-    let action = "reading the bindings";
+    let action = tr!("bindings.reading-the-bindings");
     let mut cim = connect(STANDARD_CIMV2)?;
     if hidden {
         cim.ctx()
@@ -73,7 +74,7 @@ pub(crate) fn read_all() -> io::Result<Vec<(AdapterId, Binding)>> {
         .raw_query(format!(
             "SELECT InstanceID, ComponentID, DisplayName, Enabled FROM {CLASS}"
         ))
-        .map_err(|error| context("reading the bindings", cim_error(error)))?;
+        .map_err(|error| context(tr!("bindings.reading-the-bindings"), cim_error(error)))?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -106,9 +107,9 @@ impl BindingRow {
 /// Binds or unbinds a component.
 pub(crate) fn set(id: AdapterId, component: &str, enabled: bool) -> io::Result<()> {
     let (method, action) = if enabled {
-        ("Enable", format!("binding {component}"))
+        ("Enable", tr!("bindings.binding", component))
     } else {
-        ("Disable", format!("unbinding {component}"))
+        ("Disable", tr!("bindings.unbinding", component))
     };
     let mut cim = connect(STANDARD_CIMV2)?;
     cim.ctx()
@@ -124,7 +125,7 @@ pub(crate) fn set(id: AdapterId, component: &str, enabled: bool) -> io::Result<(
     let row = rows.first().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
-            format!("{action}: the adapter has no such binding"),
+            tr!("bindings.the-adapter-has-no-such", action),
         )
     })?;
     let output = cim
@@ -132,8 +133,12 @@ pub(crate) fn set(id: AdapterId, component: &str, enabled: bool) -> io::Result<(
         .map_err(|error| context(&action, cim_error(error)))?;
     match output.map(|output| output.get_property("ReturnValue")) {
         Some(Ok(Variant::UI4(0) | Variant::I4(0))) | None => Ok(()),
-        Some(Ok(code)) => Err(io::Error::other(format!(
-            "{action}: {CLASS}.{method} returned {code:?}"
+        Some(Ok(code)) => Err(io::Error::other(tr!(
+            "bindings.returned",
+            action,
+            class = CLASS,
+            method,
+            code = format_args!("{:?}", code)
         ))),
         Some(Err(error)) => Err(context(&action, cim_error(error))),
     }

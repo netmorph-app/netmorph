@@ -15,6 +15,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::net::IpAddr;
 
+use netmorph_i18n::tr;
+
 use crate::adapter::{AdapterId, AdapterStatus, NetworkAdapter};
 use crate::addresses::{AdapterAddresses, is_link_local_v6, is_placeholder_dns};
 
@@ -111,7 +113,7 @@ impl Family {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Any => "Any",
+            Self::Any => tr!("console.any"),
             Self::V4 => "IPv4",
             Self::V6 => "IPv6",
         }
@@ -298,10 +300,10 @@ impl Ipconfig {
     /// Text of the choice.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Summary => "Summary",
-            Self::All => "All details",
-            Self::DisplayDns => "Show the DNS cache",
-            Self::FlushDns => "Empty the DNS cache",
+            Self::Summary => tr!("console.summary"),
+            Self::All => tr!("console.all-details"),
+            Self::DisplayDns => tr!("console.show-the-dns-cache"),
+            Self::FlushDns => tr!("console.empty-the-dns-cache"),
         }
     }
 
@@ -354,16 +356,24 @@ pub enum CommandError {
 impl fmt::Display for CommandError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MissingTarget => formatter.write_str("Enter a host name or an IP address"),
-            Self::InvalidTarget => formatter.write_str("Not a host name or an IP address"),
-            Self::InvalidServer => {
-                formatter.write_str("The server is not a host name or an IP address")
+            Self::MissingTarget => formatter.write_str(tr!("console.enter-a-host-name-or")),
+            Self::InvalidTarget => formatter.write_str(tr!("console.not-a-host-name-or")),
+            Self::InvalidServer => formatter.write_str(tr!("console.the-server-is-not-a")),
+            Self::InvalidCount => formatter.write_str(tr!("console.the-number-of-requests-is")),
+            Self::InvalidSize => write!(
+                formatter,
+                "{}",
+                tr!("console.the-size-is-at-most", max_ping_size = MAX_PING_SIZE)
+            ),
+            Self::InvalidHops => write!(
+                formatter,
+                "{}",
+                tr!("console.the-number-of-hops-is", max_hops = MAX_HOPS)
+            ),
+            Self::InvalidTimeout => formatter.write_str(tr!("console.the-timeout-is-at-least")),
+            Self::FragmentWithV6 => {
+                formatter.write_str(tr!("console.dont-fragment-works-with-ipv4"))
             }
-            Self::InvalidCount => formatter.write_str("The number of requests is at least 1"),
-            Self::InvalidSize => write!(formatter, "The size is at most {MAX_PING_SIZE} bytes"),
-            Self::InvalidHops => write!(formatter, "The number of hops is 1 to {MAX_HOPS}"),
-            Self::InvalidTimeout => formatter.write_str("The timeout is at least 1 ms"),
-            Self::FragmentWithV6 => formatter.write_str("\"Don't fragment\" works with IPv4 only"),
         }
     }
 }
@@ -603,9 +613,9 @@ impl TargetKind {
     /// Text beside the address.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Gateway => "Gateway",
-            Self::DnsServer => "DNS server",
-            Self::Own => "Own address",
+            Self::Gateway => tr!("common.gateway"),
+            Self::DnsServer => tr!("common.dns-server"),
+            Self::Own => tr!("console.own-address"),
         }
     }
 }

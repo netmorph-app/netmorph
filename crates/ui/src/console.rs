@@ -16,6 +16,7 @@ use netmorph_core::console::{
     RecordType, Tool, Tracert, check_count, check_hops, check_size, check_timeout, command_line,
     is_target,
 };
+use netmorph_i18n::tr;
 
 /// Most lines of output the console keeps; older ones go.
 pub const MAX_CONSOLE_LINES: usize = 5000;
@@ -83,14 +84,14 @@ impl ConsoleField {
     /// Text beside the field in the form of a program.
     pub fn label(self, tool: Tool) -> &'static str {
         match self {
-            Self::Target if tool == Tool::Nslookup => "Name",
-            Self::Target => "Target",
-            Self::Count => "Count",
-            Self::Size => "Size",
-            Self::Timeout => "Timeout",
-            Self::Hops => "Hops",
-            Self::Server => "Server",
-            Self::Options(_) => "Further options",
+            Self::Target if tool == Tool::Nslookup => tr!("common.name"),
+            Self::Target => tr!("console.target"),
+            Self::Count => tr!("console.count"),
+            Self::Size => tr!("console.size"),
+            Self::Timeout => tr!("common.timeout"),
+            Self::Hops => tr!("console.hops"),
+            Self::Server => tr!("console.server"),
+            Self::Options(_) => tr!("console.further-options"),
         }
     }
 
@@ -98,17 +99,17 @@ impl ConsoleField {
     /// for the further options an example.
     pub fn placeholder(self) -> &'static str {
         match self {
-            Self::Target => "Host name or IP address",
+            Self::Target => tr!("console.host-name-or-ip-address"),
             Self::Count => "4",
-            Self::Size => "32 bytes",
+            Self::Size => tr!("console.32-bytes"),
             Self::Timeout => "4000 ms",
             Self::Hops => "30",
-            Self::Server => "Server of the system",
-            Self::Options(Tool::Ping) => "As ping takes them, e.g. -S 192.168.0.10 for the source",
-            Self::Options(Tool::Tracert) => "As tracert takes them",
-            Self::Options(Tool::Nslookup) => "As nslookup takes them, e.g. -debug",
-            Self::Options(Tool::Netstat) => "As netstat takes them, e.g. -q",
-            Self::Options(Tool::Ipconfig) => "As ipconfig takes them, e.g. /allcompartments",
+            Self::Server => tr!("console.server-of-the-system"),
+            Self::Options(Tool::Ping) => tr!("console.as-ping-takes-them-e"),
+            Self::Options(Tool::Tracert) => tr!("console.as-tracert-takes-them"),
+            Self::Options(Tool::Nslookup) => tr!("console.as-nslookup-takes-them-e"),
+            Self::Options(Tool::Netstat) => tr!("console.as-netstat-takes-them-e"),
+            Self::Options(Tool::Ipconfig) => tr!("console.as-ipconfig-takes-them-e"),
         }
     }
 }
@@ -159,16 +160,16 @@ impl ConsoleSwitch {
     /// Text of the switch.
     pub fn label(self) -> &'static str {
         match self {
-            Self::UntilStopped => "Until stopped",
-            Self::DontFragment => "Don't fragment",
-            Self::ResolveName => "Resolve the address to a name",
-            Self::NoNames => "Addresses without names",
-            Self::All => "Listening ports",
-            Self::Numeric => "Numbers instead of names",
-            Self::ProcessIds => "Process IDs",
-            Self::Routes => "Routing table",
-            Self::Ethernet => "Ethernet statistics",
-            Self::Statistics => "Statistics per protocol",
+            Self::UntilStopped => tr!("console.until-stopped"),
+            Self::DontFragment => tr!("console.dont-fragment"),
+            Self::ResolveName => tr!("console.resolve-the-address-to-a"),
+            Self::NoNames => tr!("console.addresses-without-names"),
+            Self::All => tr!("console.listening-ports"),
+            Self::Numeric => tr!("console.numbers-instead-of-names"),
+            Self::ProcessIds => tr!("console.process-ids"),
+            Self::Routes => tr!("console.routing-table"),
+            Self::Ethernet => tr!("console.ethernet-statistics"),
+            Self::Statistics => tr!("console.statistics-per-protocol"),
         }
     }
 
@@ -365,9 +366,12 @@ impl Console {
             field: Some(field),
             message,
         };
-        let number: u32 = text
-            .parse()
-            .map_err(|_| problem(format!("{} is not a number", field.label(self.tool))))?;
+        let number: u32 = text.parse().map_err(|_| {
+            problem(tr!(
+                "console.is-not-a-number",
+                tool = field.label(self.tool)
+            ))
+        })?;
         match field {
             ConsoleField::Count => check_count(number),
             ConsoleField::Size => check_size(number),
@@ -584,11 +588,11 @@ impl Console {
         self.stopping = false;
         match result {
             Ok(Ending::Exited(0)) => self.open_line = false,
-            Ok(Ending::Exited(code)) => self.push(LineKind::Note, format!("Exit code {code}")),
-            Ok(Ending::Stopped) => self.push(LineKind::Note, "Stopped".to_owned()),
+            Ok(Ending::Exited(code)) => self.push(LineKind::Note, tr!("console.exit-code", code)),
+            Ok(Ending::Stopped) => self.push(LineKind::Note, tr!("console.stopped").to_owned()),
             Err(error) => self.push(
                 LineKind::Error,
-                format!("{} cannot be started: {error}", tool.name()),
+                tr!("console.cannot-be-started", tool = tool.name(), error),
             ),
         }
     }
@@ -635,9 +639,9 @@ impl Console {
     pub fn status(&self) -> Option<String> {
         let tool = self.running?;
         Some(if self.stopping {
-            format!("Stopping {}…", tool.name())
+            tr!("console.stopping", tool = tool.name())
         } else {
-            format!("{} is running…", tool.name())
+            tr!("console.is-running", tool = tool.name())
         })
     }
 }

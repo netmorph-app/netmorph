@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use netmorph_core::log::Logger;
+use netmorph_i18n::tr;
 use netmorph_protocol::SERVICE_NAME;
 use tokio::sync::watch;
 use windows_service::service::{
@@ -34,7 +35,10 @@ pub fn run() -> ExitCode {
             console()
         }
         Err(error) => {
-            eprintln!("netmorph-service: cannot start the service dispatcher: {error}");
+            eprintln!(
+                "netmorph-service: {}",
+                tr!("service.cannot-start-the-service-dispatcher", error)
+            );
             ExitCode::from(exit::FAILURE)
         }
     }
@@ -48,8 +52,8 @@ fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
 
 fn console() -> ExitCode {
     eprintln!(
-        "netmorph-service: not started by the service control manager, running in the \
-         console. Ctrl+C ends it. Clients connect only to the installed service."
+        "netmorph-service: {}",
+        tr!("service.not-started-by-the-service")
     );
     let result = runtime().map_err(RunError::Runtime).and_then(|runtime| {
         runtime.block_on(async {
@@ -60,8 +64,11 @@ fn console() -> ExitCode {
             });
             server::run(stopped, Logger::new(true), || {
                 eprintln!(
-                    "netmorph-service: ready on {}",
-                    netmorph_platform::pipe::PIPE_NAME
+                    "netmorph-service: {}",
+                    tr!(
+                        "service.ready-on",
+                        pipe_name = netmorph_platform::pipe::PIPE_NAME
+                    )
                 );
             })
             .await

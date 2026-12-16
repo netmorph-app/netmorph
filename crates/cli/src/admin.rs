@@ -12,6 +12,7 @@ use clap::Subcommand;
 use netmorph_core::administration::{Rules, password_problem};
 use netmorph_core::command_line::ExitStatus;
 use netmorph_core::profile::ProfileDocument;
+use netmorph_i18n::tr;
 use netmorph_platform::client::{ServiceConnection, read_rules};
 use netmorph_platform::password_prompt;
 use netmorph_protocol::ServiceUnavailable;
@@ -50,7 +51,7 @@ pub enum AdminAction {
 pub fn run(action: AdminAction) -> ExitStatus {
     // Asked before connecting, so that no connection waits for the user.
     let password = match action {
-        AdminAction::Unlock => password_prompt::read("Administrator password"),
+        AdminAction::Unlock => password_prompt::read(tr!("common.administrator-password")),
         AdminAction::SetPassword => new_password(),
         _ => Ok(String::new()),
     };
@@ -74,7 +75,7 @@ pub fn run(action: AdminAction) -> ExitStatus {
         let rules = match read_rules(&administration) {
             Ok(rules) => rules,
             Err(error) => {
-                eprintln!("netmorph: the rules cannot be read: {error}");
+                eprintln!("netmorph: {}", tr!("admin.the-rules-cannot-be-read", error));
                 return ExitStatus::Failed;
             }
         };
@@ -113,24 +114,26 @@ async fn request(
 
 /// Asks for a new password, in the console twice.
 fn new_password() -> std::io::Result<String> {
-    let password = password_prompt::read("New administrator password")?;
+    let password = password_prompt::read(tr!("admin.new-administrator-password"))?;
     if let Some(problem) = password_problem(&password) {
         return Err(std::io::Error::other(problem));
     }
-    if std::io::stdin().is_terminal() && password_prompt::read("Repeat the password")? != password {
-        return Err(std::io::Error::other("The passwords differ"));
+    if std::io::stdin().is_terminal()
+        && password_prompt::read(tr!("common.repeat-the-password"))? != password
+    {
+        return Err(std::io::Error::other(tr!("common.the-passwords-differ")));
     }
     Ok(password)
 }
 
 fn state_line(state: &AdministrationState) -> String {
     match state {
-        AdministrationState::Off => "Administration mode: off".to_owned(),
-        AdministrationState::Locked => "Administration mode: locked".to_owned(),
-        AdministrationState::Unlocked => "Administration mode: unlocked".to_owned(),
-        AdministrationState::Damaged { reason } => format!(
-            "Administration mode: everything is protected, the file cannot be read: {reason}"
-        ),
+        AdministrationState::Off => tr!("admin.administration-mode-off").to_owned(),
+        AdministrationState::Locked => tr!("admin.administration-mode-locked").to_owned(),
+        AdministrationState::Unlocked => tr!("admin.administration-mode-unlocked").to_owned(),
+        AdministrationState::Damaged { reason } => {
+            tr!("admin.administration-mode-everything-is-protected", reason)
+        }
     }
 }
 
@@ -138,7 +141,7 @@ fn state_line(state: &AdministrationState) -> String {
 fn rule_lines(rules: &Rules, document: &ProfileDocument) -> Vec<String> {
     let line = |label: &str, names: Vec<&str>| {
         let names = if names.is_empty() {
-            "none".to_owned()
+            tr!("common.none").to_owned()
         } else {
             names.join(", ")
         };
@@ -146,11 +149,11 @@ fn rule_lines(rules: &Rules, document: &ProfileDocument) -> Vec<String> {
     };
     vec![
         line(
-            "Protected",
+            tr!("admin.protected"),
             rules.protected.iter().map(|p| p.label()).collect(),
         ),
         line(
-            "Locked profiles",
+            tr!("common.locked-profiles"),
             rules
                 .locked_profiles
                 .iter()
@@ -159,7 +162,7 @@ fn rule_lines(rules: &Rules, document: &ProfileDocument) -> Vec<String> {
                 .collect(),
         ),
         line(
-            "Restricted categories",
+            tr!("admin.restricted-categories"),
             rules
                 .restricted_categories
                 .iter()

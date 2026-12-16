@@ -12,6 +12,7 @@ use netmorph_core::adapter::{AdapterId, MacAddress, NetworkAdapter};
 use netmorph_core::command_line::ExitStatus;
 use netmorph_core::log::{self, Level, LogEntry, LogQuery};
 use netmorph_core::wifi_profile::{ProfileError, ProfileScope, WifiInterface, WlanProfile};
+use netmorph_i18n::tr;
 use netmorph_platform::{wifi_options, wifi_profiles};
 
 use crate::table;
@@ -126,9 +127,9 @@ fn choose_adapter<'a>(
     match (choice, interfaces) {
         (_, []) => Err(ProfileError::NoAdapter.to_string()),
         (None, [only]) => Ok(only),
-        (None, _) => Err(format!(
-            "several Wi-Fi adapters, choose one with --adapter: {}",
-            listed()
+        (None, _) => Err(tr!(
+            "wifi-profiles.several-wi-fi-adapters-choose",
+            listed = listed()
         )),
         (Some(text), _) => {
             let id = text.parse::<AdapterId>().ok();
@@ -141,7 +142,13 @@ fn choose_adapter<'a>(
                             adapter.id == interface.id && adapter.name.eq_ignore_ascii_case(text)
                         })
                 })
-                .ok_or_else(|| format!("no Wi-Fi adapter '{text}', there is: {}", listed()))
+                .ok_or_else(|| {
+                    tr!(
+                        "wifi-profiles.no-wi-fi-adapter-there",
+                        text,
+                        listed = listed()
+                    )
+                })
         }
     }
 }
@@ -177,10 +184,8 @@ fn find_profile<'a>(profiles: &'a [WlanProfile], name: &str) -> Result<&'a WlanP
         .filter(|profile| profile.name.to_lowercase() == name.to_lowercase());
     match (similar.next(), similar.next()) {
         (Some(only), None) => Ok(only),
-        (Some(_), Some(_)) => Err(format!(
-            "several Wi-Fi profiles are named '{name}' apart from case"
-        )),
-        _ => Err(format!("no Wi-Fi profile '{name}'")),
+        (Some(_), Some(_)) => Err(tr!("wifi-profiles.several-wi-fi-profiles-are", name)),
+        _ => Err(tr!("wifi-profiles.no-wi-fi-profile", name)),
     }
 }
 
@@ -202,11 +207,11 @@ fn find_all<'a>(
 fn profile_lines(profiles: &[WlanProfile], connected: Option<&str>) -> Vec<String> {
     let mut rows = vec![[
         "#".to_owned(),
-        "Name".to_owned(),
+        tr!("common.name").to_owned(),
         "SSID".to_owned(),
-        "Security".to_owned(),
-        "Mode".to_owned(),
-        "For".to_owned(),
+        tr!("common.security").to_owned(),
+        tr!("wifi-profiles.mode").to_owned(),
+        tr!("wifi-profiles.for").to_owned(),
         String::new(),
     ]];
     for (index, profile) in profiles.iter().enumerate() {
@@ -219,15 +224,15 @@ fn profile_lines(profiles: &[WlanProfile], connected: Option<&str>) -> Vec<Strin
             details
                 .map_or("?", |details| {
                     if details.auto_connect {
-                        "auto"
+                        tr!("common.auto")
                     } else {
-                        "manual"
+                        tr!("common.manual-lower")
                     }
                 })
                 .to_owned(),
             profile.scope.label().to_owned(),
             if connected == Some(profile.name.as_str()) {
-                "connected".to_owned()
+                tr!("common.connected-lower").to_owned()
             } else {
                 String::new()
             },
@@ -251,7 +256,10 @@ fn export(
     choice: &AdapterChoice,
 ) -> Result<ExitStatus, ExitStatus> {
     if !folder.is_dir() {
-        eprintln!("netmorph: {} is no folder", folder.display());
+        eprintln!(
+            "netmorph: {}",
+            tr!("wifi-profiles.is-no-folder", folder = folder.display())
+        );
         return Err(ExitStatus::Failed);
     }
     let interface = adapter(choice)?;
@@ -296,8 +304,11 @@ fn import(
         let known = existing.iter().find(|profile| profile.name == details.name);
         if known.is_some() && !replace {
             eprintln!(
-                "{}: skipped, the profile exists; use --replace to replace it",
-                details.name
+                "{}",
+                tr!(
+                    "wifi-profiles.skipped-the-profile-exists-use",
+                    name = details.name
+                )
             );
             status = ExitStatus::Warning;
             continue;
@@ -311,8 +322,10 @@ fn import(
             |profile| profile.scope,
         );
         match wifi_profiles::set_profile(interface.id, &xml, scope, known.is_some()) {
-            Ok(()) if known.is_some() => println!("{}: replaced", details.name),
-            Ok(()) => println!("{}: added", details.name),
+            Ok(()) if known.is_some() => {
+                println!("{}", tr!("wifi-profiles.replaced", name = details.name))
+            }
+            Ok(()) => println!("{}", tr!("wifi-profiles.added", name = details.name)),
             Err(error) => {
                 eprintln!("netmorph: {}: {error}", details.name);
                 status = ExitStatus::Failed;
@@ -328,7 +341,10 @@ fn delete(names: &[String], choice: &AdapterChoice) -> Result<ExitStatus, ExitSt
     let mut status = ExitStatus::Success;
     for profile in find_all(&profiles, names)? {
         match wifi_profiles::delete_profile(interface.id, &profile.name) {
-            Ok(()) => println!("{}: deleted", profile.name),
+            Ok(()) => println!(
+                "{}",
+                tr!("wifi-profiles.profile-deleted", name = profile.name)
+            ),
             Err(error) => {
                 eprintln!("netmorph: {}: {error}", profile.name);
                 status = ExitStatus::Failed;
@@ -346,7 +362,14 @@ fn move_to(name: &str, position: u32, choice: &AdapterChoice) -> Result<ExitStat
     let position = position.min(last);
     wifi_profiles::move_profile(interface.id, &profile.name, position - 1)
         .map_err(|error| fail(&error))?;
-    println!("{}: now at position {position}", profile.name);
+    println!(
+        "{}",
+        tr!(
+            "wifi-profiles.now-at-position",
+            name = profile.name,
+            position
+        )
+    );
     Ok(ExitStatus::Success)
 }
 
@@ -358,7 +381,10 @@ fn connect(
     let interface = adapter(choice)?;
     let profiles = profiles_of(&interface)?;
     let profile = find_all(&profiles, &[name.to_owned()])?[0];
-    eprintln!("Connecting with {}…", profile.name);
+    eprintln!(
+        "{}",
+        tr!("wifi-profiles.connecting-with", name = profile.name)
+    );
     wifi_profiles::connect(
         interface.id,
         &profile.name,
@@ -366,7 +392,7 @@ fn connect(
         wifi_profiles::CONNECT_TIMEOUT,
     )
     .map_err(|error| fail(&error))?;
-    println!("{}: connected", profile.name);
+    println!("{}", tr!("wifi-profiles.connected", name = profile.name));
     Ok(ExitStatus::Success)
 }
 
@@ -376,8 +402,8 @@ fn log_line(entry: &LogEntry, utc_offset_minutes: i32) -> String {
     let time =
         log::display_time(&entry.time, utc_offset_minutes).unwrap_or_else(|| entry.time.clone());
     match entry.level {
-        Level::Warning => format!("{time} warning: {}", entry.message),
-        Level::Error => format!("{time} error: {}", entry.message),
+        Level::Warning => tr!("wifi-profiles.warning", time, message = entry.message),
+        Level::Error => tr!("wifi-profiles.error", time, message = entry.message),
         Level::Debug | Level::Info => format!("{time} {}", entry.message),
     }
 }
@@ -385,8 +411,8 @@ fn log_line(entry: &LogEntry, utc_offset_minutes: i32) -> String {
 fn show_log(limit: u32) -> Result<ExitStatus, ExitStatus> {
     show_user_log(
         wifi_options::log_options(),
-        "Wi-Fi log",
-        "The app writes it while \"Log\" is switched on under Settings, Wi-Fi.",
+        tr!("wifi-profiles.wi-fi-log"),
+        tr!("wifi-profiles.the-app-writes-it-while"),
         limit,
     )
 }
@@ -401,7 +427,10 @@ pub fn show_user_log(
     limit: u32,
 ) -> Result<ExitStatus, ExitStatus> {
     let failed = |error: std::io::Error| {
-        eprintln!("netmorph: the {name} cannot be read: {error}");
+        eprintln!(
+            "netmorph: {}",
+            tr!("wifi-profiles.the-cannot-be-read", name, error)
+        );
         ExitStatus::Failed
     };
     let options = options.map_err(failed)?;
@@ -411,7 +440,10 @@ pub fn show_user_log(
     };
     let entries = log::read(&options.dir, &options.prefix, &query).map_err(failed)?;
     if entries.is_empty() {
-        eprintln!("netmorph: the {name} is empty. {hint}");
+        eprintln!(
+            "netmorph: {}",
+            tr!("wifi-profiles.the-is-empty", name, hint)
+        );
     }
     let offset = netmorph_platform::utc_offset_minutes();
     for entry in &entries {

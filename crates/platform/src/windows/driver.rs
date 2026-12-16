@@ -9,6 +9,7 @@
 
 use std::io;
 
+use netmorph_i18n::tr;
 use serde::Deserialize;
 
 use netmorph_core::adapter::AdapterId;
@@ -113,7 +114,12 @@ pub(crate) fn read(id: AdapterId) -> io::Result<Vec<DriverProperty>> {
     let cim = connect(STANDARD_CIMV2)?;
     let rows: Vec<PropertyRow> = cim
         .raw_query(format!("SELECT * FROM {CLASS} WHERE {}", of_adapter(id)))
-        .map_err(|error| context("reading the driver properties", cim_error(error)))?;
+        .map_err(|error| {
+            context(
+                tr!("driver.reading-the-driver-properties"),
+                cim_error(error),
+            )
+        })?;
     Ok(rows
         .into_iter()
         .filter_map(PropertyRow::into_property)
@@ -123,9 +129,14 @@ pub(crate) fn read(id: AdapterId) -> io::Result<Vec<DriverProperty>> {
 /// The properties the drivers of all adapters offer, each with its adapter.
 pub(crate) fn read_all() -> io::Result<Vec<(AdapterId, DriverProperty)>> {
     let cim = connect(STANDARD_CIMV2)?;
-    let rows: Vec<PropertyRow> = cim
-        .raw_query(format!("SELECT * FROM {CLASS}"))
-        .map_err(|error| context("reading the driver properties", cim_error(error)))?;
+    let rows: Vec<PropertyRow> =
+        cim.raw_query(format!("SELECT * FROM {CLASS}"))
+            .map_err(|error| {
+                context(
+                    tr!("driver.reading-the-driver-properties"),
+                    cim_error(error),
+                )
+            })?;
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -140,7 +151,7 @@ pub(crate) fn read_all() -> io::Result<Vec<(AdapterId, DriverProperty)>> {
 /// type of an existing value is kept. `PutInstance` is no way here: the
 /// provider takes it as `CreateInstance` and answers "already exists".
 pub(crate) fn write(id: AdapterId, property: &DriverProperty, value: &str) -> io::Result<()> {
-    let action = format!("setting {}", property.name);
+    let action = tr!("driver.setting", name = property.name);
     driver_key::find(id)
         .and_then(|key| driver_key::write_keeping_type(&key, &property.keyword, value))
         .map_err(|error| context(&action, error))

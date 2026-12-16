@@ -1,28 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Christopher Anders
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Area "Settings" of the main window: what clicks on the tray icon do,
-//! the start with Windows, the automatic activation before sign-in and the
+//! Area "Settings" of the main window: the language, what clicks on the tray
+//! icon do, the start with Windows, the automatic activation before sign-in and the
 //! encryption of the profiles.
 
 use netmorph_core::preferences::{AutomationNotice, TrayAction};
+use netmorph_i18n::{Language, tr};
+
+/// The languages the settings offer, `None` for that of Windows.
+pub const LANGUAGES: [Option<Language>; 3] =
+    [None, Some(Language::German), Some(Language::English)];
+
+/// Text of a language in the settings: its name in the language itself, so
+/// that it is found whatever the language is.
+pub fn language_label(language: Option<Language>) -> &'static str {
+    language.map_or_else(
+        || tr!("settings.language-of-windows"),
+        Language::native_name,
+    )
+}
 
 /// Text of a tray action in the settings.
 pub fn action_label(action: TrayAction) -> &'static str {
     match action {
-        TrayAction::NetworkInfo => "Show network info",
-        TrayAction::MainWindow => "Open the main window",
-        TrayAction::ProfileMenu => "Open the profile menu",
-        TrayAction::Nothing => "Nothing",
+        TrayAction::NetworkInfo => tr!("settings.show-network-info"),
+        TrayAction::MainWindow => tr!("settings.open-the-main-window"),
+        TrayAction::ProfileMenu => tr!("settings.open-the-profile-menu"),
+        TrayAction::Nothing => tr!("settings.nothing"),
     }
 }
 
 /// Text of a choice of what the user is told about an automatic activation.
 pub fn notice_label(notice: AutomationNotice) -> &'static str {
     match notice {
-        AutomationNotice::Countdown => "Countdown with cancel",
-        AutomationNotice::Notification => "Notification",
-        AutomationNotice::Silent => "Nothing",
+        AutomationNotice::Countdown => tr!("settings.countdown-with-cancel"),
+        AutomationNotice::Notification => tr!("settings.notification"),
+        AutomationNotice::Silent => tr!("settings.nothing"),
     }
 }
 
@@ -30,38 +44,36 @@ pub fn notice_label(notice: AutomationNotice) -> &'static str {
 pub fn notice_hint(notice: AutomationNotice) -> &'static str {
     match notice {
         AutomationNotice::Countdown => {
-            "A window at the tray icon counts down 10 seconds before a profile is activated \
-             automatically. \"Cancel\" calls the activation off. The result comes as a \
-             notification."
+            tr!("settings.a-window-at-the-tray")
         }
         AutomationNotice::Notification => {
-            "A notification tells which profile was activated automatically and whether that \
-             worked."
+            tr!("settings.a-notification-tells-which-profile")
         }
         AutomationNotice::Silent => {
-            "Profiles are activated automatically without a message. Failures are in the log \
-             of the area \"Automation\" only."
+            tr!("settings.profiles-are-activated-automatically-without")
         }
     }
 }
 
 /// Text of the switch for the automatic activation before sign-in.
-pub const BEFORE_SIGN_IN_LABEL: &str = "Before sign-in";
+pub fn before_sign_in_label() -> &'static str {
+    tr!("settings.before-sign-in")
+}
 
 /// What the switch means, below it.
-pub const BEFORE_SIGN_IN_HINT: &str = "Lets the service activate the first profile whose \
-    conditions are met while nobody is signed in, for example at the sign-in screen after the \
-    start of the computer. Only settings of the computer are applied, not those marked \
-    \"user\". The switch counts for all users of this computer.";
+pub fn before_sign_in_hint() -> &'static str {
+    tr!("settings.lets-the-service-activate-the")
+}
 
 /// Text of the switch for the encryption of the profile file.
-pub const ENCRYPTION_LABEL: &str = "Encrypt profiles";
+pub fn encryption_label() -> &'static str {
+    tr!("settings.encrypt-profiles")
+}
 
 /// What the switch means, below it.
-pub const ENCRYPTION_HINT: &str = "Encrypts the file with all profiles and its backups, so that \
-    only the service on this computer can read them. After a new installation of Windows they \
-    are lost; an export is not encrypted and can be read anywhere. The switch counts for all \
-    users of this computer.";
+pub fn encryption_hint() -> &'static str {
+    tr!("settings.encrypts-the-file-with-all")
+}
 
 /// A switch for a setting the service keeps, such as the automatic
 /// activation before sign-in. It works once the service has told the
@@ -108,7 +120,7 @@ impl ServiceSwitch {
             }
             Err(error) => {
                 self.value = None;
-                self.error = Some(format!("The setting cannot be read: {error}"));
+                self.error = Some(tr!("settings.the-setting-cannot-be-read", error));
             }
         }
     }
@@ -122,7 +134,7 @@ impl ServiceSwitch {
                 self.value = Some(on);
                 self.error = None;
             }
-            Err(error) => self.error = Some(format!("The setting was not saved: {error}")),
+            Err(error) => self.error = Some(tr!("common.the-setting-was-not-saved", error)),
         }
     }
 
@@ -178,21 +190,12 @@ impl AutostartState {
     pub fn note(&self) -> Option<String> {
         match self {
             Self::Off | Self::On => None,
-            Self::ForAllUsers => {
-                Some("Set for all users of this computer by an administrator.".to_owned())
+            Self::ForAllUsers => Some(tr!("settings.set-for-all-users-of").to_owned()),
+            Self::OtherProgram(command) => {
+                Some(tr!("settings.the-entry-starts-another-copy", command))
             }
-            Self::OtherProgram(command) => Some(format!(
-                "The entry starts another copy of netmorph: {command}. Switch it off and on to \
-                 start this one."
-            )),
-            Self::DisabledInWindows => Some(
-                "Switched off in the startup apps of Windows. Switching it on here allows it \
-                 again."
-                    .to_owned(),
-            ),
-            Self::Failed(error) => {
-                Some(format!("The start with Windows cannot be changed: {error}"))
-            }
+            Self::DisabledInWindows => Some(tr!("settings.switched-off-in-the-startup").to_owned()),
+            Self::Failed(error) => Some(tr!("settings.the-start-with-windows-cannot", error)),
         }
     }
 }
@@ -263,6 +266,19 @@ mod tests {
         );
         switch.loaded(Ok(true));
         assert!(switch.is_on() && switch.note().is_none());
+    }
+
+    #[test]
+    fn every_language_is_offered_by_its_own_name() {
+        for language in Language::ALL {
+            assert!(LANGUAGES.contains(&Some(language)));
+        }
+        assert_eq!(language_label(Some(Language::German)), "Deutsch");
+        assert_eq!(language_label(None), "Language of Windows");
+        netmorph_i18n::with_language(Language::German, || {
+            assert_eq!(language_label(Some(Language::English)), "English");
+            assert_eq!(language_label(None), "Sprache von Windows");
+        });
     }
 
     #[test]

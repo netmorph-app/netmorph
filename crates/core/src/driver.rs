@@ -12,6 +12,7 @@
 
 use std::fmt;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -80,9 +81,13 @@ impl DriverPropertiesSetting {
     /// Title of the step, e.g. `Driver properties Jumbo Packet 9014 Bytes +1`.
     pub fn describe(&self) -> String {
         match self.properties.as_slice() {
-            [] => "Driver properties none".to_owned(),
-            [first] => format!("Driver properties {}", first.label()),
-            [first, rest @ ..] => format!("Driver properties {} +{}", first.label(), rest.len()),
+            [] => tr!("driver.driver-properties-none").to_owned(),
+            [first] => tr!("driver.first", first = first.label()),
+            [first, rest @ ..] => tr!(
+                "driver.first-and-more",
+                first = first.label(),
+                count = rest.len()
+            ),
         }
     }
 
@@ -92,25 +97,25 @@ impl DriverPropertiesSetting {
         for (index, property) in self.properties.iter().enumerate() {
             let keyword = property.keyword.trim();
             if keyword.is_empty() {
-                issues.push(SettingIssue::error(format!(
-                    "driver property {} has no keyword",
-                    index + 1
+                issues.push(SettingIssue::error(tr!(
+                    "driver.driver-property-has-no-keyword",
+                    index = index + 1
                 )));
                 continue;
             }
             if keyword.chars().any(|c| c.is_control() || c == '\\') {
-                issues.push(SettingIssue::error(format!(
-                    "driver property '{keyword}' has a keyword with a control character or '\\'"
+                issues.push(SettingIssue::error(tr!(
+                    "driver.driver-property-has-a-keyword",
+                    keyword
                 )));
             }
             if keyword.eq_ignore_ascii_case(NETWORK_ADDRESS_KEYWORD) {
-                issues.push(SettingIssue::error(
-                    "the MAC address is set with the setting 'mac-address', not as a driver property",
-                ));
+                issues.push(SettingIssue::error(tr!("driver.the-mac-address-is-set")));
             }
             if property.value.trim().is_empty() {
-                issues.push(SettingIssue::error(format!(
-                    "driver property '{keyword}' has no value"
+                issues.push(SettingIssue::error(tr!(
+                    "driver.driver-property-has-no-value",
+                    keyword
                 )));
             }
             let first = self.properties[..index]
@@ -121,8 +126,9 @@ impl DriverPropertiesSetting {
                     .iter()
                     .any(|other| other.keyword.trim().eq_ignore_ascii_case(keyword))
             {
-                issues.push(SettingIssue::error(format!(
-                    "driver property '{keyword}' is listed twice"
+                issues.push(SettingIssue::error(tr!(
+                    "driver.driver-property-is-listed-twice",
+                    keyword
                 )));
             }
         }
@@ -141,15 +147,11 @@ impl DriverPropertiesSetting {
             };
             match property.current() {
                 Some(value) => taken.push(property.value(value)),
-                None => dropped.push(format!("{} has no value", property.name)),
+                None => dropped.push(tr!("driver.has-no-value", name = property.name)),
             }
         }
         if taken.is_empty() && dropped.is_empty() {
-            return Err(
-                "the driver has none of the properties speed and duplex, jumbo packet, flow \
-                 control and VLAN ID"
-                    .to_owned(),
-            );
+            return Err(tr!("driver.the-driver-has-none-of").to_owned());
         }
         Ok((Self { properties: taken }, dropped))
     }
@@ -219,10 +221,11 @@ impl DriverProperty {
                         .iter()
                         .map(|choice| format!("{} ({})", choice.value, choice.name))
                         .collect();
-                    Err(format!(
-                        "{} takes {}, not {value}",
-                        self.name,
-                        names.join(", ")
+                    Err(tr!(
+                        "driver.takes-values-not",
+                        name = self.name,
+                        names = names.join(", "),
+                        value
                     ))
                 }
             }
@@ -233,9 +236,9 @@ impl DriverProperty {
                 base,
             } => {
                 let range = if step > 1 {
-                    format!("{min} to {max} in steps of {step}")
+                    tr!("driver.to-in-steps-of", min, max, step)
                 } else {
-                    format!("{min} to {max}")
+                    tr!("driver.to", min, max)
                 };
                 match parse_number(value, base) {
                     Some(number)
@@ -243,7 +246,12 @@ impl DriverProperty {
                     {
                         Ok(())
                     }
-                    _ => Err(format!("{} takes {range}, not {value}", self.name)),
+                    _ => Err(tr!(
+                        "driver.takes-range-not",
+                        name = self.name,
+                        range,
+                        value
+                    )),
                 }
             }
             ValueRange::Text => Ok(()),
@@ -348,18 +356,16 @@ pub fn apply(setting: &DriverPropertiesSetting, driver: &impl DriverInterface) -
     let properties = match driver.read() {
         Ok(properties) => properties,
         Err(error) => {
-            return StepOutcome::failed(format!(
-                "cannot read the properties of the driver: {error}"
-            ));
+            return StepOutcome::failed(tr!("common.cannot-read-the-properties-of", error));
         }
     };
     let mut changes = Vec::new();
     let mut problems = Vec::new();
     for wanted in &setting.properties {
         let Some(property) = find(&properties, &wanted.keyword) else {
-            problems.push(format!(
-                "the driver has no property '{}'",
-                wanted.name.as_deref().unwrap_or(wanted.keyword.trim())
+            problems.push(tr!(
+                "driver.the-driver-has-no-property",
+                keyword = wanted.name.as_deref().unwrap_or(wanted.keyword.trim())
             ));
             continue;
         };
@@ -372,7 +378,10 @@ pub fn apply(setting: &DriverPropertiesSetting, driver: &impl DriverInterface) -
         }
     }
     if !problems.is_empty() {
-        return StepOutcome::failed(format!("{}; nothing changed", problems.join("; ")));
+        return StepOutcome::failed(tr!(
+            "driver.nothing-changed",
+            problems = problems.join("; ")
+        ));
     }
     if changes.is_empty() {
         return StepOutcome {
@@ -386,9 +395,14 @@ pub fn apply(setting: &DriverPropertiesSetting, driver: &impl DriverInterface) -
             let done = if written.is_empty() {
                 String::new()
             } else {
-                format!("; changed before: {}", written.join(", "))
+                tr!("driver.changed-before", written = written.join(", "))
             };
-            return StepOutcome::failed(format!("setting {} failed: {error}{done}", property.name));
+            return StepOutcome::failed(tr!(
+                "driver.setting-failed",
+                name = property.name,
+                error,
+                done
+            ));
         }
         written.push(format!("{} {}", property.name, property.show(value)));
     }
@@ -396,11 +410,12 @@ pub fn apply(setting: &DriverPropertiesSetting, driver: &impl DriverInterface) -
     match driver.restart() {
         Ok(()) => StepOutcome {
             status: StepStatus::Succeeded,
-            message: Some(format!("{summary}; adapter restarted")),
+            message: Some(tr!("driver.adapter-restarted", summary)),
         },
-        Err(error) => StepOutcome::warning(format!(
-            "{summary}; restarting the adapter failed, the driver takes the values up after \
-             the next restart: {error}"
+        Err(error) => StepOutcome::warning(tr!(
+            "driver.restarting-the-adapter-failed-the",
+            summary,
+            error
         )),
     }
 }

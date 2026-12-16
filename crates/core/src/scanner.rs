@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use netmorph_i18n::tr;
+
 use crate::adapter::{AdapterId, AdapterStatus, MacAddress, NetworkAdapter};
 use crate::addresses::AdapterAddresses;
 
@@ -63,16 +65,14 @@ pub enum RangeError {
 impl fmt::Display for RangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => f.write_str("Enter a range, e.g. 192.168.0.1-254 or 192.168.0.0/24"),
-            Self::Invalid(text) => write!(
-                f,
-                "\"{text}\" is no IPv4 range like 192.168.0.1-254 or 192.168.0.0/24"
-            ),
-            Self::Reversed => f.write_str("The range ends before it starts"),
-            Self::TooLarge(count) => write!(
-                f,
-                "The range has {count} addresses, at most {MAX_SCAN_ADDRESSES} can be scanned"
-            ),
+            Self::Empty => f.write_str(tr!("scanner.enter-a-range-e-g")),
+            Self::Invalid(text) => f.write_str(&tr!("scanner.is-no-ipv4-range-like", text)),
+            Self::Reversed => f.write_str(tr!("scanner.the-range-ends-before-it")),
+            Self::TooLarge(count) => f.write_str(&tr!(
+                "scanner.the-range-has-addresses-at",
+                count,
+                max_scan_addresses = MAX_SCAN_ADDRESSES
+            )),
         }
     }
 }
@@ -562,15 +562,17 @@ impl Favorite {
 }
 
 /// Columns of [`hosts_text`].
-pub const HOST_COLUMNS: [&str; 7] = [
-    "Address",
-    "Name",
-    "MAC address",
-    "Vendor",
-    "Response (ms)",
-    "Shares",
-    "Favorite",
-];
+pub fn host_columns() -> [&'static str; 7] {
+    [
+        tr!("common.address"),
+        tr!("common.name"),
+        tr!("common.mac-address"),
+        tr!("scanner.vendor"),
+        tr!("scanner.response-ms"),
+        tr!("scanner.shares"),
+        tr!("scanner.favorite"),
+    ]
+}
 
 /// A row of [`hosts_text`].
 #[derive(Debug, Clone, Copy)]
@@ -605,7 +607,7 @@ pub fn hosts_text(rows: &[HostRow<'_>], format: TextFormat) -> String {
         TextFormat::Csv => value,
         TextFormat::Tabs => value.replace(['\t', '\r', '\n'], " "),
     };
-    let mut text = HOST_COLUMNS.join(separator);
+    let mut text = host_columns().join(separator);
     text.push_str("\r\n");
     for row in rows {
         let host = row.host;
@@ -621,7 +623,7 @@ pub fn hosts_text(rows: &[HostRow<'_>], format: TextFormat) -> String {
             row.vendor.map(str::to_owned),
             host.response_ms.map(|ms| ms.to_string()),
             Some(shares),
-            row.favorite.then(|| "yes".to_owned()),
+            row.favorite.then(|| tr!("scanner.yes").to_owned()),
         ];
         let line: Vec<String> = values
             .into_iter()

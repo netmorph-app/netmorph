@@ -19,6 +19,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::activation::StepOutcome;
@@ -66,7 +67,7 @@ impl ScriptLanguage {
     /// Name for the user.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Batch => "Batch",
+            Self::Batch => tr!("script.batch"),
             Self::Powershell => "PowerShell",
         }
     }
@@ -157,22 +158,22 @@ impl ScriptSetting {
     /// Title of the step, e.g. `Script before the changes (PowerShell)`.
     pub fn describe(&self, time: ScriptTime) -> String {
         let time = match time {
-            ScriptTime::Before => "before",
-            ScriptTime::After => "after",
+            ScriptTime::Before => tr!("script.before"),
+            ScriptTime::After => tr!("script.after"),
         };
-        format!("Script {time} the changes ({})", self.language)
+        tr!("script.script-the-changes", time, language = self.language)
     }
 
     /// Short text for the row of the editor, e.g. `PowerShell, 3 lines`.
     pub fn summary(&self) -> String {
         if self.is_empty() {
-            return "no script".to_owned();
+            return tr!("script.no-script").to_owned();
         }
         let lines = self.script.trim().lines().count();
         let lines = if lines == 1 {
-            "1 line".to_owned()
+            tr!("script.1-line").to_owned()
         } else {
-            format!("{lines} lines")
+            tr!("script.lines", lines)
         };
         format!("{}, {lines}", self.language)
     }
@@ -182,17 +183,19 @@ impl ScriptSetting {
     pub fn validate(&self) -> Vec<SettingIssue> {
         let mut issues = Vec::new();
         if !(1..=MAX_TIMEOUT_SECONDS).contains(&self.timeout_seconds) {
-            issues.push(SettingIssue::error(format!(
-                "the timeout of the script must be 1 to {MAX_TIMEOUT_SECONDS} seconds"
+            issues.push(SettingIssue::error(tr!(
+                "script.the-timeout-of-the-script",
+                max_timeout_seconds = MAX_TIMEOUT_SECONDS
             )));
         }
         if self.script.len() > MAX_SCRIPT_LEN {
-            issues.push(SettingIssue::error(format!(
-                "the script is longer than {MAX_SCRIPT_LEN} bytes"
+            issues.push(SettingIssue::error(tr!(
+                "script.the-script-is-longer-than",
+                max_script_len = MAX_SCRIPT_LEN
             )));
         }
         if self.script.contains('\0') {
-            issues.push(SettingIssue::error("the script contains a NUL character"));
+            issues.push(SettingIssue::error(tr!("script.the-script-contains-a-nul")));
         }
         issues
     }
@@ -246,20 +249,23 @@ pub fn apply(setting: &ScriptSetting, runner: &impl ScriptRunner) -> StepOutcome
     }
     let run = match runner.run(setting.language, &setting.script, setting.timeout()) {
         Ok(run) => run,
-        Err(error) => return StepOutcome::failed(format!("cannot run the script: {error}")),
+        Err(error) => return StepOutcome::failed(tr!("script.cannot-run-the-script", error)),
     };
     match run.ending {
         ScriptEnding::Exited(0) => StepOutcome {
-            message: Some(with_output("exit code 0", &run.output, 1)),
+            message: Some(with_output(tr!("script.succeeded"), &run.output, 1)),
             ..StepOutcome::succeeded()
         },
         ScriptEnding::Exited(code) => StepOutcome::failed(with_output(
-            &format!("exit code {}", exit_code(code)),
+            &tr!("script.exit-code", code = exit_code(code)),
             &run.output,
             MAX_OUTPUT_LINES,
         )),
         ScriptEnding::TimedOut => StepOutcome::failed(with_output(
-            &format!("ended after the timeout of {} s", setting.timeout_seconds),
+            &tr!(
+                "script.ended-after-the-timeout-of",
+                seconds = setting.timeout_seconds
+            ),
             &run.output,
             MAX_OUTPUT_LINES,
         )),

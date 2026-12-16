@@ -25,6 +25,7 @@ use std::io;
 use std::path::Path;
 use std::str::FromStr;
 
+use netmorph_i18n::tr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::activation::{StepOutcome, StepStatus};
@@ -71,7 +72,7 @@ impl FromStr for DriveLetter {
         let mut letters = text.strip_suffix(':').unwrap_or(text).chars();
         match (letters.next().and_then(Self::new), letters.next()) {
             (Some(letter), None) => Ok(letter),
-            _ => Err(format!("'{text}' is no drive letter from A to Z")),
+            _ => Err(tr!("network-drives.is-no-drive-letter-from", text)),
         }
     }
 }
@@ -146,23 +147,25 @@ impl fmt::Display for NetworkDrive {
 /// `\\server\share`, optionally with folders below.
 pub fn check_path(path: &str) -> Result<(), String> {
     let Some(rest) = path.strip_prefix(r"\\") else {
-        return Err(format!(r"'{path}' does not start with \\server\share"));
+        return Err(tr!("network-drives.does-not-start-with-server", path));
     };
     if path.chars().count() > MAX_PATH_LEN {
-        return Err(format!("the path is longer than {MAX_PATH_LEN} characters"));
+        return Err(tr!(
+            "network-drives.the-path-is-longer-than",
+            max_path_len = MAX_PATH_LEN
+        ));
     }
     let parts: Vec<&str> = rest.split('\\').collect();
     if parts.len() < 2 || parts.iter().any(|part| part.trim().is_empty()) {
-        return Err(format!(
-            r"'{path}' is no path of the form \\server\share, without \ at the end"
-        ));
+        return Err(tr!("network-drives.is-no-path-of-the", path));
     }
     if let Some(found) = rest
         .chars()
         .find(|&found| found.is_control() || r#"/:*?"<>|"#.contains(found))
     {
-        return Err(format!(
-            "the path contains the character {found:?}, which is not allowed"
+        return Err(tr!(
+            "network-drives.the-path-contains-the-character",
+            found = format_args!("{:?}", found)
         ));
     }
     Ok(())
@@ -201,11 +204,14 @@ impl NetworkDrivesSetting {
     /// without colon, because progress and log put one behind the title.
     pub fn describe(&self) -> String {
         match self.drives.as_slice() {
-            [] => "Network drives, disconnect those of netmorph".to_owned(),
-            [drive] => format!("Network drive {}", drive.letter.as_char()),
-            drives => format!(
-                "Network drives {}",
-                list(
+            [] => tr!("network-drives.network-drives-disconnect-those-of").to_owned(),
+            [drive] => tr!(
+                "network-drives.network-drive",
+                letter = drive.letter.as_char()
+            ),
+            drives => tr!(
+                "network-drives.network-drives",
+                drives = list(
                     drives
                         .iter()
                         .map(|drive| drive.letter.as_char().to_string())
@@ -225,23 +231,30 @@ impl NetworkDrivesSetting {
                 seen.push(drive.letter);
             } else if !twice.contains(&drive.letter) {
                 twice.push(drive.letter);
-                issues.push(SettingIssue::error(format!(
-                    "drive {} is listed twice",
-                    drive.letter
+                issues.push(SettingIssue::error(tr!(
+                    "network-drives.drive-is-listed-twice",
+                    letter = drive.letter
                 )));
             }
             // The letter without its colon, which the messages add.
             let letter = drive.letter.as_char();
             if let Err(error) = check_path(&drive.path) {
-                issues.push(SettingIssue::error(format!("drive {letter}: {error}")));
+                issues.push(SettingIssue::error(tr!(
+                    "network-drives.drive",
+                    letter,
+                    error
+                )));
             }
             if drive.user_name.chars().any(char::is_control) {
-                issues.push(SettingIssue::error(format!(
-                    "drive {letter}: the user name contains a control character"
+                issues.push(SettingIssue::error(tr!(
+                    "network-drives.drive-the-user-name-contains",
+                    letter
                 )));
             } else if drive.user_name.chars().count() > MAX_USER_NAME_LEN {
-                issues.push(SettingIssue::error(format!(
-                    "drive {letter}: the user name is longer than {MAX_USER_NAME_LEN} characters"
+                issues.push(SettingIssue::error(tr!(
+                    "network-drives.drive-the-user-name-is",
+                    letter,
+                    max_user_name_len = MAX_USER_NAME_LEN
                 )));
             }
         }
@@ -264,7 +277,11 @@ impl NetworkDrivesSetting {
                     user_name: String::new(),
                     reconnect: mapped.reconnect,
                 }),
-                Err(error) => dropped.push(format!("drive {} left out: {error}", mapped.letter)),
+                Err(error) => dropped.push(tr!(
+                    "network-drives.drive-left-out",
+                    letter = mapped.letter,
+                    error
+                )),
             }
         }
         drives.sort_by_key(|drive| drive.letter);
@@ -394,7 +411,10 @@ pub fn apply(
     let state = match session.read() {
         Ok(state) => state,
         Err(error) => {
-            return StepOutcome::failed(format!("cannot read the network drives: {error}"));
+            return StepOutcome::failed(tr!(
+                "network-drives.cannot-read-the-network-drives",
+                error
+            ));
         }
     };
     let find = |letter: DriveLetter| state.iter().find(|mapped| mapped.letter == letter);
@@ -414,9 +434,9 @@ pub fn apply(
         match session.disconnect(letter) {
             Ok(()) => {
                 ledger.forget(letter);
-                done.push(format!("disconnected {letter}"));
+                done.push(tr!("network-drives.disconnected", letter));
             }
-            Err(error) => failures.push(format!("disconnecting {letter} failed: {error}")),
+            Err(error) => failures.push(tr!("network-drives.disconnecting-failed", letter, error)),
         }
     }
     for drive in &setting.drives {
@@ -427,7 +447,7 @@ pub fn apply(
         }
         if before.is_some() {
             if let Err(error) = session.disconnect(letter) {
-                failures.push(format!("disconnecting {letter} failed: {error}"));
+                failures.push(tr!("network-drives.disconnecting-failed", letter, error));
                 continue;
             }
             ledger.forget(letter);
@@ -436,22 +456,33 @@ pub fn apply(
             Ok(()) => {
                 ledger.record(drive);
                 done.push(match before {
-                    None => format!("connected {letter} to {}", drive.path),
+                    None => tr!("network-drives.connected-to", letter, path = drive.path),
                     Some(mapped) if same_path(&mapped.path, &drive.path) => {
-                        format!("connected {letter} to {} again", drive.path)
+                        tr!(
+                            "network-drives.connected-to-again",
+                            letter,
+                            path = drive.path
+                        )
                     }
                     Some(mapped) => {
-                        format!("changed {letter} from {} to {}", mapped.path, drive.path)
+                        tr!(
+                            "network-drives.changed-from-to",
+                            letter,
+                            path = mapped.path,
+                            path2 = drive.path
+                        )
                     }
                 });
             }
             Err(error) => {
                 if before.is_some() {
-                    done.push(format!("disconnected {letter}"));
+                    done.push(tr!("network-drives.disconnected", letter));
                 }
-                failures.push(format!(
-                    "connecting {letter} to {} failed: {error}",
-                    drive.path
+                failures.push(tr!(
+                    "network-drives.connecting-to-failed",
+                    letter,
+                    path = drive.path,
+                    error
                 ));
             }
         }

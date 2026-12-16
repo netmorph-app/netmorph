@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use async_channel::Sender;
+use netmorph_i18n::tr;
 use netmorph_ui::{AppCommand, ScreenRect, TrayEvent, TrayIconState, TrayItem};
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
@@ -99,7 +100,10 @@ impl Tray {
             let result = menu_entry(item, &index.to_string())
                 .and_then(|entry| self.menu.append(entry.as_ref()));
             if let Err(error) = result {
-                eprintln!("netmorph-app: cannot build the tray menu: {error}");
+                eprintln!(
+                    "netmorph-app: {}",
+                    tr!("tray.cannot-build-the-tray-menu", error)
+                );
             }
         }
         self.items = items;
@@ -109,7 +113,10 @@ impl Tray {
     pub fn set_tooltip(&mut self, tooltip: String) {
         if tooltip != self.tooltip {
             if let Err(error) = self.icon.set_tooltip(Some(&tooltip)) {
-                eprintln!("netmorph-app: cannot set the tooltip: {error}");
+                eprintln!(
+                    "netmorph-app: {}",
+                    tr!("tray.cannot-set-the-tooltip", error)
+                );
             }
             self.tooltip = tooltip;
         }
@@ -121,10 +128,16 @@ impl Tray {
             match icon(state) {
                 Ok(image) => {
                     if let Err(error) = self.icon.set_icon(Some(image)) {
-                        eprintln!("netmorph-app: cannot set the tray icon: {error}");
+                        eprintln!(
+                            "netmorph-app: {}",
+                            tr!("tray.cannot-set-the-tray-icon", error)
+                        );
                     }
                 }
-                Err(error) => eprintln!("netmorph-app: cannot load the tray icon: {error}"),
+                Err(error) => eprintln!(
+                    "netmorph-app: {}",
+                    tr!("tray.cannot-load-the-tray-icon", error)
+                ),
             }
             self.state = state;
         }

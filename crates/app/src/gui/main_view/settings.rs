@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Christopher Anders
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Area "Settings": what clicks on the tray icon do, the start with
-//! Windows, the main switch of the automatic activation with what it tells
+//! Area "Settings": the language, what clicks on the tray icon do, the start
+//! with Windows, the main switch of the automatic activation with what it tells
 //! the user, the switch for the automatic activation before sign-in, which
 //! the service keeps, the options for the Wi-Fi adapters and the
 //! administration mode. Every change is saved at once.
@@ -14,14 +14,16 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use netmorph_core::administration::Protection;
 use netmorph_core::preferences::{AutomationNotice, TrayAction};
 use netmorph_core::wifi_options::WifiOptions;
+use netmorph_i18n::{Language, tr};
 use netmorph_ui::{
-    AUTOMATION_LABEL, AutostartState, BEFORE_SIGN_IN_HINT, BEFORE_SIGN_IN_LABEL, ENCRYPTION_HINT,
-    ENCRYPTION_LABEL, action_label, notice_hint, notice_label,
+    AutostartState, LANGUAGES, action_label, automation_label, before_sign_in_hint,
+    before_sign_in_label, encryption_hint, encryption_label, language_label, notice_hint,
+    notice_label,
 };
 
 use super::{MainView, MainViewEvent};
@@ -51,25 +53,22 @@ impl WifiOption {
 
     fn label(self) -> &'static str {
         match self {
-            Self::OffWithLan => "Off with LAN",
-            Self::RoamToStrongest => "Strongest access point",
-            Self::Log => "Log",
+            Self::OffWithLan => tr!("settings.off-with-lan"),
+            Self::RoamToStrongest => tr!("settings.strongest-access-point"),
+            Self::Log => tr!("common.log"),
         }
     }
 
     fn hint(self) -> &'static str {
         match self {
             Self::OffWithLan => {
-                "Switches Wi-Fi off while a LAN adapter is connected and on again without \
-                 one. Hidden adapters do not count."
+                tr!("settings.switches-wi-fi-off-while")
             }
             Self::RoamToStrongest => {
-                "Scans every minute and moves to a clearly stronger access point of the \
-                 connected network."
+                tr!("settings.scans-every-minute-and-moves")
             }
             Self::Log => {
-                "Writes connections, access points and switching of the Wi-Fi adapters to a \
-                 log. Show it with \"netmorph wifi log\"."
+                tr!("settings.writes-connections-access-points-and")
             }
         }
     }
@@ -110,7 +109,7 @@ impl MainView {
     /// Reads the start with Windows again; it can also change in Windows.
     pub(super) fn read_autostart(&mut self) {
         let Some(expected) = &self.autostart_command else {
-            self.autostart = AutostartState::Failed("the path of the program is unknown".into());
+            self.autostart = AutostartState::Failed(tr!("settings.the-path-of-the-program").into());
             return;
         };
         // Without rights to read it there is none for this user either.
@@ -150,7 +149,7 @@ impl MainView {
         self.settings_error = self
             .change_preferences(|preferences| preferences.wifi = options)
             .err()
-            .map(|error| format!("The setting was not saved: {error}"));
+            .map(|error| tr!("common.the-setting-was-not-saved", error));
         // The option works for this run of the app even if it is not saved.
         cx.emit(MainViewEvent::WifiOptions(options));
         cx.notify();
@@ -165,7 +164,7 @@ impl MainView {
             Trigger::Click => preferences.tray_click = action,
             Trigger::DoubleClick => preferences.tray_double_click = action,
         }) {
-            self.settings_error = Some(format!("The setting was not saved: {error}"));
+            self.settings_error = Some(tr!("common.the-setting-was-not-saved", error));
         } else {
             self.settings_error = None;
         }
@@ -194,12 +193,56 @@ impl MainView {
         cx.notify();
     }
 
+    /// Chooses the language and shows it at once. What other threads have
+    /// read is asked for again; the rest follows with its next reading.
+    fn set_language(
+        &mut self,
+        language: Option<Language>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.language = language;
+        netmorph_platform::language::set_chosen(language);
+        self.settings_error = self
+            .change_preferences(|preferences| preferences.set_language(language))
+            .err()
+            .map(|error| tr!("common.the-setting-was-not-saved", error));
+        self.refresh_placeholders(window, cx);
+        self.read_autostart();
+        self.read_adapters();
+        self.reload_profiles(cx);
+    }
+
+    fn language_choice(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = self.language;
+        let entity = cx.entity();
+        Button::new("language")
+            .outline()
+            .disabled(self.state.is_locked_for(Protection::Settings))
+            .label(language_label(current))
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |menu, _, _| {
+                LANGUAGES.iter().fold(menu, |menu, &language| {
+                    let entity = entity.clone();
+                    menu.item(
+                        PopupMenuItem::new(language_label(language))
+                            .checked(language == current)
+                            .on_click(move |_, window, cx| {
+                                entity.update(cx, |this, cx| {
+                                    this.set_language(language, window, cx);
+                                });
+                            }),
+                    )
+                })
+            })
+    }
+
     fn set_automation_notice(&mut self, notice: AutomationNotice, cx: &mut Context<Self>) {
         self.automation_notice = notice;
         self.settings_error = self
             .change_preferences(|preferences| preferences.automation_notice = notice)
             .err()
-            .map(|error| format!("The setting was not saved: {error}"));
+            .map(|error| tr!("common.the-setting-was-not-saved", error));
         // The choice works for this run of the app even if it is not saved.
         cx.emit(MainViewEvent::AutomationNotice(notice));
         cx.notify();
@@ -266,7 +309,7 @@ impl MainView {
             h_flex()
                 .gap_3()
                 .items_center()
-                .child(div().w(px(160.)).child(label))
+                .child(div().w(px(200.)).child(label))
                 .child(control)
         };
         let heading =
@@ -285,16 +328,27 @@ impl MainView {
                 div()
                     .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Settings"),
+                    .child(tr!("common.settings")),
             )
             .children(self.render_settings_note(cx))
-            .child(heading("Tray icon"))
+            .child(heading(tr!("settings.display")))
             .child(row(
-                "Click",
+                tr!("settings.language"),
+                self.language_choice(cx).into_any_element(),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("settings.language-hint")),
+            )
+            .child(heading(tr!("settings.tray-icon")))
+            .child(row(
+                tr!("settings.click"),
                 self.action_choice(Trigger::Click, cx).into_any_element(),
             ))
             .child(row(
-                "Double click",
+                tr!("settings.double-click"),
                 self.action_choice(Trigger::DoubleClick, cx)
                     .into_any_element(),
             ))
@@ -302,11 +356,11 @@ impl MainView {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("A right click always opens the profile menu."),
+                    .child(tr!("settings.a-right-click-always-opens")),
             )
-            .child(heading("Start"))
+            .child(heading(tr!("settings.start")))
             .child(row(
-                "Start with Windows",
+                tr!("settings.start-with-windows"),
                 Switch::new("autostart")
                     .checked(autostart_on)
                     .disabled(locked || !self.autostart.can_change())
@@ -319,7 +373,7 @@ impl MainView {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("Starts netmorph with the tray icon only when you log on."),
+                    .child(tr!("settings.starts-netmorph-with-the-tray")),
             )
             .children(self.autostart.note().map(|note| {
                 let color = match self.autostart {
@@ -329,9 +383,9 @@ impl MainView {
                 };
                 div().text_sm().text_color(color).child(note)
             }))
-            .child(heading("Automation"))
+            .child(heading(tr!("common.automation")))
             .child(row(
-                AUTOMATION_LABEL,
+                automation_label(),
                 Switch::new("automation")
                     .checked(self.automation_on)
                     .disabled(locked)
@@ -340,13 +394,14 @@ impl MainView {
                     }))
                     .into_any_element(),
             ))
-            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                "Activates the first profile whose conditions are met while netmorph \
-                         runs. The conditions are set per profile under \"Automation\". The \
-                         area \"Automation\" shows the profiles, their conditions and the log.",
-            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(tr!("settings.activates-the-first-profile-whose")),
+            )
             .child(row(
-                "Announcement",
+                tr!("settings.announcement"),
                 self.notice_choice(cx).into_any_element(),
             ))
             .child(
@@ -356,7 +411,7 @@ impl MainView {
                     .child(notice_hint(self.automation_notice)),
             )
             .child(row(
-                BEFORE_SIGN_IN_LABEL,
+                before_sign_in_label(),
                 Switch::new("before-sign-in")
                     .checked(self.before_sign_in.is_on())
                     .disabled(locked || !self.before_sign_in.is_ready())
@@ -369,7 +424,7 @@ impl MainView {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(BEFORE_SIGN_IN_HINT),
+                    .child(before_sign_in_hint()),
             )
             .children(self.before_sign_in.note().map(|note| {
                 div()
@@ -377,7 +432,7 @@ impl MainView {
                     .text_color(theme.danger)
                     .child(note.to_owned())
             }))
-            .child(heading("Wi-Fi"))
+            .child(heading(tr!("common.wi-fi")))
             .children(WifiOption::ALL.into_iter().flat_map(|option| {
                 [
                     row(
@@ -403,9 +458,9 @@ impl MainView {
                     .clone()
                     .map(|error| div().text_sm().text_color(theme.danger).child(error)),
             )
-            .child(heading("Profiles"))
+            .child(heading(tr!("common.profiles")))
             .child(row(
-                ENCRYPTION_LABEL,
+                encryption_label(),
                 Switch::new("encryption")
                     .checked(self.encryption.is_on())
                     .disabled(locked || !self.encryption.is_ready())
@@ -418,7 +473,7 @@ impl MainView {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(ENCRYPTION_HINT),
+                    .child(encryption_hint()),
             )
             .children(self.encryption.note().map(|note| {
                 div()
@@ -426,7 +481,7 @@ impl MainView {
                     .text_color(theme.danger)
                     .child(note.to_owned())
             }))
-            .child(heading("Administration"))
+            .child(heading(tr!("settings.administration")))
             .children(self.render_administration(cx))
             .into_any_element()
     }

@@ -5,6 +5,8 @@
 
 use std::io::{self, IsTerminal as _, Write as _};
 
+use netmorph_i18n::tr;
+
 use crate::imp::password_prompt::EchoOff;
 
 /// Shows `prompt` on stderr and reads a line from the console without echo.
@@ -34,7 +36,7 @@ fn read_line(input: &mut impl io::BufRead) -> io::Result<String> {
     if input.read_line(&mut line)? == 0 {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
-            "no password given",
+            tr!("password-prompt.no-password-given"),
         ));
     }
     let end = line.trim_end_matches(['\r', '\n']).len();
