@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Christopher Anders
+SPDX-License-Identifier: GPL-2.0-or-later
+-->
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>netmorph</displayName>
+  <description>Policies of netmorph</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_Netmorph">netmorph 0.1 and later on Windows 11 24H2</string>
+      <string id="Netmorph">netmorph</string>
+      <string id="CentralProfiles">Central profiles</string>
+      <string id="CentralProfiles_Help">Names a file with profiles that netmorph shows on this computer in addition to the profiles of the computer. Users can activate and duplicate them, but neither change nor delete them.
+
+The file is an export of netmorph ("Export all" or "netmorph export"). The path is absolute, on a share such as \\server\share\profiles.json or on the computer. The netmorph service reads the file with the account of the computer, which needs read access. Only administrators may have write access: the profiles can contain scripts and programs that run when a user activates them.
+
+If the policy is enabled, the service reads the file every 15 minutes. If the file cannot be read, the profiles read last stay.
+
+If the policy is disabled or not configured, there are no central profiles.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="CentralProfiles">
+        <textBox refId="CentralProfiles_File">
+          <label>File with the central profiles:</label>
+        </textBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

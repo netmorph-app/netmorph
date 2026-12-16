@@ -273,6 +273,9 @@ impl MainView {
                 })
                 .into_any_element();
         };
+        if let Some(profile) = self.state.read_only_profile() {
+            return self.render_read_only(&profile, cx);
+        }
         let panel = editor.panel().map(|panel| {
             let editor_width = f32::from(window.viewport_size().width) - LEFT_OF_EDITOR;
             let width = (editor_width / 2.).clamp(PANEL_MIN_WIDTH, PANEL_MAX_WIDTH);

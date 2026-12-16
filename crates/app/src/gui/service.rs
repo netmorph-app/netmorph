@@ -14,6 +14,7 @@ use std::io;
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
+use netmorph_core::central::items_below;
 use netmorph_core::profile::{ItemId, Profile};
 use netmorph_core::statistics::Statistics;
 use netmorph_platform::client::{
@@ -390,8 +391,15 @@ async fn change_administration(
 /// The profiles and statistics of an answer: the profiles with the strict
 /// rules of the profile file, the statistics leniently.
 fn read_data(profiles: &Profiles) -> Result<ProfileData, String> {
+    let document = read_document(&profiles.document)?;
+    let central = profiles
+        .central
+        .iter()
+        .map(|id| id.parse().map_err(|_| format!("'{id}' is not an ID")))
+        .collect::<Result<_, _>>()?;
     Ok(ProfileData {
-        document: read_document(&profiles.document)?,
+        central: items_below(&document, &central),
+        document,
         statistics: Statistics::from_value(&Value::Object(profiles.statistics.clone())),
     })
 }

@@ -516,6 +516,11 @@ fn prune(options: &LogOptions) {
     }
 }
 
+/// A time as written in the log, `yyyy-MM-ddTHH:mm:ss.fffZ`.
+pub fn format_time(time: SystemTime) -> String {
+    timestamp::format_millis(time)
+}
+
 /// Reads a time as written in the log, `yyyy-MM-ddTHH:mm:ss.fffZ`, also
 /// without or with up to nine digits of fractions.
 pub fn parse_time(text: &str) -> Option<SystemTime> {

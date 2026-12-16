@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 - Timestamps in UTC. The store ignores other files in `backup\` and does not delete them.
 - The folder comes from `netmorph_platform::data_dir()`: on Windows the known folder `ProgramData` via `SHGetKnownFolderPath`, not the environment variable, which the caller can change; otherwise "not supported". `ProfileStore` receives it as a parameter.
+- `central.json`: copy of the [central profiles](#central-profiles), same format.
 - In the same folder, not part of the profile format: `statistics.json` ([user-interface.md](user-interface.md)), `settings.json` ([automation.md](automation.md)).
 
 ### Saving
@@ -41,7 +42,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 ### Encryption
 
-Optional, off initially, for the whole computer: the service encrypts `profiles.json` and the backups it made (rotating and before migrations). Switch "Encrypt profiles" under "Settings", "Profiles", or `netmorph encryption on|off`.
+Optional, off initially, for the whole computer: the service encrypts `profiles.json`, the backups it made (rotating and before migrations) and the copy of the central profiles. Switch "Encrypt profiles" under "Settings", "Profiles", or `netmorph encryption on|off`.
 
 - On Windows DPAPI (`CryptProtectData` without `CRYPTPROTECT_LOCAL_MACHINE`) in `netmorph_platform::data_protection`, with the key of the service account LocalSystem. Other users and other computers cannot decrypt the files. `ProfileStore` gets the encryption as a `Cipher` (`netmorph-core::cipher`).
 - Encrypted file: the line `netmorph encrypted profiles 1`, then the DPAPI data of the content described below. The schema version counts for the content, not for the encryption.
@@ -240,6 +241,29 @@ The content goes into a group or the top level: groups after the existing groups
 - Afterwards the added and replaced profiles are selected, the status line reports for example "Imported: 2 profiles added, 1 replaced, 1 skipped". If everything is skipped, no request goes to the service.
 - Logic in `netmorph-ui` (`ImportDialog` in `import.rs`, `MainWindowState`), precomputation with `exchange::merge` on the client's copy.
 
+## Central profiles
+
+An administrator provides groups and profiles for many computers in one file, an [export](#export-file). The policy `CentralProfiles` names it ([deployment.md](deployment.md#policies)); there is no other place to set it, so that no user points the service to a file.
+
+- The tree shows the central items behind those of the computer (`CentralProfiles::append_to`). Activation, conditions, counters, export and the command line treat them like any other. A name can thus exist twice; the command line then needs the ID.
+- **Read-only:** a change runs on the whole tree. `CentralProfiles::remove_from` then takes the central part out again and refuses with `readOnly` if it is not as it was. This covers every operation; `profiles.json` never contains central items.
+- **IDs:** the service derives them from the IDs in the file, always the same, so a shortcut with an ID works on every computer. They differ from the IDs in the file, because the computer the file was exported on has profiles with those.
+- `getProfiles` lists the IDs of the central items of the top level under `central`. `getServiceInfo` reports under `central` the file (`path`), the number of profiles, `lastRead` and `problem`.
+
+`central::run` in the service:
+
+| When | What |
+|---|---|
+| Start of the service | Loads the copy `central.json`, so that the profiles are there without the share, for example for the [activation before sign-in](automation.md#activation-before-sign-in) |
+| Every minute | Reads the policy. Another path, or a reading that failed before: reads the file |
+| Every 15 minutes | Reads the file |
+| Content changed | Takes it over and writes the copy |
+| File not reachable or invalid, path not absolute | The profiles read last stay; a warning in the log, once per problem |
+| Policy removed | Removes profiles and copy |
+
+- The file is read like an import: strict, older schema versions migrated, at most 16 MiB. It is read on a thread of its own, so that a share that does not answer holds up neither requests nor the stop of the service.
+- Log category `central`.
+
 ## Modules
 
 | Module in `netmorph-core` | Task |
@@ -249,6 +273,8 @@ The content goes into a group or the top level: groups after the existing groups
 | `setting` | `Setting`, `SettingKind` with details and validation per type (`SettingIssue`), `apply_changes` |
 | `format` | Reading and writing JSON, `SCHEMA_VERSION`, migrations |
 | `store` | `ProfileStore`: load, save immediately and atomically, backups; `StoreOptions` |
+| `central` | `CentralProfiles`: IDs, joining with the own profiles, check that nothing central changed |
+| `deployment` | Settings file of the [deployment](deployment.md#settings-file) |
 | `cipher` | `Cipher` for the [encryption](#encryption), header of an encrypted file |
 | `exchange` | Export and import: file without secrets, selection, conflicts, merging |
 | `clipboard` | Profiles and settings as text, read with the rules of the profile file |
@@ -285,12 +311,15 @@ Migration steps that have been shipped are not changed any more. Two open pull r
 - After a downgrade, the older version does not load the profiles; the backup made before the migration holds the old state.
 - No restore from a backup within netmorph.
 - No encrypted export.
+- One central file per computer, the same for all its users; changes arrive after up to 15 minutes.
 - On another computer, an exported adapter assignment takes effect via MAC address and name or not at all; the subprofile then reports the missing adapter.
 
 ## Not chosen
 
 | Approach | Reason |
 |---|---|
+| Central profiles from a web address | Needs certificates, sign-in and proxy of the computer in the service; a share or a copied file does without |
+| Copying central profiles into `profiles.json` | Own and central profiles could not be told apart after a change of the file |
 | `CRYPTPROTECT_LOCAL_MACHINE` for the encryption | Every user of the computer could decrypt a copy of the file |
 | Encryption with a password | The service needs the profiles before anybody has signed in |
 | Switch for the encryption in `settings.json` | The file is read leniently; a damaged one would switch the encryption off at the next save |

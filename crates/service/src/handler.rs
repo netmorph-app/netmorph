@@ -10,8 +10,8 @@
 //! already refuses unknown operations.
 
 use std::io;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use netmorph_core::activation::{
@@ -19,24 +19,26 @@ use netmorph_core::activation::{
     StepExecutor, StepOutcome, StepResult, StepStatus,
 };
 use netmorph_core::administration::{self, Protection};
+use netmorph_core::central::CentralProfiles;
 use netmorph_core::cipher::Cipher;
 use netmorph_core::computer_settings::{self, ComputerSettings};
+use netmorph_core::deployment::DeploymentSettings;
 use netmorph_core::exchange::{self, Decision, MergeError};
 use netmorph_core::format::Format;
 use netmorph_core::log::{self, Level, LogEntry, LogOptions, Logger};
 use netmorph_core::profile::{ItemId, Profile, ProfileDocument, ProfileGroup};
 use netmorph_core::setting::Context;
 use netmorph_core::statistics::{self, Statistics};
-use netmorph_core::store::{ProfileStore, StoreOptions};
+use netmorph_core::store::{ProfileStore, StoreError, StoreOptions};
 use netmorph_core::tree::TreeError;
 use netmorph_platform::data_protection::AccountCipher;
 use netmorph_protocol::connection::{CallbackError, Handler, Peer};
 use netmorph_protocol::message::{
     self as msg, ActivateProfile, ActivationReport, AddProfiles, CallbackResponse, Caller,
-    ConflictDecision, DeleteItems, Event, Fault, FaultCode, ImportItems, LogLevel, LogPage,
-    LogQuery, MoveItems, Outcome, ProfileEncryption, Profiles, Request, Response, SaveGroup,
-    SaveProfile, ServiceInfo, ServiceRequest, StepContext, StepInfo, StepReport, StoreState,
-    UserStep,
+    CentralState, ConflictDecision, DeleteItems, DeployedProfiles, Deployment, DeploymentResult,
+    Event, Fault, FaultCode, ImportItems, LogLevel, LogPage, LogQuery, MoveItems, Outcome,
+    ProfileEncryption, Profiles, Request, Response, SaveGroup, SaveProfile, ServiceInfo,
+    ServiceRequest, StepContext, StepInfo, StepReport, StoreState, UserStep,
 };
 
 use crate::administration::Administration;
@@ -51,6 +53,9 @@ const ACTIVATION: &str = "activation";
 /// Category of the log entries of the profile store.
 const STORE: &str = "store";
 
+/// Category of the log entries of the central profiles.
+const CENTRAL: &str = "central";
+
 /// Category of the log entries of the settings of the computer.
 const SETTINGS: &str = "settings";
 
@@ -58,6 +63,8 @@ const SETTINGS: &str = "settings";
 #[derive(Debug)]
 pub struct Shared<H = SystemSettings> {
     store: Store,
+    /// The central profiles. Locked after the store, never before it.
+    central: Mutex<Central>,
     /// Use of the profiles, kept next to the profile file; `None` without
     /// data folder.
     statistics: Option<Mutex<StatisticsFile>>,
@@ -84,6 +91,18 @@ struct StatisticsFile {
 struct SettingsFile {
     path: Option<PathBuf>,
     settings: ComputerSettings,
+}
+
+/// The central profiles and where they come from.
+#[derive(Debug, Default)]
+struct Central {
+    /// File named by the policy, `None` until the policy has been read.
+    path: Option<PathBuf>,
+    profiles: CentralProfiles,
+    /// Last successful reading since the start of the service.
+    last_read: Option<SystemTime>,
+    /// Why the last reading failed.
+    problem: Option<String>,
 }
 
 /// Who asked for an activation.
@@ -167,6 +186,7 @@ impl<H> Shared<H> {
                 .map(|dir| dir.join(administration::FILE_NAME)),
             &logger,
         );
+        let mut central = Central::default();
         let store = match data_dir {
             Err(error) => Store::Unavailable(error.to_string()),
             Ok(dir) => {
@@ -176,7 +196,10 @@ impl<H> Shared<H> {
                 }
                 let mut store = ProfileStore::new(StoreOptions::new(dir)).with_cipher(cipher);
                 match store.load() {
-                    Ok(_) => Store::Loaded(Mutex::new(store)),
+                    Ok(_) => {
+                        central.profiles = central_copy(&store, &logger);
+                        Store::Loaded(Mutex::new(store))
+                    }
                     Err(error) => {
                         logger.error(STORE, format!("cannot read the profiles: {error}"));
                         Store::Unreadable(error.to_string())
@@ -186,6 +209,7 @@ impl<H> Shared<H> {
         };
         Self {
             store,
+            central: Mutex::new(central),
             statistics,
             settings,
             administration,
@@ -228,6 +252,14 @@ impl<H> Shared<H> {
         wanted: msg::ComputerSettings,
     ) -> Result<msg::ComputerSettings, Fault> {
         self.administration.check(caller, Protection::Settings)?;
+        self.set_automation_before_sign_in(caller, wanted.automation_before_sign_in)
+    }
+
+    fn set_automation_before_sign_in(
+        &self,
+        caller: &Caller,
+        enabled: bool,
+    ) -> Result<msg::ComputerSettings, Fault> {
         let mut file = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(path) = file.path.clone() else {
             return Err(Fault::new(
@@ -236,7 +268,7 @@ impl<H> Shared<H> {
             ));
         };
         let mut settings = file.settings.clone();
-        settings.automation_before_sign_in = wanted.automation_before_sign_in;
+        settings.automation_before_sign_in = enabled;
         if settings != file.settings {
             settings.save(&path).map_err(|error| {
                 Fault::new(
@@ -280,16 +312,17 @@ impl<H> Shared<H> {
         wanted: ProfileEncryption,
     ) -> Result<ProfileEncryption, Fault> {
         self.administration.check(caller, Protection::Settings)?;
-        let action = if wanted.enabled {
-            "encrypted"
-        } else {
-            "decrypted"
-        };
+        self.set_profile_encryption(caller, wanted.enabled)?;
+        Ok(wanted)
+    }
+
+    fn set_profile_encryption(&self, caller: &Caller, enabled: bool) -> Result<(), Fault> {
+        let action = if enabled { "encrypted" } else { "decrypted" };
         self.with_store(|store| {
-            if store.is_encrypted() == wanted.enabled {
-                return Ok(wanted);
+            if store.is_encrypted() == enabled {
+                return Ok(());
             }
-            let skipped = store.set_encrypted(wanted.enabled).map_err(|error| {
+            let skipped = store.set_encrypted(enabled).map_err(|error| {
                 self.logger.error(
                     STORE,
                     format!("the profile file cannot be {action}: {error}"),
@@ -316,20 +349,250 @@ impl<H> Shared<H> {
                     ),
                 );
             }
-            Ok(wanted)
+            Ok(())
         })
     }
 
-    /// A copy of the profiles, `None` if they are not loaded.
+    fn central(&self) -> MutexGuard<'_, Central> {
+        self.central.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A copy of the profiles with the central ones, `None` if they are not
+    /// loaded.
     pub fn document(&self) -> Option<ProfileDocument> {
         match &self.store {
             Store::Loaded(store) => store
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .document()
-                .cloned(),
+                .map(|document| self.central().profiles.append_to(document)),
             Store::Unreadable(_) | Store::Unavailable(_) => None,
         }
+    }
+
+    /// State of the central profiles, `None` if there are none and no file
+    /// is named.
+    fn central_state(&self) -> Option<CentralState> {
+        let central = self.central();
+        if central.path.is_none() && central.problem.is_none() && central.profiles.is_empty() {
+            return None;
+        }
+        Some(CentralState {
+            path: central.path.as_ref().map(|path| path.display().to_string()),
+            profiles: count(central.profiles.document()),
+            last_read: central.last_read.map(log::format_time),
+            problem: central.problem.clone(),
+        })
+    }
+
+    /// Takes over the content of the file with the central profiles, or why
+    /// it cannot be read. The profiles read before stay until another
+    /// content is valid. Returns whether the content was taken over.
+    pub fn set_central(&self, path: &Path, content: Result<ProfileDocument, String>) -> bool {
+        let result = content
+            .and_then(|document| {
+                CentralProfiles::from_file(document).map_err(|error| error.to_string())
+            })
+            .and_then(|profiles| {
+                self.with_store(|store| {
+                    let local = store.document().ok_or_else(not_loaded)?;
+                    let document = profiles.append_to(local);
+                    document.validate().map_err(|error| {
+                        Fault::new(FaultCode::InvalidArguments, error.to_string())
+                    })?;
+                    let mut central = self.central();
+                    let changed = central.profiles != profiles;
+                    if changed && let Err(error) = store.write_central(Some(profiles.document())) {
+                        self.logger.warning(
+                            CENTRAL,
+                            format!("cannot keep a copy of the central profiles: {error}"),
+                        );
+                    }
+                    central.profiles = profiles;
+                    Ok(changed)
+                })
+                .map_err(|fault| fault.message)
+            });
+        let mut central = self.central();
+        let new_path = central.path.as_deref() != Some(path);
+        central.path = Some(path.to_owned());
+        let entry = |level, text: String| {
+            LogEntry::new(level, CENTRAL, text).field("path", path.display().to_string())
+        };
+        match result {
+            Ok(changed) => {
+                central.last_read = Some(SystemTime::now());
+                if central.problem.take().is_some() || changed || new_path {
+                    let profiles = count(central.profiles.document());
+                    self.logger.log(
+                        entry(
+                            Level::Info,
+                            format!(
+                                "Central profiles read, {}",
+                                if changed { "changed" } else { "unchanged" }
+                            ),
+                        )
+                        .field("profiles", profiles),
+                    );
+                }
+                true
+            }
+            Err(problem) => {
+                if new_path || central.problem.as_ref() != Some(&problem) {
+                    self.logger.log(entry(
+                        Level::Warning,
+                        format!(
+                            "Central profiles cannot be read, {}: {problem}",
+                            if central.profiles.is_empty() {
+                                "there are none"
+                            } else {
+                                "those read before stay"
+                            }
+                        ),
+                    ));
+                }
+                central.problem = Some(problem);
+                false
+            }
+        }
+    }
+
+    /// Removes the central profiles, because no file is named any more.
+    pub fn remove_central(&self) {
+        // Without the store there is neither a copy nor a profile.
+        let removed = self.with_store(|store| {
+            store
+                .write_central(None)
+                .map_err(|error| Fault::new(FaultCode::Unavailable, error.to_string()))
+        });
+        let before = std::mem::take(&mut *self.central());
+        if before.path.is_none() && before.profiles.is_empty() {
+            return;
+        }
+        self.logger.info(CENTRAL, "Central profiles removed");
+        if let Err(fault) = removed {
+            self.logger.warning(
+                CENTRAL,
+                format!(
+                    "cannot remove the copy of the central profiles: {}",
+                    fault.message
+                ),
+            );
+        }
+    }
+
+    /// Logs that the policy with the file of the central profiles cannot be
+    /// read. Everything stays as it is.
+    pub fn central_policy_failed(&self, error: &io::Error) {
+        let problem = format!("the policy cannot be read: {error}");
+        let mut central = self.central();
+        if central.problem.as_ref() != Some(&problem) {
+            self.logger.warning(CENTRAL, problem.as_str());
+            central.problem = Some(problem);
+        }
+    }
+
+    /// The settings of the service for other computers.
+    fn deployment_settings(&self, caller: &Caller) -> Result<msg::DeploymentSettings, Fault> {
+        elevated(caller)?;
+        let mut settings = DeploymentSettings::default();
+        settings.automation_before_sign_in =
+            Some(self.computer_settings().automation_before_sign_in);
+        settings.encrypt_profiles = Some(self.profile_encryption()?.enabled);
+        settings.administration = self.administration.file()?;
+        self.logger.log(
+            LogEntry::new(Level::Info, SETTINGS, "Settings exported for deployment")
+                .field("caller", caller.account.as_str()),
+        );
+        Ok(msg::DeploymentSettings {
+            settings: settings.to_map(),
+        })
+    }
+
+    /// Takes over profiles and settings prepared for many computers. All
+    /// content is checked before anything is changed.
+    fn deploy(&self, caller: &Caller, deployment: Deployment) -> Result<DeploymentResult, Fault> {
+        elevated(caller)?;
+        let invalid = |error: String| Fault::new(FaultCode::InvalidArguments, error);
+        let profiles = deployment
+            .profiles
+            .map(|content| {
+                let bytes = serde_json::to_vec(&content).map_err(|error| error.to_string())?;
+                let document = Format::CURRENT
+                    .from_json(&bytes)
+                    .map_err(|error| format!("the profiles are invalid: {error}"))?
+                    .document;
+                Ok(document)
+            })
+            .transpose()
+            .map_err(invalid)?;
+        let settings = deployment
+            .settings
+            .map(DeploymentSettings::from_map)
+            .transpose()
+            .map_err(invalid)?
+            .unwrap_or_default();
+        if let Some(file) = &settings.administration {
+            crate::administration::check_hash(&file.password_hash).map_err(invalid)?;
+        }
+        let profiles = profiles
+            .map(|document| self.deploy_profiles(caller, document))
+            .transpose()?;
+        if let Some(file) = settings.administration {
+            self.administration
+                .deploy(&self.logger, caller, file, self.document().as_ref())?;
+        }
+        if let Some(enabled) = settings.automation_before_sign_in {
+            self.set_automation_before_sign_in(caller, enabled)?;
+        }
+        if let Some(enabled) = settings.encrypt_profiles {
+            self.set_profile_encryption(caller, enabled)?;
+        }
+        Ok(DeploymentResult { profiles })
+    }
+
+    /// Takes over the profiles with their IDs, unless the computer has
+    /// groups or profiles of its own: what was changed here since an earlier
+    /// deployment stays.
+    fn deploy_profiles(
+        &self,
+        caller: &Caller,
+        document: ProfileDocument,
+    ) -> Result<DeployedProfiles, Fault> {
+        let (message, result) = self.with_store(|store| {
+            let local = store.document().ok_or_else(not_loaded)?;
+            if !local.groups.is_empty() || !local.profiles.is_empty() {
+                return Ok((
+                    "Deployed profiles left out: the computer has profiles of its own".to_owned(),
+                    DeployedProfiles::Kept,
+                ));
+            }
+            self.central()
+                .profiles
+                .append_to(&document)
+                .validate()
+                .map_err(|error| Fault::new(FaultCode::InvalidArguments, error.to_string()))?;
+            let ids: Vec<ItemId> = document.all_profiles().iter().map(|p| p.id).collect();
+            let added = count(&document);
+            store
+                .update(|stored| *stored = document)
+                .map_err(not_saved)?;
+            let now = SystemTime::now();
+            self.update_statistics(|statistics| {
+                for id in &ids {
+                    statistics.record_change(*id, now);
+                }
+                !ids.is_empty()
+            });
+            Ok((
+                format!("{added} deployed profiles added"),
+                DeployedProfiles::Added(added),
+            ))
+        })?;
+        self.logger.log(
+            LogEntry::new(Level::Info, STORE, message).field("caller", caller.account.as_str()),
+        );
+        Ok(result)
     }
 
     /// Whether an activation runs, whoever started it.
@@ -342,11 +605,9 @@ impl<H> Shared<H> {
         match &self.store {
             Store::Loaded(store) => {
                 let store = store.lock().unwrap_or_else(PoisonError::into_inner);
-                let profiles = store
-                    .document()
-                    .map_or(0, |document| document.all_profiles().len());
+                let own = store.document().map_or(0, count);
                 StoreState::Loaded {
-                    profiles: u32::try_from(profiles).unwrap_or(u32::MAX),
+                    profiles: own.saturating_add(count(self.central().profiles.document())),
                 }
             }
             Store::Unreadable(reason) => StoreState::Unreadable {
@@ -380,19 +641,23 @@ impl<H> Shared<H> {
     /// settings when the profiles change.
     fn find_profile(&self, id: ItemId) -> Result<Profile, Fault> {
         self.with_store(|store| {
-            store
+            let own = store
                 .document()
                 .and_then(|document| document.find_profile(id))
-                .cloned()
-                .ok_or_else(|| not_found(id))
+                .cloned();
+            own.or_else(|| {
+                let central = self.central();
+                central.profiles.document().find_profile(id).cloned()
+            })
+            .ok_or_else(|| not_found(id))
         })
     }
 
-    /// The profile file content with the statistics.
+    /// The own and the central profiles with the statistics.
     fn profiles(&self) -> Result<Profiles, Fault> {
         let profiles = self.with_store(|store| {
             let document = store.document().ok_or_else(not_loaded)?;
-            to_profiles(document)
+            to_profiles(document, &self.central().profiles)
         })?;
         Ok(self.with_statistics(profiles))
     }
@@ -427,39 +692,40 @@ impl<H> Shared<H> {
 
     /// Changes the profiles and saves them. `change` returns the text of the
     /// log entry and the profiles it saved or added, or a fault that leaves
-    /// everything unchanged.
+    /// everything unchanged. It works on the own and the central profiles; a
+    /// change of a central one is refused.
     fn change_profiles(
         &self,
         caller: &Caller,
         change: impl FnOnce(&mut ProfileDocument) -> Result<Change, Fault>,
     ) -> Result<Profiles, Fault> {
         let result = self.with_store(|store| {
-            let mut document = store.document().cloned().ok_or_else(not_loaded)?;
-            let change = change(&mut document)?;
-            document
-                .validate()
+            let before = store.document().ok_or_else(not_loaded)?;
+            let central = self.central();
+            let mut all = central.profiles.append_to(before);
+            let change = change(&mut all)?;
+            all.validate()
                 .map_err(|error| Fault::new(FaultCode::InvalidArguments, format!("{error}")))?;
-            // Compares the result, so it covers every operation.
-            self.administration.check_change(
-                caller,
-                store.document().ok_or_else(not_loaded)?,
-                &document,
-            )?;
-            store.update(|stored| *stored = document).map_err(|error| {
-                Fault::new(
-                    FaultCode::Unavailable,
-                    format!("the profiles cannot be saved: {error}"),
-                )
-            })?;
+            // Both compare the result, so they cover every operation.
+            let document = central
+                .profiles
+                .remove_from(all)
+                .map_err(|error| Fault::new(FaultCode::ReadOnly, error.to_string()))?;
+            self.administration
+                .check_change(caller, before, &document)?;
+            store
+                .update(|stored| *stored = document)
+                .map_err(not_saved)?;
             let document = store.document().ok_or_else(not_loaded)?;
+            let all = central.profiles.append_to(document);
             let now = SystemTime::now();
             self.update_statistics(|statistics| {
                 for id in &change.changed {
                     statistics.record_change(*id, now);
                 }
-                statistics.retain_profiles_of(document) || !change.changed.is_empty()
+                statistics.retain_profiles_of(&all) || !change.changed.is_empty()
             });
-            Ok((change.message, to_profiles(document)?))
+            Ok((change.message, to_profiles(document, &central.profiles)?))
         });
         match result {
             Ok((message, profiles)) => {
@@ -629,15 +895,54 @@ fn not_loaded() -> Fault {
     Fault::new(FaultCode::Unavailable, "the profiles are not loaded")
 }
 
-/// The document as the profile file has it, led by `schemaVersion`.
-fn to_profiles(document: &ProfileDocument) -> Result<Profiles, Fault> {
+fn not_saved(error: StoreError) -> Fault {
+    Fault::new(
+        FaultCode::Unavailable,
+        format!("the profiles cannot be saved: {error}"),
+    )
+}
+
+/// Refuses a caller without administrator rights.
+fn elevated(caller: &Caller) -> Result<(), Fault> {
+    if caller.elevated {
+        Ok(())
+    } else {
+        Err(Fault::new(
+            FaultCode::ElevationRequired,
+            "this needs administrator rights, run it elevated",
+        ))
+    }
+}
+
+/// Number of profiles, those in groups included.
+fn count(document: &ProfileDocument) -> u32 {
+    u32::try_from(document.all_profiles().len()).unwrap_or(u32::MAX)
+}
+
+/// The copy of the central profiles from an earlier reading. Without a
+/// readable one there are none until the file is read.
+fn central_copy(store: &ProfileStore, logger: &Logger) -> CentralProfiles {
+    let copy = store.read_central().unwrap_or_else(|error| {
+        logger.warning(
+            CENTRAL,
+            format!("cannot read the copy of the central profiles: {error}"),
+        );
+        None
+    });
+    copy.map(CentralProfiles::from_copy).unwrap_or_default()
+}
+
+/// The own and the central profiles as the profile file has them, led by
+/// `schemaVersion`.
+fn to_profiles(document: &ProfileDocument, central: &CentralProfiles) -> Result<Profiles, Fault> {
     let text = Format::CURRENT
-        .to_json(document)
+        .to_json(&central.append_to(document))
         .map_err(|error| Fault::new(FaultCode::Internal, error.to_string()))?;
     let document = serde_json::from_str(&text)
         .map_err(|error| Fault::new(FaultCode::Internal, error.to_string()))?;
     Ok(Profiles {
         document,
+        central: central.roots().iter().map(ToString::to_string).collect(),
         statistics: serde_json::Map::new(),
     })
 }
@@ -723,6 +1028,7 @@ where
                 protocol_version: netmorph_protocol::PROTOCOL_VERSION,
                 caller: self.caller.clone(),
                 store: self.shared.store_state(),
+                central: self.shared.central_state(),
             })),
             Request::ActivateProfile(args) => match self.activate(args, &peer).await {
                 Ok(report) => Outcome::Ok(Response::ActivateProfile(report)),
@@ -792,6 +1098,23 @@ where
                     self.shared.document().as_ref(),
                 ),
                 Response::SaveAdministrationRules,
+            ),
+            Request::GetDeploymentSettings => outcome(
+                self.shared.deployment_settings(&self.caller),
+                Response::GetDeploymentSettings,
+            ),
+            Request::ApplyDeployment(args) => outcome(
+                self.shared.deploy(&self.caller, args).inspect_err(|fault| {
+                    self.shared.logger.log(
+                        LogEntry::new(
+                            Level::Warning,
+                            SETTINGS,
+                            format!("Deployment refused: {}", fault.message),
+                        )
+                        .field("caller", self.caller.account.as_str()),
+                    );
+                }),
+                Response::ApplyDeployment,
             ),
         }
     }
@@ -2550,5 +2873,294 @@ mod tests {
         );
         assert_eq!(report.status, msg::StepStatus::Canceled);
         assert!(report.steps[1].duration_ms < Duration::from_secs(1).as_millis() as u64);
+    }
+
+    /// Like [`handler_for`] with a caller who runs elevated.
+    fn elevated_handler(dir: &tempfile::TempDir) -> ConnectionHandler<FakeSystem> {
+        let mut handler = handler_for(dir);
+        handler.caller.elevated = true;
+        handler
+    }
+
+    /// Central file with the group "Plant" holding "Line 1", and "DHCP".
+    fn central_file() -> ProfileDocument {
+        let mut plant = ProfileGroup::new("Plant");
+        plant.profiles.push(Profile::new("Line 1"));
+        ProfileDocument {
+            groups: vec![plant],
+            profiles: vec![Profile::new("DHCP")],
+        }
+    }
+
+    fn messages(handler: &ConnectionHandler<FakeSystem>, category: &str) -> Vec<String> {
+        let Outcome::Ok(Response::GetLog(page)) = read_log(handler, LogQuery::default()) else {
+            panic!("no log");
+        };
+        page.entries
+            .into_iter()
+            .filter(|entry| entry.category == category)
+            .map(|entry| entry.message)
+            .collect()
+    }
+
+    fn central_of(handler: &ConnectionHandler<FakeSystem>) -> Option<CentralState> {
+        let Outcome::Ok(Response::GetServiceInfo(info)) = request(handler, Request::GetServiceInfo)
+        else {
+            panic!("no service info");
+        };
+        info.central
+    }
+
+    #[test]
+    fn central_profiles_follow_the_own_ones_and_are_read_only() {
+        let (dir, id) = folder_with(vec![service_setting(4)]);
+        let handler = handler_for(&dir);
+        assert_eq!(central_of(&handler), None);
+        let path = Path::new("central.json");
+        assert!(handler.shared.set_central(path, Ok(central_file())));
+
+        let state = central_of(&handler).unwrap();
+        assert_eq!((state.profiles, state.problem), (2, None));
+        assert_eq!(state.path.as_deref(), Some("central.json"));
+        assert!(log::parse_time(&state.last_read.unwrap()).is_some());
+        assert_eq!(
+            handler.shared.store_state(),
+            StoreState::Loaded { profiles: 3 }
+        );
+
+        let Outcome::Ok(Response::GetProfiles(profiles)) = request(&handler, Request::GetProfiles)
+        else {
+            panic!("no profiles");
+        };
+        let document = document_of(Outcome::Ok(Response::GetProfiles(profiles.clone())));
+        let names: Vec<&str> = document.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Machine 1", "DHCP"]);
+        let (plant, dhcp) = (&document.groups[0], &document.profiles[1]);
+        assert_eq!(
+            profiles.central,
+            [plant.id.to_string(), dhcp.id.to_string()]
+        );
+
+        // They are activated and counted like any other.
+        report_of(activate(&handler, &plant.profiles[0].id.to_string()));
+        let statistics = statistics_of(request(&handler, Request::GetProfiles));
+        assert_eq!(statistics.get(plant.profiles[0].id).unwrap().activations, 1);
+
+        let mut renamed = dhcp.clone();
+        renamed.name = "DHCP 2".to_owned();
+        let add = AddProfiles {
+            profiles: vec![to_map(&Profile::new("New"))],
+            group_id: Some(plant.id.to_string()),
+        };
+        for outcome in [
+            save(&handler, &renamed),
+            request(&handler, delete(&[id, plant.id])),
+            request(&handler, Request::AddProfiles(add)),
+        ] {
+            assert_eq!(fault_of(outcome), FaultCode::ReadOnly);
+        }
+
+        // An own profile changes, and the file holds only the own ones.
+        let document = document_of(request(&handler, delete(&[id])));
+        assert_eq!(document.all_profiles().len(), 2);
+        let statistics = statistics_of(request(&handler, Request::GetProfiles));
+        assert!(statistics.get(plant.profiles[0].id).is_some());
+        let file = std::fs::read(dir.path().join(netmorph_core::store::FILE_NAME)).unwrap();
+        let stored = Format::CURRENT.from_json(&file).unwrap().document;
+        assert_eq!(stored, ProfileDocument::default());
+
+        handler.shared.remove_central();
+        assert_eq!(central_of(&handler), None);
+        let document = document_of(request(&handler, Request::GetProfiles));
+        assert_eq!(document, ProfileDocument::default());
+    }
+
+    #[test]
+    fn a_problem_with_the_central_file_is_reported_once() {
+        let (dir, _) = folder_with(Vec::new());
+        let handler = handler_for(&dir);
+        let path = Path::new("central.json");
+        let file = central_file();
+        let shared = &handler.shared;
+        let failed = || Err("not reachable".to_owned());
+        assert!(!shared.set_central(path, failed()));
+        assert!(!shared.set_central(path, failed()));
+        assert!(shared.set_central(path, Ok(file.clone())));
+        assert!(shared.set_central(path, Ok(file.clone())));
+        // Two profiles with one ID.
+        let mut twice = file.clone();
+        twice.profiles.push(file.profiles[0].clone());
+        assert!(!shared.set_central(path, Ok(twice)));
+        let state = central_of(&handler).unwrap();
+        assert_eq!(state.profiles, 2);
+        assert!(state.problem.is_some());
+        assert!(shared.set_central(path, Ok(file)));
+        assert_eq!(central_of(&handler).unwrap().problem, None);
+
+        let messages = messages(&handler, CENTRAL);
+        assert_eq!(messages.len(), 4, "{messages:?}");
+        assert_eq!(
+            messages[0],
+            "Central profiles cannot be read, there are none: not reachable"
+        );
+        assert_eq!(messages[1], "Central profiles read, changed");
+        assert!(messages[2].contains("those read before stay"));
+        assert_eq!(messages[3], "Central profiles read, unchanged");
+    }
+
+    fn deployment(
+        profiles: Option<&ProfileDocument>,
+        settings: Option<serde_json::Value>,
+    ) -> Request {
+        let object = |value| match value {
+            serde_json::Value::Object(object) => object,
+            other => panic!("unexpected {other:?}"),
+        };
+        let profiles = profiles.map(|document| {
+            let text = Format::CURRENT.to_json(document).unwrap();
+            object(serde_json::from_str(&text).unwrap())
+        });
+        Request::ApplyDeployment(Deployment {
+            profiles,
+            settings: settings.map(object),
+        })
+    }
+
+    fn deployed(outcome: Outcome) -> Option<DeployedProfiles> {
+        let Outcome::Ok(Response::ApplyDeployment(result)) = outcome else {
+            panic!("unexpected {outcome:?}");
+        };
+        result.profiles
+    }
+
+    #[test]
+    fn deployed_profiles_keep_their_ids_and_do_not_replace_own_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let handler = elevated_handler(&dir);
+        let file = central_file();
+        // The same file provided centrally does not get in the way.
+        assert!(handler.shared.set_central(Path::new("x"), Ok(file.clone())));
+        let outcome = request(&handler, deployment(Some(&file), None));
+        assert_eq!(deployed(outcome), Some(DeployedProfiles::Added(2)));
+        let document = document_of(request(&handler, Request::GetProfiles));
+        assert_eq!(document.groups[0], file.groups[0]);
+        assert_eq!(document.profiles[0], file.profiles[0]);
+
+        let id = file.profiles[0].id;
+        document_of(request(&handler, delete(&[id])));
+        let outcome = request(&handler, deployment(Some(&file), None));
+        assert_eq!(deployed(outcome), Some(DeployedProfiles::Kept));
+        let document = document_of(request(&handler, Request::GetProfiles));
+        assert!(document.find_profile(id).is_none());
+    }
+
+    #[test]
+    fn settings_of_one_computer_are_deployed_to_another() {
+        let first = tempfile::tempdir().unwrap();
+        let source = elevated_handler(&first);
+        let file = central_file();
+        let locked = file.profiles[0].id;
+        request(&source, deployment(Some(&file), None));
+        let password = || msg::AdministratorPassword {
+            password: msg::Password::new("correct horse"),
+        };
+        request(&source, Request::SetAdministratorPassword(password()));
+        let rules = serde_json::json!({
+            "protected": ["editProfiles"],
+            "lockedProfiles": [locked.to_string()],
+        });
+        let serde_json::Value::Object(rules) = rules else {
+            unreachable!()
+        };
+        let saved = request(
+            &source,
+            Request::SaveAdministrationRules(msg::AdministrationRules {
+                rules: rules.clone(),
+            }),
+        );
+        assert!(matches!(saved, Outcome::Ok(_)), "{saved:?}");
+        request(
+            &source,
+            Request::SaveComputerSettings(msg::ComputerSettings {
+                automation_before_sign_in: true,
+            }),
+        );
+        let Outcome::Ok(Response::GetDeploymentSettings(answer)) =
+            request(&source, Request::GetDeploymentSettings)
+        else {
+            panic!("no settings");
+        };
+        let mut settings = answer.settings;
+        settings.insert("encryptProfiles".to_owned(), true.into());
+        let settings = serde_json::Value::Object(settings);
+
+        let second = tempfile::tempdir().unwrap();
+        let target = elevated_handler(&second);
+        let apply = || deployment(Some(&file), Some(settings.clone()));
+        let outcome = request(&target, apply());
+        assert_eq!(deployed(outcome), Some(DeployedProfiles::Added(2)));
+        assert!(target.shared.computer_settings().automation_before_sign_in);
+        assert!(target.shared.profile_encryption().unwrap().enabled);
+        let Outcome::Ok(Response::GetAdministration(view)) =
+            request(&target, Request::GetAdministration)
+        else {
+            panic!("no administration");
+        };
+        assert_eq!(view.state, msg::AdministrationState::Locked);
+        assert_eq!(view.rules["lockedProfiles"], rules["lockedProfiles"]);
+        assert_eq!(
+            fault_of(request(&target, delete(&[locked]))),
+            FaultCode::Protected
+        );
+        let unlocked = request(&target, Request::UnlockAdministration(password()));
+        assert!(matches!(unlocked, Outcome::Ok(_)), "{unlocked:?}");
+
+        // A second time nothing changes, not even the unlocked mode.
+        let outcome = request(&target, apply());
+        assert_eq!(deployed(outcome), Some(DeployedProfiles::Kept));
+        document_of(request(&target, delete(&[locked])));
+    }
+
+    #[test]
+    fn a_deployment_needs_administrator_rights_and_valid_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let handler = handler_for(&dir);
+        let settings = serde_json::json!({"netmorph": "settings"});
+        assert_eq!(
+            fault_of(request(&handler, deployment(None, Some(settings)))),
+            FaultCode::ElevationRequired
+        );
+        assert_eq!(
+            fault_of(request(&handler, Request::GetDeploymentSettings)),
+            FaultCode::ElevationRequired
+        );
+
+        let handler = elevated_handler(&dir);
+        let file = central_file();
+        let mut invalid = deployment(Some(&file), None);
+        if let Request::ApplyDeployment(Deployment {
+            profiles: Some(profiles),
+            ..
+        }) = &mut invalid
+        {
+            profiles.insert("printers".to_owned(), serde_json::json!([]));
+        }
+        for content in [
+            invalid,
+            deployment(Some(&file), Some(serde_json::json!({"netmorph": "export"}))),
+            deployment(
+                Some(&file),
+                Some(serde_json::json!({
+                    "netmorph": "settings",
+                    "administration": {"passwordHash": "secret"},
+                })),
+            ),
+        ] {
+            let fault = fault_of(request(&handler, content));
+            assert_eq!(fault, FaultCode::InvalidArguments);
+        }
+        // Nothing of it was taken over.
+        let document = document_of(request(&handler, Request::GetProfiles));
+        assert_eq!(document, ProfileDocument::default());
     }
 }

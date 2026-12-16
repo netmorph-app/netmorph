@@ -29,6 +29,16 @@ impl MainView {
             .find_group(group)
             .map(|group| group.name.clone())
             .unwrap_or_default();
+        let rows = self.state.group_overview(group);
+        if self.state.profiles().is_central(group) {
+            let note = div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child("Provided centrally, read-only")
+                .into_any_element();
+            let empty = "The group has no profiles.";
+            return self.render_overview(name, Some(note), rows, empty, cx);
+        }
         let rename = Button::new("rename-group")
             .ghost()
             .label("Rename")
@@ -38,7 +48,6 @@ impl MainView {
                 this.flush(cx);
             }))
             .into_any_element();
-        let rows = self.state.group_overview(group);
         let empty = "The group has no profiles. Drag profiles here or add one with \"+ Profile\".";
         self.render_overview(name, Some(rename), rows, empty, cx)
     }

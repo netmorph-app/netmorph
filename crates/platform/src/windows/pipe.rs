@@ -386,6 +386,7 @@ mod tests {
                     protocol_version: netmorph_protocol::PROTOCOL_VERSION,
                     caller: self.0.clone(),
                     store: StoreState::Loaded { profiles: 0 },
+                    central: None,
                 })),
                 _ => Outcome::Error(Fault::new(FaultCode::Internal, "not in this test")),
             }

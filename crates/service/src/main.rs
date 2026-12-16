@@ -19,6 +19,8 @@ mod administration;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod automation;
 #[cfg_attr(not(windows), allow(dead_code))]
+mod central;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod handler;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod prelogon;

@@ -27,9 +27,10 @@ use crate::handshake::{ClientHello, HANDSHAKE_TIMEOUT, HandshakeStatus, ServiceH
 use crate::message::{
     self, ActivateProfile, ActivationReport, AddProfiles, Administration, AdministrationRules,
     AdministratorPassword, CallbackOutcome, CallbackResponse, ClientMessage, ComputerSettings,
-    DeleteItems, Event, Fault, FaultCode, ImportItems, LogEntry, LogQuery, MoveItems, Outcome,
-    Password, ProfileEncryption, Profiles, Request, RequestId, Response, SaveGroup, SaveProfile,
-    ServiceInfo, ServiceMessage, ServiceRequest, StepStatus, UserStep, UserStepResult,
+    DeleteItems, Deployment, DeploymentResult, Event, Fault, FaultCode, ImportItems, LogEntry,
+    LogQuery, MoveItems, Outcome, Password, ProfileEncryption, Profiles, Request, RequestId,
+    Response, SaveGroup, SaveProfile, ServiceInfo, ServiceMessage, ServiceRequest, StepStatus,
+    UserStep, UserStepResult,
 };
 
 /// Client end of a connection to the service.
@@ -361,6 +362,26 @@ where
         let request = Request::SaveAdministrationRules(AdministrationRules { rules });
         match self.call(request).await? {
             Response::SaveAdministrationRules(administration) => Ok(administration),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::GetDeploymentSettings`] and returns the properties
+    /// of the settings file.
+    pub async fn deployment_settings(&mut self) -> Result<Map<String, Value>, CallError> {
+        match self.call(Request::GetDeploymentSettings).await? {
+            Response::GetDeploymentSettings(answer) => Ok(answer.settings),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Calls [`Request::ApplyDeployment`].
+    pub async fn apply_deployment(
+        &mut self,
+        deployment: Deployment,
+    ) -> Result<DeploymentResult, CallError> {
+        match self.call(Request::ApplyDeployment(deployment)).await? {
+            Response::ApplyDeployment(result) => Ok(result),
             other => Err(unexpected(&other)),
         }
     }
@@ -806,6 +827,7 @@ mod tests {
                     protocol_version: crate::PROTOCOL_VERSION,
                     caller: self.0.clone(),
                     store: StoreState::Loaded { profiles: 0 },
+                    central: None,
                 })),
                 _ => Outcome::Error(Fault::new(FaultCode::Internal, "not in this test")),
             }

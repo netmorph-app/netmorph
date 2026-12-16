@@ -119,6 +119,7 @@ New-Item -ItemType Directory -Force $staging | Out-Null
 foreach ($program in $Programs) {
     Copy-Item (Join-Path $release $program) $staging
 }
+Copy-Item -Recurse installer/policy $staging
 New-LicenseFile (Join-Path $staging 'LICENSE.txt') $version
 & (Join-Path $PSScriptRoot 'Export-ThirdPartyLicenses.ps1') -OutputDir $staging
 

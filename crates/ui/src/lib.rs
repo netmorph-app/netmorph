@@ -91,7 +91,8 @@ pub use main_window::{
 pub use network_info::{InfoAdapter, InfoLine, NetworkInfo, TOOLTIP_MAX_UNITS, tooltip_text};
 pub use profile_list::{
     DropTarget, FILTER_KINDS, MAX_NAME_LEN, NEW_GROUP_NAME, NEW_PROFILE_NAME, NameError,
-    OverviewRow, ProfileData, ProfileList, RowKind, SelectMode, SortOrder, TreeRow,
+    OverviewRow, ProfileData, ProfileDetails, ProfileList, RowKind, SelectMode, SortOrder,
+    SubprofileDetails, TreeRow,
 };
 pub use run_form::{RunField, RunForm, RunSetting, StartRow, StopRow};
 pub use scanner::{ScanMethod, Scanner, ScannerField, ScannerRow, ScannerView, VendorList};

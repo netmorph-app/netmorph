@@ -40,6 +40,15 @@ impl ItemId {
     pub fn is_nil(&self) -> bool {
         self.0.is_nil()
     }
+
+    /// The ID of this item as a central one, see [`crate::central`]: the
+    /// same on every computer and different from this one.
+    pub(crate) fn as_central(self) -> Self {
+        /// Any fixed value; it never changes, because shortcuts and
+        /// statistics use the result.
+        const MASK: u128 = 0x6f1d_93c2_58ab_0e74_0d36_b1e9_4c87_25fa;
+        Self(Uuid::from_u128(self.0.as_u128() ^ MASK))
+    }
 }
 
 impl fmt::Display for ItemId {

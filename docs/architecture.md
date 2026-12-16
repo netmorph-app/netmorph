@@ -54,10 +54,10 @@ The IP Helper API does not create addresses persistently, so IPv4 and IPv6 are w
 
 | Crate | Platform | Content |
 |---|---|---|
-| `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), rules of the administration mode (`administration`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), connections of the computer (`connections`), pages of the Windows settings (`windows_pages`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
+| `netmorph-core` | neutral | Data model and profile store ([profile-store.md](profile-store.md)), activation engine (`activation`, `SettingHandler`), one module per setting type with validation, target/actual comparison and `apply` against a trait, adapter model, automatic activation (`automation`, `condition`), rules of the administration mode (`administration`), central profiles (`central`), settings file of the deployment (`deployment`), capture (`capture`), console, network scanner and vendor list (`scanner`, `oui`), connections of the computer (`connections`), pages of the Windows settings (`windows_pages`), user and computer settings, profile selection and exit codes of the command line, file log, version and license notice |
 | `netmorph-protocol` | neutral | Messages, protocol version, handshake and framing, both ends over any byte stream (`Connection` for the client, `accept` and `serve` for the service), `ServiceUnavailable` |
-| `netmorph-platform` | one module per system | System access: one facade `src/<topic>.rs` per topic, implementation in `src/windows/`, otherwise `src/unsupported.rs` with "not supported". In addition data folder, encryption of the profile file (`data_protection`), connection to the service and user steps (`client`); on Windows pipe with ACL, caller identification, server verification, service control, securing of the data folder and start with UAC |
-| `netmorph-service` | Windows | Program `netmorph-service` ([service.md](service.md)): pipe server, operations (`handler`, tested platform-neutrally), activation, system steps (`system`), automatic activation before sign-in (`prelogon`, `automation`), administration mode with password hash (`administration`, crate `argon2`), log |
+| `netmorph-platform` | one module per system | System access: one facade `src/<topic>.rs` per topic, implementation in `src/windows/`, otherwise `src/unsupported.rs` with "not supported". In addition data folder, encryption of the profile file (`data_protection`), policies of the computer (`policy`), connection to the service and user steps (`client`); on Windows pipe with ACL, caller identification, server verification, service control, securing of the data folder and start with UAC |
+| `netmorph-service` | Windows | Program `netmorph-service` ([service.md](service.md)): pipe server, operations (`handler`, tested platform-neutrally), activation, system steps (`system`), automatic activation before sign-in (`prelogon`, `automation`), reading of the central profiles (`central`), administration mode with password hash (`administration`, crate `argon2`), log |
 | `netmorph-cli` | Windows | Program `netmorph` ([command-line.md](command-line.md)) |
 | `netmorph-ui` | neutral | State and logic of the user interface without GPUI ([user-interface.md](user-interface.md)), automatic activation sequence (`AutomationRunner`), service notice (`ServiceStatus`), activation sequence of the command line |
 | `netmorph-app` | Windows | Program `netmorph-app`: GPUI views, tray, single instance, notifications, background threads, `--activate`; on other systems a placeholder that reports "not supported" |
@@ -156,7 +156,7 @@ Own envelope, defined exhaustively as Rust enums in `netmorph-protocol::message`
 
 ```json
 {"type":"request","id":7,"request":{"op":"getServiceInfo"}}
-{"type":"response","id":7,"outcome":{"ok":{"op":"getServiceInfo","result":{"version":"0.1.0","protocolVersion":9,"caller":{…},"store":{"state":"loaded","profiles":3}}}}}
+{"type":"response","id":7,"outcome":{"ok":{"op":"getServiceInfo","result":{"version":"0.1.0","protocolVersion":11,"caller":{…},"store":{"state":"loaded","profiles":3}}}}}
 {"type":"event","event":{"kind":"stepCompleted","activationId":"…","step":{"index":0,"status":"warning","message":"…","durationMs":12}}}
 {"type":"request","id":1,"request":{"op":"runUserStep","args":{"activationId":"…","index":1,"title":"…","setting":{"kind":"…"}}}}
 {"type":"cancel","id":2}
@@ -168,14 +168,15 @@ Own envelope, defined exhaustively as Rust enums in `netmorph-protocol::message`
 
 | Operation | Content |
 |---|---|
-| `getServiceInfo` | Version and protocol version of the service, caller as seen by the service (account, SID, elevated, session, process), state of the profile store |
+| `getServiceInfo` | Version and protocol version of the service, caller as seen by the service (account, SID, elevated, session, process), state of the profile store and of the [central profiles](profile-store.md#central-profiles) |
 | `getProfiles`, `saveProfile`, `saveGroup`, `addProfiles`, `moveItems`, `deleteItems`, `importItems` | Read and change the profile tree ([profile-store.md](profile-store.md)) |
 | `getComputerSettings`, `saveComputerSettings` | Computer settings ([automation.md](automation.md#computer-setting)) |
 | `getProfileEncryption`, `saveProfileEncryption` | Encryption of the profile file ([profile-store.md](profile-store.md#encryption)) |
 | `getAdministration`, `unlockAdministration`, `lockAdministration`, `setAdministratorPassword`, `removeAdministratorPassword`, `saveAdministrationRules` | [Administration mode](service.md#administration-mode); each answers with the state (`off`, `locked`, `unlocked`, `damaged`) and the rules |
+| `getDeploymentSettings`, `applyDeployment` | Settings and profiles for the [deployment](deployment.md), only for an elevated caller |
 | `activateProfile`, `getLog`, `cancel` | [Activation messages](#activation-messages) |
 
-Error codes: `invalidArguments`, `unavailable` (profile store not available), `notFound` (profile missing), `busy` (activation running or connection occupied), `protected` (needs the administrator password), `internal`.
+Error codes: `invalidArguments`, `unavailable` (profile store not available), `notFound` (profile missing), `busy` (activation running or connection occupied), `protected` (needs the administrator password), `readOnly` (concerns a central profile), `elevationRequired` (needs administrator rights), `internal`.
 
 ### Without a running service
 

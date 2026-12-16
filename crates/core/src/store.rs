@@ -15,6 +15,8 @@
 //!   a file that could not be read is never overwritten.
 //! - An encrypted file stays encrypted on every save, its backups as well.
 //!   [`ProfileStore::set_encrypted`] switches both.
+//! - The copy of the central profiles ([`crate::central`]) is a file of its
+//!   own, encrypted like the profile file.
 //!
 //! Only the service uses the store. The folder comes from the platform layer
 //! (`netmorph_platform::data_dir`).
@@ -33,6 +35,9 @@ use crate::timestamp;
 
 /// Name of the profile file.
 pub const FILE_NAME: &str = "profiles.json";
+
+/// Name of the file with the copy of the central profiles.
+pub const CENTRAL_FILE_NAME: &str = "central.json";
 
 /// Name of the backup folder below the store folder.
 pub const BACKUP_DIR_NAME: &str = "backup";
@@ -302,12 +307,13 @@ impl ProfileStore {
         Ok(result)
     }
 
-    /// Encrypts the profile file and its backups, or decrypts them. The file
-    /// is written even if there are no profiles yet, because it holds the
-    /// choice. On failure the profile file stays as it was.
+    /// Encrypts the profile file, its backups and the copy of the central
+    /// profiles, or decrypts them. The profile file is written even if there
+    /// are no profiles yet, because it holds the choice. On failure the
+    /// profile file stays as it was.
     ///
-    /// Encrypting starts with the backups, so that no readable one is left
-    /// once the profile file is encrypted. Decrypting skips the backups that
+    /// Encrypting starts with the other files, so that no readable one is left
+    /// once the profile file is encrypted. Decrypting skips those that
     /// cannot be decrypted and returns their paths.
     pub fn set_encrypted(&mut self, encrypted: bool) -> Result<Vec<PathBuf>, StoreError> {
         let document = self.document.as_ref().ok_or(StoreError::NotLoaded)?;
@@ -316,15 +322,15 @@ impl ProfileStore {
         }
         let mut skipped = Vec::new();
         if encrypted {
-            for (path, _) in self.own_backups()? {
-                self.encrypt_backup(&path)?;
+            for path in self.copies()? {
+                self.encrypt_copy(&path)?;
             }
             self.write_document(document, true)?;
         } else {
             self.write_document(document, false)?;
             self.encrypted = false;
-            for (path, _) in self.own_backups()? {
-                if self.decrypt_backup(&path).is_err() {
+            for path in self.copies()? {
+                if self.decrypt_copy(&path).is_err() {
                     skipped.push(path);
                 }
             }
@@ -333,7 +339,7 @@ impl ProfileStore {
         Ok(skipped)
     }
 
-    fn encrypt_backup(&self, path: &Path) -> Result<(), StoreError> {
+    fn encrypt_copy(&self, path: &Path) -> Result<(), StoreError> {
         let bytes = fs::read(path).map_err(io_error(path))?;
         if cipher::is_encrypted(&bytes) {
             return Ok(());
@@ -342,12 +348,68 @@ impl ProfileStore {
         replace_file(path, &sealed)
     }
 
-    fn decrypt_backup(&self, path: &Path) -> Result<(), StoreError> {
+    fn decrypt_copy(&self, path: &Path) -> Result<(), StoreError> {
         let bytes = fs::read(path).map_err(io_error(path))?;
         match cipher::open(&*self.cipher, &bytes).map_err(io_error(path))? {
             Some(plain) => replace_file(path, &plain),
             None => Ok(()),
         }
+    }
+
+    /// Path of the copy of the central profiles.
+    pub fn central_path(&self) -> PathBuf {
+        self.options.dir.join(CENTRAL_FILE_NAME)
+    }
+
+    /// Reads the copy of the central profiles, `None` if there is none.
+    pub fn read_central(&self) -> Result<Option<ProfileDocument>, StoreError> {
+        let path = self.central_path();
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(io_error(&path)(error)),
+        };
+        let decrypted = cipher::open(&*self.cipher, &bytes).map_err(io_error(&path))?;
+        match self
+            .format
+            .from_json(decrypted.as_deref().unwrap_or(&bytes))
+        {
+            Ok(decoded) => Ok(Some(decoded.document)),
+            Err(source) => Err(StoreError::Format { path, source }),
+        }
+    }
+
+    /// Writes the copy of the central profiles, or removes it for `None`.
+    pub fn write_central(&self, document: Option<&ProfileDocument>) -> Result<(), StoreError> {
+        let path = self.central_path();
+        match document {
+            Some(document) => {
+                let bytes = self.encode(document, self.encrypted)?;
+                fs::create_dir_all(&self.options.dir).map_err(io_error(&self.options.dir))?;
+                replace_file(&path, &bytes)
+            }
+            None => match fs::remove_file(&path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    Err(io_error(&path)(error))
+                }
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// The files encrypted together with the profile file: its backups and
+    /// the copy of the central profiles.
+    fn copies(&self) -> Result<Vec<PathBuf>, StoreError> {
+        let mut paths: Vec<PathBuf> = self
+            .own_backups()?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        let central = self.central_path();
+        if central.exists() {
+            paths.push(central);
+        }
+        Ok(paths)
     }
 
     /// Rotating backups, newest first. Backups before a migration are not
@@ -543,6 +605,37 @@ mod tests {
         let mut store = store(dir.path(), &clock);
         assert_eq!(store.load().unwrap(), &ProfileDocument::default());
         assert!(file_names(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn the_copy_of_the_central_profiles_follows_the_encryption() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = TestClock::at(START);
+        let mut store = store(dir.path(), &clock).with_cipher(Arc::new(TestCipher(1)));
+        store.load().unwrap();
+        assert_eq!(store.read_central().unwrap(), None);
+        store.write_central(None).unwrap();
+
+        let document = ProfileDocument {
+            profiles: vec![Profile::new("Line 1")],
+            ..ProfileDocument::default()
+        };
+        let is_encrypted =
+            |store: &ProfileStore| cipher::is_encrypted(&fs::read(store.central_path()).unwrap());
+        store.write_central(Some(&document)).unwrap();
+        assert!(!is_encrypted(&store));
+        store.set_encrypted(true).unwrap();
+        assert!(is_encrypted(&store));
+        assert_eq!(store.read_central().unwrap().as_ref(), Some(&document));
+        store.write_central(Some(&document)).unwrap();
+        assert!(is_encrypted(&store));
+        assert!(store.set_encrypted(false).unwrap().is_empty());
+        assert!(!is_encrypted(&store));
+
+        store.write_central(None).unwrap();
+        assert_eq!(file_names(dir.path()), [FILE_NAME]);
+        fs::write(store.central_path(), "{}").unwrap();
+        assert!(store.read_central().is_err());
     }
 
     #[test]

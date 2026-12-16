@@ -129,6 +129,14 @@ pub enum Request {
     RemoveAdministratorPassword,
     /// Changes the rules of the administration mode.
     SaveAdministrationRules(AdministrationRules),
+    /// The settings of the service for the deployment on other computers.
+    /// Only for an elevated caller, because they hold the hash of the
+    /// administrator password.
+    GetDeploymentSettings,
+    /// Takes over profiles and settings prepared for many computers. Only
+    /// for an elevated caller; the administration mode does not hold it
+    /// back.
+    ApplyDeployment(Deployment),
 }
 
 /// Result of an operation.
@@ -190,6 +198,10 @@ pub enum Response {
     RemoveAdministratorPassword(Administration),
     /// Result of [`Request::SaveAdministrationRules`]: the rules as saved.
     SaveAdministrationRules(Administration),
+    /// Result of [`Request::GetDeploymentSettings`].
+    GetDeploymentSettings(DeploymentSettings),
+    /// Result of [`Request::ApplyDeployment`].
+    ApplyDeployment(DeploymentResult),
 }
 
 /// Why an operation failed.
@@ -236,6 +248,10 @@ pub enum FaultCode {
     /// The operation needs the administrator password: the administration
     /// mode is locked for the caller, or the password is wrong.
     Protected,
+    /// The operation needs a caller who runs elevated as an administrator.
+    ElevationRequired,
+    /// The change concerns a group or profile that is provided centrally.
+    ReadOnly,
     /// An unexpected error in the service.
     Internal,
 }
@@ -252,6 +268,27 @@ pub struct ServiceInfo {
     pub caller: Caller,
     /// State of the profile store.
     pub store: StoreState,
+    /// The central profiles; missing if none are provided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub central: Option<CentralState>,
+}
+
+/// The central profiles as the service knows them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CentralState {
+    /// File named by the policy; missing until the policy has been read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Number of central profiles.
+    pub profiles: u32,
+    /// UTC time the file was read last since the start of the service.
+    /// Missing while only the copy of an earlier reading is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<String>,
+    /// Why the last reading failed. The profiles read before it stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// A client as the service identified it from its connection.
@@ -277,7 +314,8 @@ pub struct Caller {
 pub enum StoreState {
     /// The profile file was read or does not exist yet.
     Loaded {
-        /// Number of profiles, those in groups included.
+        /// Number of profiles, those in groups and the central ones
+        /// included.
         profiles: u32,
     },
     /// The profile file exists but cannot be read. The service does not
@@ -308,6 +346,10 @@ pub struct Profiles {
     /// The content of the profile file, led by `schemaVersion`. The client
     /// reads it with the strict rules of the profile file.
     pub document: Map<String, Value>,
+    /// IDs of the groups and profiles on the top level that are provided
+    /// centrally. Nothing in them can be changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub central: Vec<String>,
     /// How often and when the profiles were activated and when they were
     /// changed, as in the file `statistics.json`. The client reads it
     /// leniently; it is missing when there are no numbers.
@@ -454,6 +496,47 @@ pub struct AdministratorPassword {
 pub struct AdministrationRules {
     /// The rules as in the file `administration.json`, read strictly.
     pub rules: Map<String, Value>,
+}
+
+/// Answer to [`Request::GetDeploymentSettings`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeploymentSettings {
+    /// The properties of the settings file.
+    pub settings: Map<String, Value>,
+}
+
+/// Arguments of [`Request::ApplyDeployment`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Deployment {
+    /// Content like a profile file. It is taken over with its IDs if the
+    /// computer has no profiles of its own yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<Map<String, Value>>,
+    /// The properties of the settings file, read strictly. What is left out
+    /// stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Map<String, Value>>,
+}
+
+/// Answer to [`Request::ApplyDeployment`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeploymentResult {
+    /// What happened to the profiles, if there were any in the arguments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<DeployedProfiles>,
+}
+
+/// What happened to the profiles of a [`Deployment`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum DeployedProfiles {
+    /// This number of profiles was added.
+    Added(u32),
+    /// Nothing: the computer has groups or profiles of its own already.
+    Kept,
 }
 
 /// The administration mode as the caller sees it, the answer to its
@@ -784,7 +867,49 @@ mod tests {
                 process_id: 4242,
             },
             store: StoreState::Loaded { profiles: 3 },
+            central: None,
         }
+    }
+
+    #[test]
+    fn deployment_has_the_documented_form() {
+        let settings: Map<String, Value> =
+            serde_json::from_str(r#"{"netmorph":"settings"}"#).unwrap();
+        let apply = ClientMessage::Request {
+            id: 1,
+            request: Request::ApplyDeployment(Deployment {
+                profiles: None,
+                settings: Some(settings),
+            }),
+        };
+        assert_eq!(
+            String::from_utf8(encode(&apply)).unwrap(),
+            r#"{"type":"request","id":1,"request":{"op":"applyDeployment","args":{"settings":{"netmorph":"settings"}}}}"#
+        );
+        assert_eq!(decode::<ClientMessage>(&encode(&apply)).unwrap(), apply);
+        for (profiles, text) in [
+            (DeployedProfiles::Added(3), r#"{"added":3}"#),
+            (DeployedProfiles::Kept, r#""kept""#),
+        ] {
+            assert_eq!(String::from_utf8(encode(&profiles)).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn the_state_of_the_central_profiles_is_optional() {
+        let mut info = sample_info();
+        assert!(
+            !String::from_utf8(encode(&info))
+                .unwrap()
+                .contains("central")
+        );
+        info.central = Some(CentralState {
+            path: Some(r"\\server\share\profiles.json".to_owned()),
+            profiles: 2,
+            last_read: None,
+            problem: Some("not found".to_owned()),
+        });
+        assert_eq!(decode::<ServiceInfo>(&encode(&info)).unwrap(), info);
     }
 
     #[test]
@@ -1035,6 +1160,7 @@ mod tests {
         let answer = ServiceMessage::Response {
             id: 5,
             outcome: Outcome::Ok(Response::SaveProfile(Profiles {
+                central: Vec::new(),
                 document: document.clone(),
                 statistics: Map::new(),
             })),
@@ -1048,13 +1174,14 @@ mod tests {
         let counted = ServiceMessage::Response {
             id: 4,
             outcome: Outcome::Ok(Response::GetProfiles(Profiles {
+                central: vec!["g".to_owned()],
                 document,
                 statistics,
             })),
         };
         assert_eq!(
             String::from_utf8(encode(&counted)).unwrap(),
-            r#"{"type":"response","id":4,"outcome":{"ok":{"op":"getProfiles","result":{"document":{"schemaVersion":4},"statistics":{"profiles":{}}}}}}"#
+            r#"{"type":"response","id":4,"outcome":{"ok":{"op":"getProfiles","result":{"document":{"schemaVersion":4},"central":["g"],"statistics":{"profiles":{}}}}}}"#
         );
         for message in [request, save, delete, group, add, r#move] {
             assert_eq!(decode::<ClientMessage>(&encode(&message)).unwrap(), message);

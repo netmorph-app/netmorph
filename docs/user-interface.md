@@ -76,6 +76,15 @@ The command line or the app of another user can change the profiles at any time.
 - **Tooltip** of a profile: name, note, per applied subprofile the adapter and settings ("LAN (Ethernet): IPv4 192.168.0.10/24, DNS DHCP"), number and time of the last activation.
 - **Overview** of a group or multiple selection: profiles with subgroup path, summary, activations and "Activate", "Rename" for the group at the top.
 
+### Central profiles
+
+Groups and profiles [provided centrally](profile-store.md#central-profiles) carry a lock and stand behind the own ones.
+
+- Instead of the editor, a view shows what the profile does: name, note, conditions, per subprofile adapter and settings, with "Duplicate" and "Activate". The duplicate is an own profile on the top level.
+- "Rename", "Delete", "Paste" and "Move to" are disabled, dragging from or to central items does nothing. F2 and Del name the reason in the status line. New and pasted profiles go to the top level.
+- An own profile may have the name of a central one, so that a central profile that arrives later does not block saving.
+- Import: a central item whose name is taken can be neither replaced nor merged, "Keep both" is preselected.
+
 ### Selection, dragging, keys
 
 - Click selects, Ctrl+click adds or removes, Shift+click selects the range from the last clicked item. Before every change, with unsaved changes, the confirmation prompt.
@@ -118,10 +127,10 @@ Only the service reads and writes the profile file. `importItems`: [profile-stor
 | `moveItems` | `itemIds`, `groupId`?, `beforeId`? | like `move_items` |
 | `deleteItems` | `itemIds` | deletes groups and profiles |
 
-- Every answer contains `document` (with `schemaVersion`) and `statistics`, so the app also sees changes by other clients. Profile and document travel as a JSON object, so `netmorph-protocol` does not depend on `netmorph-core`. Both sides read strictly.
+- Every answer contains `document` (with `schemaVersion`), `central` (IDs of the [central](profile-store.md#central-profiles) items of the top level) and `statistics`, so the app also sees changes by other clients. Profile and document travel as a JSON object, so `netmorph-protocol` does not depend on `netmorph-core`. Both sides read strictly.
 - Before saving, `ProfileDocument::validate`. Invalid (unknown property, duplicate ID, setting with an error, empty group name, existing ID with `addProfiles`): `invalidArguments`, file unchanged. Unknown ID `notFound`, store not loaded `unavailable`.
 - Service log, category `store`, with name, ID and caller, e.g. `Group 'Plant A' (<ID>) added to the top level`. Rejections as warnings.
-- Every interactive user may change profiles, just as they may activate them, unless the [administration mode](service.md#administration-mode) protects it: error code `protected`.
+- Every interactive user may change profiles, just as they may activate them, unless the [administration mode](service.md#administration-mode) protects it: error code `protected`. Central items cannot be changed: `readOnly`.
 
 ### Activation counters
 
@@ -285,6 +294,8 @@ Groups "Tray icon" (click, double click), "Start" ("Start with Windows"), "Autom
 ### Autostart
 
 `netmorph-platform::autostart` writes the value `netmorph` to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`: program path in quotes and `--tray`. Without admin rights, read again on every opening.
+
+If there is an active entry of the same name below `HKLM`, which [Setup](installer.md#installing) writes for all users, the switch is on and locked with a note. If both entries exist, the second start ends by itself, because `--tray` does not open the window of the running app.
 
 Task Manager and Settings disable an entry without deleting it: the first byte of the value with the same name under `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run` is odd. Switching on deletes this marker, switching off deletes both values. "On" only if the entry starts this program and is not disabled. Otherwise a notice that switching on allows it again, that it starts another program (switching off and on enters this one), or the error message of the registry.
 

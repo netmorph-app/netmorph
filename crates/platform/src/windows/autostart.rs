@@ -5,13 +5,14 @@
 
 use std::io;
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, NO_ERROR, WIN32_ERROR};
+use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_BINARY, RegDeleteKeyValueW,
     RegSetKeyValueW,
 };
 use windows::core::PCWSTR;
 
+use super::registry::{check, read_text, read_value};
 use super::util::wide;
 use crate::autostart::{AutostartEntry, VALUE_NAME};
 
@@ -37,14 +38,22 @@ impl Keys {
 }
 
 pub(crate) fn read(keys: &Keys) -> io::Result<Option<AutostartEntry>> {
-    let Some(command) = read_value(&keys.run, &keys.value, RRF_RT_REG_SZ)? else {
+    read_below(HKEY_CURRENT_USER, keys)
+}
+
+/// The entry for all users, in the keys of the same names below
+/// `HKEY_LOCAL_MACHINE`.
+pub(crate) fn read_all_users(keys: &Keys) -> io::Result<Option<AutostartEntry>> {
+    read_below(HKEY_LOCAL_MACHINE, keys)
+}
+
+fn read_below(root: HKEY, keys: &Keys) -> io::Result<Option<AutostartEntry>> {
+    let Some(command) = read_text(root, &keys.run, &keys.value)? else {
         return Ok(None);
     };
-    let command = String::from_utf16_lossy(&to_u16(&command));
-    let command = command.trim_end_matches('\0').to_owned();
     // The first byte of the approval is even when the entry may run, odd
     // when the user switched it off.
-    let disabled_in_windows = read_value(&keys.approved, &keys.value, RRF_RT_REG_BINARY)?
+    let disabled_in_windows = read_value(root, &keys.approved, &keys.value, RRF_RT_REG_BINARY)?
         .and_then(|data| data.first().copied())
         .is_some_and(|flags| flags % 2 == 1);
     Ok(Some(AutostartEntry {
@@ -99,47 +108,6 @@ fn delete_key(key: &str) -> io::Result<()> {
     }
 }
 
-fn read_value(
-    key: &str,
-    value: &str,
-    kind: windows::Win32::System::Registry::REG_ROUTINE_FLAGS,
-) -> io::Result<Option<Vec<u8>>> {
-    let key = wide(key);
-    let value = wide(value);
-    let read = |data: Option<&mut Vec<u8>>, size: &mut u32| {
-        let pointer = data.map(|data| data.as_mut_ptr().cast());
-        // SAFETY: key and value are NUL-terminated; pointer, if given, has
-        // room for size bytes.
-        unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                PCWSTR(key.as_ptr()),
-                PCWSTR(value.as_ptr()),
-                kind,
-                None,
-                pointer,
-                Some(size),
-            )
-        }
-    };
-    loop {
-        let mut size = 0;
-        match read(None, &mut size) {
-            ERROR_FILE_NOT_FOUND => return Ok(None),
-            error => check(error)?,
-        }
-        let mut data = vec![0_u8; size as usize];
-        match read(Some(&mut data), &mut size) {
-            // The value grew in between.
-            ERROR_MORE_DATA => continue,
-            ERROR_FILE_NOT_FOUND => return Ok(None),
-            error => check(error)?,
-        }
-        data.truncate(size as usize);
-        return Ok(Some(data));
-    }
-}
-
 fn set_value(key: &str, value: &str, kind: u32, data: &[u8]) -> io::Result<()> {
     let key = wide(key);
     let value = wide(value);
@@ -173,21 +141,4 @@ fn delete_value(key: &str, value: &str) -> io::Result<()> {
         ERROR_FILE_NOT_FOUND => Ok(()),
         error => check(error),
     }
-}
-
-fn check(error: WIN32_ERROR) -> io::Result<()> {
-    if error == NO_ERROR {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(error.0.cast_signed()))
-    }
-}
-
-fn to_u16(bytes: &[u8]) -> Vec<u16> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect()
 }

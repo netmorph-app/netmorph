@@ -24,6 +24,8 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - TCP connections, listening ports and UDP endpoints of the computer with process, addresses, state and a filter, in the tab "Connections" under "Tools".
 - Administration mode: an administrator password protects exiting, activating, editing profiles and the settings, locks single profiles and restricts categories of settings. Command `netmorph admin`.
 - Encryption of the profile file and its backups for the whole computer, under "Settings" or with `netmorph encryption`.
+- Setup takes over prepared profiles and settings (`/PROFILES`, `/SETTINGS`) and can start netmorph for all users of the computer. Command `netmorph deploy`.
+- Central profiles: the policy "Central profiles" names a file whose profiles every computer shows read-only. Templates for the group policy editor come with the setup.
 - Menu "Windows settings" under "Tools" and in the tray: network connections, network settings, firewall, Device Manager and proxy settings.
 
 ### Fixed
