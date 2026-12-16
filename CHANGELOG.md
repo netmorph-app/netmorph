@@ -9,6 +9,10 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
+First release.
+
 ### Added
 
 - Profiles in a tree with groups and subprofiles per adapter, activation from the main window, the tray, the command line and shortcuts, reading the current settings of the computer into a profile, export and import.
@@ -28,7 +32,3 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 - Central profiles: the policy "Central profiles" names a file whose profiles every computer shows read-only. Templates for the group policy editor come with the setup.
 - Menu "Windows settings" under "Tools" and in the tray: network connections, network settings, firewall, Device Manager and proxy settings.
 - German and English for app, command line and messages of the service: language of Windows, or chosen under "Settings". `NETMORPH_LANGUAGE` sets it for scripts.
-
-### Fixed
-
-- With several profiles after `--activate`, the window of the previous profile closes before the next one opens.

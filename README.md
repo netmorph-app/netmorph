@@ -82,9 +82,9 @@ netmorph keeps the network settings of each place in a profile: IP addresses, DN
 ## Installation
 
 > [!NOTE]
-> netmorph is in early development and has no release yet. Follow the [issues](https://github.com/netmorph-app/netmorph/issues) to see what is being worked on.
+> netmorph is in early development. The setup is not signed, so Windows SmartScreen warns when it is started; each release carries a SHA-256 checksum to compare.
 
-Run `netmorph-<version>-setup.exe`. It installs the app, the command line `netmorph` and the service, and starts the app with Windows. Silent:
+Download `netmorph-<version>-setup.exe` from the [latest release](https://github.com/netmorph-app/netmorph/releases/latest) and run it. It installs the app, the command line `netmorph` and the service, and starts the app with Windows. Silent:
 
 ```bat
 netmorph-<version>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
