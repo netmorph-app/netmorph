@@ -74,7 +74,7 @@ pub(crate) fn arp(address: Ipv4Addr) -> Arp {
         )
     };
     let destination_bits = u32::from_ne_bytes(address.octets());
-    if routed && (route.Loopback != 0 || own == destination_bits) {
+    if routed && (route.Loopback || own == destination_bits) {
         return own_mac(IpAddr::V4(address)).map_or(Arp::NotLocal, Arp::Answered);
     }
     if !routed || next_hop != 0 {

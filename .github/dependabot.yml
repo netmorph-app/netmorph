@@ -23,6 +23,10 @@ updates:
     # Also the transitive crates in Cargo.lock.
     allow:
       - dependency-type: all
+    # Stays at the version GPUI and wmi use, see docs/development.md#dependency-updates.
+    ignore:
+      - dependency-name: windows
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     # Without the default label `rust`, which marks the work packages.
     labels: [dependencies]
     groups:

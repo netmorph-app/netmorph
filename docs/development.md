@@ -35,6 +35,17 @@ Technology, license and crates: [architecture.md](architecture.md#technology).
 
 Versions of external dependencies are kept only in `[workspace.dependencies]`; the crates write `name.workspace = true` and add features at most. `Cargo.lock` is checked in, the CI builds with `--locked`.
 
+### Dependencies
+
+Where possible, no dependency without a use:
+
+- A new crate only if its functions are needed and neither the standard library nor a crate already in use covers them. The pull request names the reason and the number of added packages.
+- If default features pull in packages that are not used, the crate is entered with `default-features = false` and the features in use.
+- A crate that GPUI also uses gets the version of GPUI, so that only one copy is built.
+- A dependency or feature that is no longer used is removed in the same pull request as its last use.
+
+Not worth it: own code in place of cryptography, and patched copies of GPUI, which would have to be adapted with every update. `Cargo.lock` also lists packages for other systems that are never built; packages in the Windows build: `cargo tree --workspace --target x86_64-pc-windows-msvc -e normal,build --prefix none`.
+
 ## Commands
 
 In the repository root.
@@ -203,6 +214,7 @@ Installed versions start the setup of an update only if its checksum is signed (
 - A new release waits 7 days (`cooldown`); security updates do not.
 - Versioning strategy `auto`, the only alternative for `cargo` is `lockfile-only`, which leaves out new major versions. Whether a pull request raises the requirement in `Cargo.toml` or changes only `Cargo.lock` is decided by Dependabot.
 - The pull requests carry the label `dependencies`, not `rust`.
+- `windows` gets patch versions and security updates only (`ignore`). It stays at the version GPUI and `wmi` use, because another one adds a second copy with 12 packages. It is raised by hand once both use a newer version; if a group `gpui` pull request brings that, in the same pull request.
 - A new minor version below 1.0 is incompatible for Cargo and gets a pull request of its own, like a major version. If a pull request needs changes to the code, they are made on its branch.
 - Dependabot pull requests are merged like any other, once all required checks are green or skipped ([workflow](#workflow)). A new vulnerability also fails `cargo deny check` in every pull request until the security update is merged.
 - Dependabot alerts and security updates are enabled under Settings → Code security.

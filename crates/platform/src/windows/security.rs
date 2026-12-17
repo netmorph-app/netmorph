@@ -253,7 +253,7 @@ impl FsObject {
     /// Deletes the object itself (for a link: the link, not its target) when
     /// the handle closes.
     fn delete(self) -> io::Result<()> {
-        let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
         // SAFETY: the handle was opened with DELETE access, disposition
         // lives for the call and the size matches its type.
         unsafe {

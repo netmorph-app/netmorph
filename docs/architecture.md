@@ -35,7 +35,7 @@ Licenses in `deny.toml` beyond MIT, Apache-2.0 and BSD:
 
 ### Windows interfaces
 
-Bindings via the crate `windows` (windows-rs). Priority: Win32 API, then CIM/WMI; external programs (`netsh`, PowerShell) only as an exception.
+Bindings via the crate `windows` (windows-rs), in the version GPUI uses ([dependencies](development.md#dependencies)). Priority: Win32 API, then CIM/WMI; external programs (`netsh`, PowerShell) only as an exception.
 
 | Area | API |
 |---|---|

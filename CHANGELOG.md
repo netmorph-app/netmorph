@@ -9,6 +9,10 @@ Changes that users notice, newest version first, in the form of [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The help of the command lines appears without bold and underlined text.
+
 ## [0.2.0] - 2026-12-16
 
 From this version on, netmorph finds new versions and installs them on request. 0.1.0 cannot do that yet: the setup of 0.2.0 is run by hand, profiles and settings stay.
