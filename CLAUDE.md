@@ -79,6 +79,7 @@ Activation is described in [activation](docs/architecture.md#activation-sequence
 ## Rules
 
 - **SPDX header in every new file** (`SPDX-FileCopyrightText: 2026 Christopher Anders`, `SPDX-License-Identifier: GPL-2.0-or-later`), files without comments in `REUSE.toml`.
+- **Where possible, no dependency without a use:** new crates only for functions that are needed, unused default features off ([dependencies](docs/development.md#dependencies)).
 - **Dependencies only with a compatible license**, `cargo deny check` green. New licenses in `deny.toml` only after checking them against GPL-2.0-or-later; GPL-2.0-only is incompatible with Apache-2.0 (GPUI).
 - **Platform neutral:** `core`, `protocol` and `ui` without system access and without `unsafe`. System access only in `netmorph-platform` and the programs, behind `#[cfg(windows)]`, every function with a counterpart in `unsupported.rs`. Workspace and tests run on Linux.
 - **`unsafe` with a `// SAFETY:` comment.**
