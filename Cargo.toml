@@ -60,7 +60,7 @@ tempfile = "3"
 # Asynchronous runtime of the IPC between service and clients. Members enable
 # the features they need.
 tokio = { version = "1.54", default-features = false }
-tray-icon = { version = "0.28", default-features = false }
+tray-icon = { version = "0.29", default-features = false }
 # Same major version as GPUI uses, so that only one copy is built.
 uuid = { version = "1", features = ["v4", "serde"] }
 # Same version as GPUI and wmi use, so that only one copy is built.
